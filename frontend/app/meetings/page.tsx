@@ -1295,9 +1295,11 @@ function MeetingTimeDailyContent() {
                   <span>•</span>
                   <span>
                     {activeMeeting.visit_type === "indoor"
-                      ? "Indoor CX (+30 calls quota credit)"
-                      : activeMeeting.visit_type === "fair" || activeMeeting.visit_type === "client_site" || activeMeeting.visit_type === "outdoor"
-                      ? "Outdoor (+60 calls quota credit)"
+                      ? "Indoor CX"
+                      : activeMeeting.visit_type === "fair"
+                      ? "Fair Duty"
+                      : activeMeeting.visit_type === "client_site" || activeMeeting.visit_type === "outdoor"
+                      ? "Outdoor Visit"
                       : "Internal Meeting"}
                   </span>
                 </div>
@@ -1455,7 +1457,6 @@ function MeetingTimeDailyContent() {
 
                     const Icon = isFair ? Tent : isIndoor ? Building : isTeam ? Users : isMg ? Briefcase : MapPin;
                     const typeLabel = isFair ? "Fair Duty" : isIndoor ? "Indoor CX" : isTeam ? "Team Meeting" : isMg ? "Management" : "Outdoor Visit";
-                    const quotaCredit = isIndoor ? "+30 calls credit" : isFair || (!isTeam && !isMg) ? "+60 calls credit" : null;
 
                     const iconColor = isFair
                       ? "bg-amber-100 text-amber-800"
@@ -1495,11 +1496,6 @@ function MeetingTimeDailyContent() {
                                 <Icon className="w-3 h-3" />
                                 <span>{typeLabel}</span>
                               </span>
-                              {quotaCredit && (
-                                <span className="inline-flex items-center text-[10px] font-extrabold px-1.5 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md">
-                                  {quotaCredit}
-                                </span>
-                              )}
                               {log.status === "in_progress" ? (
                                 <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white animate-pulse">
                                   <Clock className="w-2.5 h-2.5" />
@@ -2143,7 +2139,6 @@ function MeetingTimeDailyContent() {
 
                 const Icon = isFair ? Tent : isIndoor ? Building : isTeam ? Users : isMg ? Briefcase : MapPin;
                 const typeLabel = isFair ? "Fair Duty" : isIndoor ? "Indoor CX" : isTeam ? "Team Meeting" : isMg ? "Management" : "Outdoor Visit";
-                const quotaCredit = isIndoor ? "+30 calls credit" : isFair || (!isTeam && !isMg) ? "+60 calls credit" : null;
 
                 const iconColor = isFair
                   ? "bg-amber-100 text-amber-800"
@@ -2183,11 +2178,6 @@ function MeetingTimeDailyContent() {
                             <Icon className="w-2.5 h-2.5" />
                             <span>{typeLabel}</span>
                           </span>
-                          {quotaCredit && (
-                            <span className="inline-flex items-center text-[9px] font-extrabold px-1.5 py-0.2 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded">
-                              {quotaCredit}
-                            </span>
-                          )}
                           {log.status === "in_progress" ? (
                             <span className="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-600 text-white animate-pulse">
                               <Clock className="w-2.5 h-2.5" />
@@ -2338,7 +2328,7 @@ function MeetingTimeDailyContent() {
                   {
                     key: "indoor" as const,
                     title: "Indoor CX Meeting",
-                    desc: "Client visited office (+30 calls credit)",
+                    desc: "Client visited office",
                     icon: Building,
                     color: "text-emerald-700",
                     bg: "bg-emerald-50",
@@ -2348,7 +2338,7 @@ function MeetingTimeDailyContent() {
                   {
                     key: "outdoor" as const,
                     title: "Outdoor Client Visit",
-                    desc: "Site / client location (+60 calls credit)",
+                    desc: "Site / client location",
                     icon: MapPin,
                     color: "text-blue-700",
                     bg: "bg-blue-50",
@@ -2358,7 +2348,7 @@ function MeetingTimeDailyContent() {
                   {
                     key: "fair" as const,
                     title: "Fair Duty (Stall)",
-                    desc: "Housing fair / stall duty (+60 calls credit)",
+                    desc: "Housing fair / stall duty",
                     icon: Tent,
                     color: "text-amber-700",
                     bg: "bg-amber-50",
@@ -2492,9 +2482,9 @@ function MeetingTimeDailyContent() {
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {[
-                  { key: "indoor" as const, title: "Indoor CX", desc: "+30 calls credit", icon: Building },
-                  { key: "outdoor" as const, title: "Outdoor Visit", desc: "+60 calls credit", icon: MapPin },
-                  { key: "fair" as const, title: "Fair Duty", desc: "+60 calls credit", icon: Tent },
+                  { key: "indoor" as const, title: "Indoor CX", desc: "Office client visit", icon: Building },
+                  { key: "outdoor" as const, title: "Outdoor Visit", desc: "Site / client location", icon: MapPin },
+                  { key: "fair" as const, title: "Fair Duty", desc: "Stall duty", icon: Tent },
                   { key: "team" as const, title: "Team Meeting", desc: "Internal sync", icon: Users },
                   { key: "mg" as const, title: "Management", desc: "HOD / MG", icon: Briefcase },
                 ].map((item) => {

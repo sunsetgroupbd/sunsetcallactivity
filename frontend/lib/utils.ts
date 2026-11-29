@@ -134,3 +134,72 @@ export function formatEmployeeId(
   return `${year}${String(id).padStart(4, "0")}`;
 }
 
+/**
+ * Safely navigates back or closes the tab when in print preview or isolated view.
+ * If opened in a new tab/window by script, attempts to close it first.
+ * If in the same tab with prior history, uses history.back().
+ * Otherwise navigates to the referring internal page or the provided fallback URL.
+ */
+export function safeBackOrNavigate(
+  fallbackUrl: string,
+  router?: { push: (url: string) => void; back: () => void }
+): void {
+  if (typeof window === "undefined") return;
+
+  // 1. If this window was opened by script/popup (window.opener exists), close it cleanly
+  if (window.opener) {
+    try {
+      window.close();
+      if (window.closed) return;
+    } catch {
+      // ignore
+    }
+  }
+
+  // 2. If there is in-tab history from our own app, use normal browser history back
+  const isSameHostReferrer = Boolean(
+    document.referrer && document.referrer.includes(window.location.host)
+  );
+
+  if (window.history.length > 1 && isSameHostReferrer) {
+    if (router) {
+      router.back();
+    } else {
+      window.history.back();
+    }
+    return;
+  }
+
+  // 3. Try window.close() just in case the browser allows closing this tab
+  try {
+    window.close();
+  } catch {
+    // ignore
+  }
+
+  // 4. If there is an internal referrer (e.g. spawned from dashboard or report list in a new tab),
+  // return directly to that exact origin URL with all filters intact
+  if (isSameHostReferrer) {
+    try {
+      const refUrl = new URL(document.referrer);
+      const target = refUrl.pathname + refUrl.search + refUrl.hash;
+      if (router) {
+        router.push(target);
+      } else {
+        window.location.href = target;
+      }
+      return;
+    } catch {
+      // ignore
+    }
+  }
+
+  // 5. Guaranteed fallback destination
+  if (router) {
+    router.push(fallbackUrl);
+  } else {
+    window.location.href = fallbackUrl;
+  }
+}
+
+

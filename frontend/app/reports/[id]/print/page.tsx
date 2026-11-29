@@ -37,6 +37,7 @@ import {
   formatReadableDate,
   formatBDT,
   formatMinutes,
+  safeBackOrNavigate,
 } from "@/lib/utils";
 
 function PrintableReportContent() {
@@ -194,7 +195,12 @@ function PrintableReportContent() {
           <AlertCircle className="w-10 h-10 text-rose-600 mx-auto" />
           <h2 className="text-base font-bold text-slate-900">Unable to Load Report</h2>
           <p className="text-xs text-slate-600">{error || "Report not found."}</p>
-          <Button variant="outline" size="sm" onClick={() => router.push("/reports")}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => safeBackOrNavigate("/reports", router)}
+            className="cursor-pointer"
+          >
             <ArrowLeft className="w-4 h-4 mr-1.5" />
             Back to Reports
           </Button>
@@ -224,7 +230,8 @@ function PrintableReportContent() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => router.back()}
+            onClick={() => safeBackOrNavigate("/reports", router)}
+            className="cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4 mr-1.5" />
             Back

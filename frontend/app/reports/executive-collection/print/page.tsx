@@ -5,7 +5,7 @@ import { useSearchParams, useRouter } from "next/navigation";
 import { Printer, ArrowLeft } from "lucide-react";
 import { api } from "@/lib/api";
 import { ExecutiveCollectionReportResponse } from "@/types";
-import { formatCurrencyBDT, toLocalDateString } from "@/lib/utils";
+import { formatCurrencyBDT, toLocalDateString, safeBackOrNavigate } from "@/lib/utils";
 
 function PrintContent() {
   const searchParams = useSearchParams();
@@ -97,10 +97,15 @@ function PrintContent() {
       {/* Non-printed Controls */}
       <div className="flex items-center justify-between mb-4 print:hidden border-b border-gray-200 pb-3">
         <button
-          onClick={() => router.back()}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gray-100 hover:bg-gray-200 rounded text-xs font-semibold text-gray-700"
+          onClick={() =>
+            safeBackOrNavigate(
+              `/reports/executive-collection${dateParam ? `?date=${dateParam}` : ""}${teamIdParam ? `&team_id=${teamIdParam}` : ""}`,
+              router
+            )
+          }
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gray-100 hover:bg-gray-200 rounded text-xs font-semibold text-gray-700 cursor-pointer transition-colors"
         >
-          <ArrowLeft className="w-4 h-4" /> Back to Dashboard
+          <ArrowLeft className="w-4 h-4" /> Back
         </button>
 
         <div className="flex items-center gap-2">

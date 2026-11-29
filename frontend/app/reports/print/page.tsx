@@ -37,6 +37,7 @@ import {
   formatBDT,
   formatMinutes,
   formatEmployeeId,
+  safeBackOrNavigate,
 } from "@/lib/utils";
 
 function PrintablePeriodSummaryContent() {
@@ -317,7 +318,17 @@ function PrintablePeriodSummaryContent() {
         <p className="text-xs text-slate-500">
           {error || "No data available for the specified range."}
         </p>
-        <Button variant="outline" size="sm" onClick={() => router.back()}>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() =>
+            safeBackOrNavigate(
+              `/reports?start_date=${startDate}&end_date=${endDate}${paramEmpId ? `&employee_id=${paramEmpId}` : ""}${presetLabel ? `&preset=${presetLabel}` : ""}`,
+              router
+            )
+          }
+          className="cursor-pointer"
+        >
           <ArrowLeft className="w-4 h-4 mr-1.5" /> Return
         </Button>
       </div>
@@ -348,8 +359,14 @@ function PrintablePeriodSummaryContent() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => router.back()}
+            onClick={() =>
+              safeBackOrNavigate(
+                `/reports?start_date=${startDate}&end_date=${endDate}${paramEmpId ? `&employee_id=${paramEmpId}` : ""}${presetLabel ? `&preset=${presetLabel}` : ""}`,
+                router
+              )
+            }
             title="Go back"
+            className="cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4 mr-1.5" />
             Back

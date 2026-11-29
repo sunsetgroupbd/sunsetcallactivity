@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, Suspense } from "react";
+import React, { useState, useEffect, useCallback, Suspense, useRef, useMemo } from "react";
 import Link from "next/link";
 import {
   PhoneCall,
@@ -21,6 +21,10 @@ import {
   Printer,
   Flag,
   CheckCircle2,
+  Search,
+  X,
+  Check,
+  ChevronsUpDown,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/layout/dashboard-layout";
 import { KPILeaderboard } from "@/components/dashboard/kpi-leaderboard";
@@ -71,6 +75,69 @@ function DashboardContent() {
   const [employees, setEmployees] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Searchable Employee Combobox State (Dashboard Reporting Filter)
+  const [empComboboxOpen, setEmpComboboxOpen] = useState(false);
+  const [empSearchQuery, setEmpSearchQuery] = useState("");
+  const empDropdownRef = useRef<HTMLDivElement>(null);
+  const empSearchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!empComboboxOpen) return;
+    const handleClickOutside = (e: MouseEvent | TouchEvent) => {
+      if (empDropdownRef.current && !empDropdownRef.current.contains(e.target as Node)) {
+        setEmpComboboxOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setEmpComboboxOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("touchstart", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("touchstart", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [empComboboxOpen]);
+
+  useEffect(() => {
+    if (empComboboxOpen) {
+      setTimeout(() => empSearchInputRef.current?.focus(), 50);
+    }
+  }, [empComboboxOpen]);
+
+  const selectedDashboardEmployee = useMemo(() => {
+    if (selectedEmployeeId === "all") return null;
+    return employees.find((e) => e.id === selectedEmployeeId);
+  }, [employees, selectedEmployeeId]);
+
+  const filteredDashboardEmployees = useMemo(() => {
+    if (!empSearchQuery.trim()) return employees;
+    const q = empSearchQuery.toLowerCase().trim();
+
+    // Priority 1: Names or usernames starting with the query (first letter / prefix)
+    const startsWithName: User[] = [];
+    // Priority 2: Other substring matches in name, username, or EMP ID
+    const containsMatch: User[] = [];
+
+    for (const emp of employees) {
+      const name = (emp.full_name || "").toLowerCase();
+      const username = (emp.username || "").toLowerCase();
+      const idStr = formatEmployeeId(emp.id).toLowerCase();
+
+      if (name.startsWith(q) || username.startsWith(q)) {
+        startsWithName.push(emp);
+      } else if (name.includes(q) || username.includes(q) || idStr.includes(q)) {
+        containsMatch.push(emp);
+      }
+    }
+
+    return [...startsWithName, ...containsMatch];
+  }, [employees, empSearchQuery]);
 
   // Fetch admin employee list
   useEffect(() => {
@@ -135,6 +202,8 @@ function DashboardContent() {
     setEndDate(today);
     setSelectedEmployeeId("all");
     setDatePreset("today");
+    setEmpSearchQuery("");
+    setEmpComboboxOpen(false);
   };
 
   const handlePresetDate = (preset: "today" | "week" | "month" | "30days" | "year") => {
@@ -319,41 +388,189 @@ function DashboardContent() {
                     />
                   </div>
 
-                  {/* Employee Selector (Admin only) */}
+                  {/* Searchable Employee Selector (Admin only) */}
                   {isAdmin && (
                     <div className="flex flex-col gap-1 col-span-2 sm:col-span-2 md:col-span-1 lg:col-span-2">
                       <label htmlFor="employee_select" className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
                         Employee
                       </label>
-                      <select
-                        id="employee_select"
-                        value={selectedEmployeeId}
-                        onChange={(e) =>
-                          setSelectedEmployeeId(
-                            e.target.value === "all" ? "all" : Number(e.target.value)
-                          )
-                        }
-                        className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:ring-2 focus:ring-green-600/30 focus:border-green-600 focus:outline-none bg-white truncate"
-                      >
-                        <option value="all">All Employees</option>
-                        {employees.map((emp) => {
-                          const roleTag =
-                            emp.role === "tl"
-                              ? "TL"
-                              : emp.role === "co"
-                              ? "CO"
-                              : emp.role === "admin"
-                              ? "Admin"
-                              : emp.role === "sub_admin"
-                              ? "Sub-Admin"
-                              : "Exec";
-                          return (
-                            <option key={emp.id} value={emp.id}>
-                              [{formatEmployeeId(emp.id)}] {emp.full_name} (@{emp.username}) • {roleTag}
-                            </option>
-                          );
-                        })}
-                      </select>
+                      <div ref={empDropdownRef} className="relative w-full">
+                        <button
+                          type="button"
+                          id="employee_select"
+                          onClick={() => setEmpComboboxOpen(!empComboboxOpen)}
+                          className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-800 bg-white hover:border-slate-400 active:bg-slate-50 transition-colors flex items-center justify-between gap-2 shadow-2xs focus:outline-none focus:ring-2 focus:ring-green-600/30 focus:border-green-600 cursor-pointer"
+                          title="Click or tap to search and choose employee"
+                        >
+                          <div className="flex items-center gap-1.5 min-w-0 truncate">
+                            <Users className="w-3.5 h-3.5 text-green-700 shrink-0" />
+                            {selectedDashboardEmployee ? (
+                              <div className="flex items-center gap-1.5 min-w-0 truncate">
+                                <span className="font-bold text-slate-900 truncate">
+                                  {selectedDashboardEmployee.full_name}
+                                </span>
+                                <span className="text-[10px] font-mono text-slate-500 bg-slate-100 px-1.5 py-0.2 rounded shrink-0">
+                                  {formatEmployeeId(selectedDashboardEmployee.id)}
+                                </span>
+                                <span
+                                  className={`text-[9px] font-bold px-1.5 py-0.2 rounded-full border shrink-0 ${
+                                    selectedDashboardEmployee.role === "tl"
+                                      ? "bg-amber-50 text-amber-800 border-amber-200"
+                                      : selectedDashboardEmployee.role === "co"
+                                      ? "bg-purple-50 text-purple-800 border-purple-200"
+                                      : "bg-blue-50 text-blue-800 border-blue-200"
+                                  }`}
+                                >
+                                  {selectedDashboardEmployee.role === "tl"
+                                    ? "TL"
+                                    : selectedDashboardEmployee.role === "co"
+                                    ? "CO"
+                                    : "Exec"}
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="font-bold text-slate-800">
+                                All Employees ({employees.length})
+                              </span>
+                            )}
+                          </div>
+                          <ChevronsUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        </button>
+
+                        {/* Searchable Dropdown Popover */}
+                        {empComboboxOpen && (
+                          <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-100 text-slate-900">
+                            {/* Search Input Box */}
+                            <div className="p-2 border-b border-slate-100 bg-slate-50/80">
+                              <div className="relative">
+                                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                <input
+                                  ref={empSearchInputRef}
+                                  type="text"
+                                  value={empSearchQuery}
+                                  onChange={(e) => setEmpSearchQuery(e.target.value)}
+                                  placeholder="Type name or first letter (e.g. Z, Zahir, EMP-01)..."
+                                  className="w-full pl-8 pr-7 py-1.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-green-600 font-medium"
+                                />
+                                {empSearchQuery && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEmpSearchQuery("");
+                                      empSearchInputRef.current?.focus();
+                                    }}
+                                    className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-600 rounded"
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Summary Bar */}
+                            <div className="px-3 py-1 bg-slate-100/70 border-b border-slate-100 text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center justify-between">
+                              <span>
+                                {empSearchQuery
+                                  ? `Matching (${filteredDashboardEmployees.length})`
+                                  : `All Staff (${employees.length})`}
+                              </span>
+                              {empSearchQuery && (
+                                <span className="text-[9px] lowercase font-normal text-slate-400">
+                                  starts with &quot;{empSearchQuery}&quot; shown first
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Options List */}
+                            <div className="max-h-60 sm:max-h-72 overflow-y-auto divide-y divide-slate-100">
+                              {/* "All Employees" option (only if not searching or if 'all' matches query) */}
+                              {(!empSearchQuery || "all employees".includes(empSearchQuery.toLowerCase())) && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedEmployeeId("all");
+                                    setEmpComboboxOpen(false);
+                                    setEmpSearchQuery("");
+                                  }}
+                                  className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                                    selectedEmployeeId === "all"
+                                      ? "bg-green-50/80 text-green-950 font-bold"
+                                      : "hover:bg-slate-50 text-slate-800"
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-2">
+                                    <Users className="w-3.5 h-3.5 text-green-700" />
+                                    <span className="text-xs font-bold">All Employees</span>
+                                    <span className="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.2 rounded font-mono">
+                                      {employees.length} staff
+                                    </span>
+                                  </div>
+                                  {selectedEmployeeId === "all" && (
+                                    <Check className="w-3.5 h-3.5 text-green-700 shrink-0" />
+                                  )}
+                                </button>
+                              )}
+
+                              {filteredDashboardEmployees.length > 0 ? (
+                                filteredDashboardEmployees.map((emp) => {
+                                  const isSelected = selectedEmployeeId === emp.id;
+                                  const roleTag =
+                                    emp.role === "tl"
+                                      ? "TL"
+                                      : emp.role === "co"
+                                      ? "CO"
+                                      : emp.role === "admin"
+                                      ? "Admin"
+                                      : emp.role === "sub_admin"
+                                      ? "Sub-Admin"
+                                      : "Exec";
+                                  return (
+                                    <button
+                                      key={emp.id}
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedEmployeeId(emp.id);
+                                        setEmpComboboxOpen(false);
+                                        setEmpSearchQuery("");
+                                      }}
+                                      className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                                        isSelected
+                                          ? "bg-green-50/80 text-green-950 font-bold"
+                                          : "hover:bg-slate-50 text-slate-800"
+                                      }`}
+                                    >
+                                      <div className="flex items-center gap-2 min-w-0">
+                                        <span className="text-xs truncate">{emp.full_name}</span>
+                                        <span className="text-[10px] font-mono text-slate-500 bg-slate-100 px-1.5 py-0.2 rounded shrink-0">
+                                          {formatEmployeeId(emp.id)}
+                                        </span>
+                                        <span
+                                          className={`text-[9px] font-bold px-1.5 py-0.2 rounded-full border shrink-0 ${
+                                            emp.role === "tl"
+                                              ? "bg-amber-50 text-amber-800 border-amber-200"
+                                              : emp.role === "co"
+                                              ? "bg-purple-50 text-purple-800 border-purple-200"
+                                              : "bg-blue-50 text-blue-800 border-blue-200"
+                                          }`}
+                                        >
+                                          {roleTag}
+                                        </span>
+                                      </div>
+                                      {isSelected && (
+                                        <Check className="w-3.5 h-3.5 text-green-700 shrink-0" />
+                                      )}
+                                    </button>
+                                  );
+                                })
+                              ) : (
+                                <div className="p-4 text-center text-xs text-slate-400">
+                                  No employees found matching &quot;{empSearchQuery}&quot;
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   )}
 

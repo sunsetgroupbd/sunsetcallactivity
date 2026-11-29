@@ -203,6 +203,7 @@ class LeadRepository:
             "fair_lead": {"hp": 0, "p": 0, "fup": 0, "ni": 0, "nr": 0, "total": 0},
             "cold_lead": {"hp": 0, "p": 0, "fup": 0, "ni": 0, "nr": 0, "total": 0},
             "reference": {"hp": 0, "p": 0, "fup": 0, "ni": 0, "nr": 0, "total": 0},
+            "personal": {"hp": 0, "p": 0, "fup": 0, "ni": 0, "nr": 0, "total": 0},
         }
 
         total_active = 0

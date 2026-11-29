@@ -794,7 +794,7 @@ export interface CustomerDetailResponse {
 
 // ─── Lead-wise Calling Workflow Types ──────────────────────────────────────────
 
-export type WorkflowLeadSource = "fb_lead" | "fair_lead" | "cold_lead" | "reference";
+export type WorkflowLeadSource = "fb_lead" | "fair_lead" | "cold_lead" | "reference" | "personal";
 export type WorkflowLeadStatus = "hp" | "p" | "fup" | "ni" | "nr";
 
 export interface LeadCallLog {
@@ -892,6 +892,7 @@ export interface LeadSummaryResponse {
   fair_lead: LeadStatusCounts;
   cold_lead: LeadStatusCounts;
   reference: LeadStatusCounts;
+  personal?: LeadStatusCounts;
   total_active_leads: number;
   today_calls_made: number;
 }

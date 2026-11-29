@@ -63,6 +63,8 @@ class LeadService:
             return "New Cold Leads"
         if "ref" in s:
             return "Other & Not Reached"
+        if "personal" in s:
+            return "Other & Not Reached"
         return "Other & Not Reached"
 
     async def get_summary(

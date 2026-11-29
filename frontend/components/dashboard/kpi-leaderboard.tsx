@@ -401,19 +401,19 @@ export function KPILeaderboard({
 
   return (
     <Card className="border border-slate-200/80 shadow-xs overflow-hidden">
-      <CardHeader className="bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-950 text-white p-4 sm:p-5">
+      <CardHeader className="bg-emerald-900 text-white p-4 sm:p-5 border-b border-emerald-800">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <CardTitle className="text-base sm:text-lg font-bold text-white">
               {title}
             </CardTitle>
-            <p className="text-xs text-slate-300 mt-0.5">{subtitle}</p>
+            <p className="text-xs text-emerald-100 mt-0.5">{subtitle}</p>
           </div>
 
           <div className="flex items-center gap-2 self-start sm:self-center">
             {data && (
-              <div className="bg-white/10 backdrop-blur-xs px-3 py-1 rounded-md border border-white/20 text-xs">
-                <span className="text-slate-300">Team Target Score: </span>
+              <div className="bg-emerald-800/90 backdrop-blur-xs px-3 py-1 rounded-md border border-emerald-700 text-xs">
+                <span className="text-emerald-200">Team Target Score: </span>
                 <span className="font-extrabold text-amber-300">{data.team_overall_score_pct}%</span>
               </div>
             )}

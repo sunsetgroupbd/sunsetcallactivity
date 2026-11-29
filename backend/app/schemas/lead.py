@@ -15,7 +15,7 @@ class LeadCallOutcome(BaseModel):
 class LeadCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
     phone: str = Field(..., min_length=3, max_length=50)
-    source: str = Field("cold_lead", description="fb_lead, fair_lead, cold_lead, reference")
+    source: str = Field("cold_lead", description="fb_lead, fair_lead, cold_lead, reference, personal")
     status: str = Field("fup", description="hp, p, fup, ni, nr")
     assigned_to_id: Optional[int] = Field(None, description="Executive ID. Required for admin, optional for executive")
     notes: Optional[str] = None
@@ -132,6 +132,7 @@ class LeadSummaryResponse(BaseModel):
     fair_lead: LeadStatusCounts
     cold_lead: LeadStatusCounts
     reference: LeadStatusCounts
+    personal: LeadStatusCounts = Field(default_factory=LeadStatusCounts)
     total_active_leads: int = 0
     today_calls_made: int = 0
 

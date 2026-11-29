@@ -30,6 +30,7 @@ class Lead(Base):
         - fair_lead (Fair Lead)
         - cold_lead (Cold Lead)
         - reference (Reference)
+        - personal (Personal)
     Statuses:
         - hp (High Potential)
         - p (Potential)

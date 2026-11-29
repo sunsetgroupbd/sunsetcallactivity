@@ -121,6 +121,8 @@ export function OnboardedLeadsView({ initialEmployeeId }: OnboardedLeadsViewProp
         return <Snowflake className="w-3.5 h-3.5 text-sky-500" />;
       case "reference":
         return <Handshake className="w-3.5 h-3.5 text-amber-500" />;
+      case "personal":
+        return <User className="w-3.5 h-3.5 text-emerald-600" />;
       default:
         return <User className="w-3.5 h-3.5 text-slate-400" />;
     }

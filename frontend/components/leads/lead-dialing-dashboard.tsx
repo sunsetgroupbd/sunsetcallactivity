@@ -28,6 +28,7 @@ import {
   Building2,
   Snowflake,
   Handshake,
+  User as UserIcon,
   Trash2,
   History,
   AlertCircle,
@@ -100,6 +101,14 @@ const SOURCES: {
     activeBg: "bg-amber-600 border-amber-600 text-white",
     badgeActiveBg: "bg-amber-700 text-white border-amber-500",
     iconColor: "text-amber-600",
+  },
+  {
+    key: "personal",
+    label: "Personal",
+    icon: UserIcon,
+    activeBg: "bg-emerald-600 border-emerald-600 text-white",
+    badgeActiveBg: "bg-emerald-700 text-white border-emerald-500",
+    iconColor: "text-emerald-600",
   },
 ];
 
@@ -860,8 +869,8 @@ export function LeadDialingDashboard({
         </div>
       </div>
 
-      {/* ── 1. Category Switcher (4 Sources) ─────────────────────────────────── */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+      {/* ── 1. Category Switcher (5 Sources) ─────────────────────────────────── */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3">
         {SOURCES.map((src) => {
           const isSelected = selectedSource === src.key;
           const counts = summary ? summary[src.key] : null;

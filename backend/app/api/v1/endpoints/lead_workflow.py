@@ -116,7 +116,7 @@ async def get_shareable_colleagues(
 
 @router.get("", response_model=dict)
 async def list_leads(
-    source: Optional[str] = Query(None, description="fb_lead, fair_lead, cold_lead, reference, or all"),
+    source: Optional[str] = Query(None, description="fb_lead, fair_lead, cold_lead, reference, personal, or all"),
     status: Optional[str] = Query(None, description="hp, p, fup, ni, nr, or all"),
     search: Optional[str] = Query(None, description="Search by name or phone"),
     employee_id: Optional[int] = Query(None, description="Filter by executive (Admin only)"),

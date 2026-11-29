@@ -450,14 +450,12 @@ function DashboardContent() {
                 value={formatBDT(summary?.actual_collection_bdt)}
                 subtitle="Cash & bank collected"
                 icon={<Banknote className="w-4 h-4 text-emerald-600" />}
-                badge={<Badge variant="success">Actual</Badge>}
               />
               <StatCard
                 title="Payment Commitments"
                 value={formatBDT(summary?.commitments_bdt)}
                 subtitle="Expected future cashflows"
                 icon={<TrendingUp className="w-4 h-4 text-green-700" />}
-                badge={<Badge variant="warning">Commitment</Badge>}
               />
               <StatCard
                 title="Reports Submitted"

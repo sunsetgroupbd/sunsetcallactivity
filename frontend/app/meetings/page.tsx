@@ -29,6 +29,9 @@ import {
   Tent,
   FileText,
   ArrowRight,
+  Play,
+  Square,
+  Timer,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/layout/dashboard-layout";
 import {
@@ -68,6 +71,19 @@ function getDhakaCurrentTimeStr(): string {
   } catch {
     return "11:00 AM";
   }
+}
+
+/**
+ * Format elapsed seconds into HH:MM:SS or MM:SS.
+ */
+function formatElapsed(seconds: number): string {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  if (h > 0) {
+    return `${h.toString().padStart(2, "0")}:${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
+  }
+  return `${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
 }
 
 /**
@@ -312,28 +328,54 @@ function MeetingTimeDailyContent() {
   const [hasUserSwitchedView, setHasUserSwitchedView] = useState(false);
   const [activeFilter, setActiveFilter] = useState<string>("all");
 
-  // Quick Log Modal State (Fast 1-tap mobile entry)
+  // Quick Log Modal State (Fast 1-tap entry)
   const [isQuickModalOpen, setIsQuickModalOpen] = useState(false);
-  const [quickCategory, setQuickCategory] = useState<"outdoor" | "indoor" | "team" | "mg">("outdoor");
+  const [quickCategory, setQuickCategory] = useState<"outdoor" | "indoor" | "team" | "mg">("indoor");
   const [quickSlot, setQuickSlot] = useState<"slot_10_to_1" | "slot_2_to_5" | "slot_5_to_6">("slot_10_to_1");
-  const [quickDuration, setQuickDuration] = useState<number>(60);
+  const [quickDuration, setQuickDuration] = useState<number>(30);
   const [quickCount, setQuickCount] = useState<number>(1);
   const [quickSaving, setQuickSaving] = useState(false);
   const [showDetailedCards, setShowDetailedCards] = useState(false);
 
-  // Outdoor & Fair Visit States
+  // Live Meeting Tracker States
   const [outdoorLogs, setOutdoorLogs] = useState<OutdoorVisitLog[]>([]);
-  const [activeFair, setActiveFair] = useState<OutdoorVisitLog | null>(null);
-  const [fairActionLoading, setFairActionLoading] = useState(false);
+  const [activeMeeting, setActiveMeeting] = useState<OutdoorVisitLog | null>(null);
+  const [meetingActionLoading, setMeetingActionLoading] = useState(false);
+  const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
+
+  // Start Live Meeting Modal State
+  const [isStartModalOpen, setIsStartModalOpen] = useState(false);
+  const [startMeetingType, setStartMeetingType] = useState<"indoor" | "outdoor" | "fair" | "team" | "mg">("indoor");
+  const [startMeetingTitle, setStartMeetingTitle] = useState<string>("");
+  const [startMeetingNotes, setStartMeetingNotes] = useState<string>("");
 
   // Quick Modal Outdoor Subtype State
   const [outdoorType, setOutdoorType] = useState<"client_site" | "fair">("client_site");
-  const [fairMode, setFairMode] = useState<"live" | "manual">("manual");
-  const [fairTitle, setFairTitle] = useState<string>("REHAB Housing Fair");
-  const [fairDepartureTime, setFairDepartureTime] = useState<string>("10:30 AM");
-  const [fairReturnTime, setFairReturnTime] = useState<string>("04:30 PM");
-  const [fairNotes, setFairNotes] = useState<string>("");
   const [clientSiteName, setClientSiteName] = useState<string>("");
+
+  // Live Timer Effect for Active In-Progress Meeting
+  useEffect(() => {
+    if (!activeMeeting) {
+      setElapsedSeconds(0);
+      return;
+    }
+
+    const updateElapsed = () => {
+      if (activeMeeting.created_at) {
+        const startMs = new Date(activeMeeting.created_at).getTime();
+        const diff = Math.max(0, Math.floor((Date.now() - startMs) / 1000));
+        setElapsedSeconds(diff);
+      } else if (activeMeeting.departure_time) {
+        const nowStr = getDhakaCurrentTimeStr();
+        const mins = calculateDuration(activeMeeting.departure_time, nowStr);
+        setElapsedSeconds(mins * 60);
+      }
+    };
+
+    updateElapsed();
+    const interval = setInterval(updateElapsed, 1000);
+    return () => clearInterval(interval);
+  }, [activeMeeting]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -401,16 +443,16 @@ function MeetingTimeDailyContent() {
         setEntries(reset as Record<MeetingMetricType, MeetingActivityEntry>);
       }
 
-      // Fetch outdoor and fair logs for this date & employee
+      // Fetch meeting and outdoor logs for this date & employee
       try {
-        const [logs, activeF] = await Promise.all([
+        const [logs, activeM] = await Promise.all([
           api.meetings.getOutdoorLogs(dateStr, empId),
-          api.meetings.getActiveFair(dateStr, empId),
+          api.meetings.getActiveMeeting(dateStr, empId),
         ]);
         setOutdoorLogs(logs);
-        setActiveFair(activeF);
+        setActiveMeeting(activeM);
       } catch (errLogs) {
-        console.warn("Could not load outdoor logs:", errLogs);
+        console.warn("Could not load meeting logs:", errLogs);
       }
     } catch (err: unknown) {
       if (err instanceof ApiError) {
@@ -624,55 +666,96 @@ function MeetingTimeDailyContent() {
 
   // Quick Log Handlers
   const handleOpenQuickModal = (
-    category: "outdoor" | "indoor" | "team" | "mg" = "outdoor",
+    category: "outdoor" | "indoor" | "team" | "mg" = "indoor",
     subType: "client_site" | "fair" = "client_site"
   ) => {
     setQuickCategory(category);
     setOutdoorType(subType);
     setQuickSlot(getDefaultDhakaSlot());
-    setQuickDuration(category === "outdoor" ? (subType === "fair" ? 180 : 60) : 30);
+    setQuickDuration(category === "outdoor" ? (subType === "fair" ? 180 : 60) : category === "indoor" ? 45 : 30);
     setQuickCount(1);
-    setFairTitle("REHAB Housing Fair");
-    const nowTime = getDhakaCurrentTimeStr();
-    setFairDepartureTime(nowTime);
-    setFairReturnTime("05:00 PM");
-    setFairNotes("");
     setClientSiteName("");
-    setFairMode("manual");
     setIsQuickModalOpen(true);
   };
 
-  // Return From Fair Action (Easy 1-Tap: "I am Back (Mark Present)")
-  const handleReturnFromFair = async () => {
-    if (!activeFair) return;
-    setFairActionLoading(true);
+  // Start Live Meeting (Real-time elapsed tracking)
+  const handleStartLiveMeeting = async () => {
+    if (isLocked) return;
+    setMeetingActionLoading(true);
     try {
       const nowTime = getDhakaCurrentTimeStr();
-      const res = await api.meetings.returnFair({
-        log_id: activeFair.id,
-        return_time: nowTime,
-        notes: "Returned to office - marked present",
+      const defaultTitles: Record<string, string> = {
+        indoor: "Indoor CX Meeting",
+        outdoor: "Outdoor Client Visit",
+        fair: "Fair Duty (Stall)",
+        team: "Team Meeting",
+        mg: "Management (MG) Meeting",
+      };
+      const title = startMeetingTitle.trim() || defaultTitles[startMeetingType] || "Meeting";
+
+      const res = await api.meetings.startMeeting({
+        visit_date: reportDate,
+        visit_type: startMeetingType,
+        title,
+        departure_time: nowTime,
+        notes: startMeetingNotes.trim() || undefined,
+        employee_id: selectedEmpId,
       });
+
+      setActiveMeeting(res);
+      setIsStartModalOpen(false);
+      setStartMeetingTitle("");
+      setStartMeetingNotes("");
       setStatusMessage({
         type: "success",
-        text: `Welcome back! Fair duty recorded (${formatMinutes(res.duration_minutes)}). You are marked Present!`,
+        text: `Live meeting started at ${res.departure_time}! Timer is running in real time.`,
       });
-      setActiveFair(null);
       await loadMeetingData(reportDate, selectedEmpId);
     } catch (err: unknown) {
-      const msg = err instanceof ApiError ? err.message : "Failed to record return.";
+      const msg = err instanceof ApiError ? err.message : "Failed to start meeting.";
       setStatusMessage({ type: "error", text: msg });
     } finally {
-      setFairActionLoading(false);
+      setMeetingActionLoading(false);
     }
   };
 
-  // Delete an outdoor visit log
+  // End Live Meeting (Stops timer, calculates duration, syncs slot & quota)
+  const handleEndLiveMeeting = async () => {
+    if (!activeMeeting) return;
+    setMeetingActionLoading(true);
+    try {
+      const nowTime = getDhakaCurrentTimeStr();
+      const res = await api.meetings.endMeeting({
+        log_id: activeMeeting.id,
+        return_time: nowTime,
+        notes: "Meeting completed",
+      });
+      setActiveMeeting(null);
+      const isFair = res.visit_type === "fair";
+      setStatusMessage({
+        type: "success",
+        text: isFair
+          ? `Welcome back! Fair duty recorded (${formatMinutes(res.duration_minutes)}). Marked Present & synced to report!`
+          : `Meeting completed (${formatMinutes(res.duration_minutes)})! Automatically recorded & synced to your Daily Report.`,
+      });
+      await loadMeetingData(reportDate, selectedEmpId);
+    } catch (err: unknown) {
+      const msg = err instanceof ApiError ? err.message : "Failed to end meeting.";
+      setStatusMessage({ type: "error", text: msg });
+    } finally {
+      setMeetingActionLoading(false);
+    }
+  };
+
+  // Alias for backward compatibility
+  const handleReturnFromFair = handleEndLiveMeeting;
+
+  // Delete an outdoor or meeting log
   const handleDeleteOutdoorLog = async (logId: number) => {
     if (isLocked) return;
     try {
       await api.meetings.deleteOutdoorLog(logId);
-      setStatusMessage({ type: "info", text: "Outdoor visit record removed." });
+      setStatusMessage({ type: "info", text: "Activity record removed." });
       await loadMeetingData(reportDate, selectedEmpId);
     } catch (err: unknown) {
       const msg = err instanceof ApiError ? err.message : "Failed to delete log.";
@@ -693,104 +776,80 @@ function MeetingTimeDailyContent() {
     setIsQuickModalOpen(true);
   };
 
+  // Clean Save for Past Meetings
   const handleSaveQuickActivity = async () => {
     if (isLocked || !report) return;
 
     setQuickSaving(true);
 
-    // Branch 1: Fair Visit Entry
-    if (quickCategory === "outdoor" && outdoorType === "fair") {
-      try {
-        if (fairMode === "live") {
-          const res = await api.meetings.startFair({
-            visit_date: reportDate,
-            title: fairTitle || "Fair Duty",
-            departure_time: fairDepartureTime || getDhakaCurrentTimeStr(),
-            notes: fairNotes,
-            employee_id: selectedEmpId,
-          });
-          setActiveFair(res);
-          setStatusMessage({
-            type: "success",
-            text: `Fair duty started at ${res.departure_time}! When you return, tap "I am Back (Mark Present)".`,
-          });
-        } else {
-          const calculatedMins = calculateDuration(fairDepartureTime, fairReturnTime) || quickDuration || 180;
-          await api.meetings.createOutdoorLog({
-            visit_date: reportDate,
-            visit_type: "fair",
-            title: fairTitle || "Fair Duty",
-            departure_time: fairDepartureTime,
-            return_time: fairReturnTime,
-            duration_minutes: calculatedMins,
-            status: "completed",
-            is_present: true,
-            notes: fairNotes,
-            employee_id: selectedEmpId,
-          });
-          setStatusMessage({
-            type: "success",
-            text: `Fair duty recorded (${formatMinutes(calculatedMins)}). Marked Present!`,
-          });
-        }
-        setIsQuickModalOpen(false);
-        await loadMeetingData(reportDate, selectedEmpId);
-      } catch (err: unknown) {
-        const msg = err instanceof ApiError ? err.message : "Failed to save fair duty.";
-        setStatusMessage({ type: "error", text: msg });
-      } finally {
-        setQuickSaving(false);
-      }
-      return;
+    const visitTypeMap: Record<string, OutdoorVisitType> = {
+      outdoor: outdoorType === "fair" ? "fair" : "client_site",
+      indoor: "indoor",
+      team: "team",
+      mg: "mg",
+    };
+    const resolvedVisitType = visitTypeMap[quickCategory] || "indoor";
+    const defaultTitleMap: Record<string, string> = {
+      indoor: "Indoor CX Meeting",
+      client_site: "Outdoor Client Visit",
+      fair: "Fair Duty (Stall)",
+      team: "Team Meeting",
+      mg: "Management (MG) Meeting",
+    };
+    const titleToSave = clientSiteName.trim() || defaultTitleMap[resolvedVisitType] || "Meeting";
+
+    // 1. Create completed log so it appears in the activity list
+    try {
+      await api.meetings.createOutdoorLog({
+        visit_date: reportDate,
+        visit_type: resolvedVisitType,
+        title: titleToSave,
+        duration_minutes: quickDuration > 0 ? quickDuration : 30,
+        status: "completed",
+        is_present: true,
+        notes: clientSiteName ? `Topic/Client: ${clientSiteName}` : undefined,
+        employee_id: selectedEmpId,
+      });
+    } catch (e) {
+      console.warn("Could not log activity record:", e);
     }
 
-    // Branch 2: Client / Site Visit Entry (Log detailed visit log as well)
-    if (quickCategory === "outdoor" && outdoorType === "client_site") {
-      try {
-        await api.meetings.createOutdoorLog({
-          visit_date: reportDate,
-          visit_type: "client_site",
-          title: clientSiteName || "Client / Site Visit",
-          duration_minutes: quickDuration > 0 ? quickDuration : 60,
-          status: "completed",
-          is_present: true,
-          notes: clientSiteName ? `Site: ${clientSiteName}` : undefined,
-          employee_id: selectedEmpId,
-        });
-      } catch (e) {
-        console.warn("Could not log client site visit record:", e);
-      }
-    }
-
+    // 2. Update report slots directly
     const nextEntries = { ...entries };
 
     if (quickCategory === "outdoor") {
+      const prevCnt = nextEntries.outdoor_visit_count[quickSlot] || 0;
+      const prevDur = nextEntries.outdoor_time_minutes[quickSlot] || 0;
       nextEntries.outdoor_visit_count = {
         ...nextEntries.outdoor_visit_count,
-        [quickSlot]: quickCount > 0 ? quickCount : 1,
+        [quickSlot]: prevCnt + 1,
       };
       nextEntries.outdoor_time_minutes = {
         ...nextEntries.outdoor_time_minutes,
-        [quickSlot]: quickDuration > 0 ? quickDuration : 0,
+        [quickSlot]: prevDur + (quickDuration > 0 ? quickDuration : 0),
       };
     } else if (quickCategory === "indoor") {
+      const prevCnt = nextEntries.indoor_cx_count[quickSlot] || 0;
+      const prevDur = nextEntries.indoor_cx_time_minutes[quickSlot] || 0;
       nextEntries.indoor_cx_count = {
         ...nextEntries.indoor_cx_count,
-        [quickSlot]: quickCount > 0 ? quickCount : 1,
+        [quickSlot]: prevCnt + 1,
       };
       nextEntries.indoor_cx_time_minutes = {
         ...nextEntries.indoor_cx_time_minutes,
-        [quickSlot]: quickDuration > 0 ? quickDuration : 0,
+        [quickSlot]: prevDur + (quickDuration > 0 ? quickDuration : 0),
       };
     } else if (quickCategory === "team") {
+      const prevDur = nextEntries.team_meeting_time_minutes[quickSlot] || 0;
       nextEntries.team_meeting_time_minutes = {
         ...nextEntries.team_meeting_time_minutes,
-        [quickSlot]: quickDuration > 0 ? quickDuration : 0,
+        [quickSlot]: prevDur + (quickDuration > 0 ? quickDuration : 0),
       };
     } else if (quickCategory === "mg") {
+      const prevDur = nextEntries.mg_time_minutes[quickSlot] || 0;
       nextEntries.mg_time_minutes = {
         ...nextEntries.mg_time_minutes,
-        [quickSlot]: quickDuration > 0 ? quickDuration : 0,
+        [quickSlot]: prevDur + (quickDuration > 0 ? quickDuration : 0),
       };
     }
 
@@ -809,19 +868,12 @@ function MeetingTimeDailyContent() {
       setLastSavedTime(
         now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
       );
-      const catLabel =
-        quickCategory === "outdoor"
-          ? outdoorType === "fair" ? "Fair Visit" : "Outdoor Client Visit"
-          : quickCategory === "indoor"
-          ? "Indoor CX Meeting"
-          : quickCategory === "team"
-          ? "Team Meeting"
-          : "Management (MG) Meeting";
       setStatusMessage({
         type: "success",
-        text: `Saved ${catLabel} (${quickDuration}m) successfully!`,
+        text: `Saved ${titleToSave} (${quickDuration}m) successfully!`,
       });
       setIsQuickModalOpen(false);
+      setClientSiteName("");
       await loadMeetingData(reportDate, selectedEmpId);
     } catch (err: unknown) {
       setAutoSaveStatus("error");
@@ -1123,16 +1175,42 @@ function MeetingTimeDailyContent() {
                       )}
                     </div>
 
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      onClick={() => handleOpenQuickModal("outdoor")}
-                      disabled={loading || saving}
-                      className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
-                    >
-                      <Plus className="w-4 h-4 mr-1.5 stroke-[2.5]" />
-                      Log Meeting
-                    </Button>
+                    {activeMeeting ? (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={handleEndLiveMeeting}
+                        loading={meetingActionLoading}
+                        disabled={loading}
+                        className="bg-rose-600 hover:bg-rose-700 text-white font-extrabold shadow-sm flex items-center gap-1.5"
+                      >
+                        <Square className="w-3.5 h-3.5 fill-white" />
+                        <span>End Meeting ({formatElapsed(elapsedSeconds)})</span>
+                      </Button>
+                    ) : (
+                      <>
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          onClick={() => setIsStartModalOpen(true)}
+                          disabled={isLocked || loading}
+                          className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-xs flex items-center gap-1.5"
+                        >
+                          <Play className="w-3.5 h-3.5 fill-white" />
+                          <span>Start Meeting</span>
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleOpenQuickModal("indoor")}
+                          disabled={isLocked || loading}
+                          className="font-bold text-xs"
+                        >
+                          <Plus className="w-3.5 h-3.5 mr-1" />
+                          <span>Past Meeting</span>
+                        </Button>
+                      </>
+                    )}
                     <Button
                       variant="outline"
                       size="sm"
@@ -1185,38 +1263,66 @@ function MeetingTimeDailyContent() {
           </Alert>
         )}
 
-        {/* ── Active Fair Duty Live Banner (Prominent 1-Tap Check-In) ── */}
-        {activeFair && (
-          <div className="bg-gradient-to-r from-amber-600 via-amber-500 to-amber-600 text-white p-4 sm:p-5 rounded-2xl shadow-md flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 animate-in fade-in">
-            <div className="flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-xl bg-white/20 flex items-center justify-center shrink-0 shadow-xs">
-                <Tent className="w-6 h-6 text-white animate-pulse" />
+        {/* ── Active Meeting Live Tracker Banner (1-Tap Automatic Counting) ── */}
+        {activeMeeting && (
+          <div className="relative overflow-hidden bg-gradient-to-r from-emerald-800 via-teal-800 to-emerald-900 text-white p-4 sm:p-5 rounded-2xl shadow-lg border border-emerald-600/40 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 animate-in fade-in">
+            <div className="flex items-start sm:items-center gap-3.5">
+              <div className="w-12 h-12 rounded-xl bg-white/20 flex items-center justify-center shrink-0 shadow-inner">
+                {activeMeeting.visit_type === "fair" ? (
+                  <Tent className="w-6 h-6 text-amber-300 animate-pulse" />
+                ) : activeMeeting.visit_type === "indoor" || activeMeeting.visit_type === "indoor_cx" ? (
+                  <Building className="w-6 h-6 text-emerald-200 animate-pulse" />
+                ) : activeMeeting.visit_type === "team" ? (
+                  <Users className="w-6 h-6 text-indigo-200 animate-pulse" />
+                ) : activeMeeting.visit_type === "mg" ? (
+                  <Briefcase className="w-6 h-6 text-purple-200 animate-pulse" />
+                ) : (
+                  <MapPin className="w-6 h-6 text-cyan-200 animate-pulse" />
+                )}
               </div>
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="font-extrabold text-base tracking-tight">
-                    Active Fair Duty: {activeFair.title || "Real Estate Fair"}
+                    {activeMeeting.title || "Live Meeting"}
                   </span>
-                  <span className="text-[10px] font-bold bg-white text-amber-900 px-2 py-0.5 rounded-full uppercase tracking-wider">
-                    Currently at Fair
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-extrabold bg-emerald-950/70 text-emerald-200 border border-emerald-400/40 px-2.5 py-0.5 rounded-full uppercase tracking-wider">
+                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+                    Meeting In Progress
                   </span>
                 </div>
-                <p className="text-xs text-amber-100 mt-1">
-                  Departed at: <strong>{activeFair.departure_time || "—"}</strong> • When you get back to the office, press the button to mark yourself present.
-                </p>
+                <div className="flex items-center gap-2 text-xs text-emerald-100 mt-1 flex-wrap">
+                  <span>Started at <strong>{activeMeeting.departure_time || "—"}</strong></span>
+                  <span>•</span>
+                  <span>
+                    {activeMeeting.visit_type === "indoor"
+                      ? "Indoor CX (+30 calls quota credit)"
+                      : activeMeeting.visit_type === "fair" || activeMeeting.visit_type === "client_site" || activeMeeting.visit_type === "outdoor"
+                      ? "Outdoor (+60 calls quota credit)"
+                      : "Internal Meeting"}
+                  </span>
+                </div>
               </div>
             </div>
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              onClick={handleReturnFromFair}
-              loading={fairActionLoading}
-              className="w-full sm:w-auto font-extrabold bg-white text-emerald-900 hover:bg-emerald-50 text-xs sm:text-sm h-11 px-5 shadow-md shrink-0 flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <CheckCircle2 className="w-4 h-4 text-emerald-700 stroke-[2.5]" />
-              <span>I am Back (Mark Present)</span>
-            </Button>
+
+            <div className="flex items-center justify-between sm:justify-end gap-3 w-full md:w-auto pt-2 sm:pt-0 border-t border-emerald-700/50 sm:border-0">
+              <div className="bg-emerald-950/70 border border-emerald-500/30 px-4 py-2 rounded-xl text-center">
+                <span className="text-[10px] text-emerald-300 uppercase font-bold tracking-wider block">Elapsed Time</span>
+                <span className="font-mono text-xl font-black text-white tracking-widest block">
+                  {formatElapsed(elapsedSeconds)}
+                </span>
+              </div>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={handleEndLiveMeeting}
+                loading={meetingActionLoading}
+                className="font-extrabold bg-white text-rose-800 hover:bg-rose-50 text-xs sm:text-sm h-11 px-5 shadow-md shrink-0 flex items-center justify-center gap-2 cursor-pointer border border-rose-200"
+              >
+                <Square className="w-4 h-4 fill-rose-700 text-rose-700 shrink-0" />
+                <span>End Meeting</span>
+              </Button>
+            </div>
           </div>
         )}
 
@@ -1225,12 +1331,12 @@ function MeetingTimeDailyContent() {
            ═══════════════════════════════════════════════════════════════════ */}
         {viewMode === "cards" && (
           <div className="space-y-4">
-            {/* Quick Entry Hero Banner */}
-            <div className="bg-emerald-800 text-white rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            {/* Unified Meeting Tracker Hero Banner */}
+            <div className="bg-gradient-to-r from-emerald-800 via-teal-800 to-emerald-900 text-white rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <div className="space-y-1">
-                <h3 className="text-base sm:text-lg font-extrabold tracking-tight">Record Meeting, Site Visit or Fair</h3>
+                <h3 className="text-base sm:text-lg font-extrabold tracking-tight">Meeting & Visit Activity Tracker</h3>
                 <p className="text-xs text-emerald-100">
-                  Log client visits, fair duties, and meetings in seconds.
+                  Tap Start Meeting to track elapsed time automatically, or log past meetings quickly.
                 </p>
               </div>
               <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
@@ -1238,21 +1344,21 @@ function MeetingTimeDailyContent() {
                   type="button"
                   variant="secondary"
                   disabled={isLocked || loading}
-                  onClick={() => handleOpenQuickModal("outdoor", "fair")}
-                  className="w-full sm:w-auto font-bold bg-amber-400 hover:bg-amber-300 text-amber-950 shadow-xs text-xs sm:text-sm py-2 px-3.5 shrink-0 rounded-xl"
+                  onClick={() => setIsStartModalOpen(true)}
+                  className="w-full sm:w-auto font-extrabold bg-emerald-400 hover:bg-emerald-300 text-emerald-950 shadow-md text-xs sm:text-sm py-2 px-4 shrink-0 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <Tent className="w-4 h-4 mr-1.5" />
-                  Fair Duty Log
+                  <Play className="w-4 h-4 fill-emerald-950 text-emerald-950" />
+                  <span>Start Meeting</span>
                 </Button>
                 <Button
                   type="button"
                   variant="secondary"
                   disabled={isLocked || loading}
-                  onClick={() => handleOpenQuickModal("outdoor", "client_site")}
-                  className="w-full sm:w-auto font-bold bg-white text-emerald-900 hover:bg-emerald-50 shadow-xs text-xs sm:text-sm py-2 px-3.5 shrink-0 rounded-xl"
+                  onClick={() => handleOpenQuickModal("indoor")}
+                  className="w-full sm:w-auto font-bold bg-white text-emerald-900 hover:bg-emerald-50 shadow-xs text-xs sm:text-sm py-2 px-3.5 shrink-0 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <Plus className="w-4 h-4 mr-1.5 stroke-[2.5]" />
-                  Meeting
+                  <Plus className="w-4 h-4 stroke-[2.5]" />
+                  <span>Log Past Meeting</span>
                 </Button>
               </div>
             </div>
@@ -1320,131 +1426,142 @@ function MeetingTimeDailyContent() {
               </Card>
             </div>
 
-            {/* ── Outdoor & Fair Visit Logs (Client & Real Estate Fair) ── */}
+            {/* ── Today's Meeting & Field Visit Logs ── */}
             {outdoorLogs.length > 0 && (
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between px-1">
                   <span className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-                    <MapPin className="w-4 h-4 text-emerald-600" />
-                    <span>Outdoor & Fair Logs ({outdoorLogs.length})</span>
+                    <Clock className="w-4 h-4 text-emerald-600" />
+                    <span>Today's Meeting & Activity Logs ({outdoorLogs.length})</span>
                   </span>
                   {!isLocked && (
                     <button
                       type="button"
-                      onClick={() => handleOpenQuickModal("outdoor", "fair")}
-                      className="text-xs font-bold text-amber-700 hover:text-amber-800 flex items-center gap-1 cursor-pointer"
+                      onClick={() => handleOpenQuickModal("indoor")}
+                      className="text-xs font-bold text-emerald-700 hover:text-emerald-800 flex items-center gap-1 cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      <span>Log Fair Visit</span>
+                      <span>Log Past Activity</span>
                     </button>
                   )}
                 </div>
 
                 <div className="grid grid-cols-1 gap-2">
-                  {outdoorLogs.map((log) => (
-                    <div
-                      key={log.id}
-                      className="bg-white border border-slate-200 rounded-xl p-3 shadow-2xs flex items-center justify-between gap-3 hover:border-slate-300 transition-all"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div
-                          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                            log.visit_type === "fair"
-                              ? "bg-amber-100 text-amber-800"
-                              : "bg-emerald-100 text-emerald-800"
-                          }`}
-                        >
-                          {log.visit_type === "fair" ? (
-                            <Tent className="w-4.5 h-4.5 text-amber-700" />
-                          ) : (
-                            <Building className="w-4.5 h-4.5 text-emerald-700" />
+                  {outdoorLogs.map((log) => {
+                    const isIndoor = log.visit_type === "indoor" || log.visit_type === "indoor_cx";
+                    const isFair = log.visit_type === "fair";
+                    const isTeam = log.visit_type === "team";
+                    const isMg = log.visit_type === "mg";
+
+                    const Icon = isFair ? Tent : isIndoor ? Building : isTeam ? Users : isMg ? Briefcase : MapPin;
+                    const typeLabel = isFair ? "Fair Duty" : isIndoor ? "Indoor CX" : isTeam ? "Team Meeting" : isMg ? "Management" : "Outdoor Visit";
+                    const quotaCredit = isIndoor ? "+30 calls credit" : isFair || (!isTeam && !isMg) ? "+60 calls credit" : null;
+
+                    const iconColor = isFair
+                      ? "bg-amber-100 text-amber-800"
+                      : isIndoor
+                      ? "bg-emerald-100 text-emerald-800"
+                      : isTeam
+                      ? "bg-indigo-100 text-indigo-800"
+                      : isMg
+                      ? "bg-purple-100 text-purple-800"
+                      : "bg-blue-100 text-blue-800";
+
+                    const badgeColor = isFair
+                      ? "bg-amber-50 text-amber-900 border-amber-200"
+                      : isIndoor
+                      ? "bg-emerald-50 text-emerald-900 border-emerald-200"
+                      : isTeam
+                      ? "bg-indigo-50 text-indigo-900 border-indigo-200"
+                      : isMg
+                      ? "bg-purple-50 text-purple-900 border-purple-200"
+                      : "bg-blue-50 text-blue-900 border-blue-200";
+
+                    return (
+                      <div
+                        key={log.id}
+                        className="bg-white border border-slate-200 rounded-xl p-3 shadow-2xs flex items-center justify-between gap-3 hover:border-slate-300 transition-all"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${iconColor}`}>
+                            <Icon className="w-4.5 h-4.5" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-bold text-slate-900 text-xs sm:text-sm truncate">
+                                {log.title || typeLabel}
+                              </span>
+                              <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border ${badgeColor}`}>
+                                <Icon className="w-3 h-3" />
+                                <span>{typeLabel}</span>
+                              </span>
+                              {quotaCredit && (
+                                <span className="inline-flex items-center text-[10px] font-extrabold px-1.5 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md">
+                                  {quotaCredit}
+                                </span>
+                              )}
+                              {log.status === "in_progress" ? (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white animate-pulse">
+                                  <Clock className="w-2.5 h-2.5" />
+                                  <span>In Progress</span>
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                                  <Check className="w-3 h-3 text-slate-500" />
+                                  <span>Completed</span>
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2 mt-0.5 text-xs text-slate-500 flex-wrap">
+                              {log.departure_time && (
+                                <span>
+                                  Start: <strong className="font-mono text-slate-700">{log.departure_time}</strong>
+                                </span>
+                              )}
+                              {log.return_time && (
+                                <span className="inline-flex items-center gap-1">
+                                  <ArrowRight className="w-3 h-3 text-slate-400" />
+                                  <span>End:</span> <strong className="font-mono text-slate-700">{log.return_time}</strong>
+                                </span>
+                              )}
+                              {log.duration_minutes > 0 && (
+                                <span className="inline-flex items-center gap-1 font-bold text-emerald-800 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 text-[11px]">
+                                  <Clock className="w-3 h-3 text-emerald-700" />
+                                  <span>{formatMinutes(log.duration_minutes)}</span>
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          {log.status === "in_progress" && !isLocked && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="primary"
+                              onClick={handleEndLiveMeeting}
+                              loading={meetingActionLoading}
+                              className="text-xs h-7.5 px-2.5 bg-rose-600 hover:bg-rose-700 text-white font-bold"
+                            >
+                              <Square className="w-3 h-3 fill-white mr-1" />
+                              End Meeting
+                            </Button>
+                          )}
+                          {!isLocked && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteOutdoorLog(log.id)}
+                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all cursor-pointer"
+                              title="Delete log"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
                           )}
                         </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-bold text-slate-900 text-xs sm:text-sm truncate">
-                              {log.title || (log.visit_type === "fair" ? "Fair Duty" : "Client / Site Visit")}
-                            </span>
-                            <span
-                              className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                                log.visit_type === "fair"
-                                  ? "bg-amber-50 text-amber-900 border-amber-200"
-                                  : "bg-emerald-50 text-emerald-900 border-emerald-200"
-                              }`}
-                            >
-                              {log.visit_type === "fair" ? (
-                                <>
-                                  <Tent className="w-3 h-3 text-amber-700" />
-                                  <span>Fair Duty</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Building className="w-3 h-3 text-emerald-700" />
-                                  <span>Client / Site</span>
-                                </>
-                              )}
-                            </span>
-                            {log.status === "in_progress" ? (
-                              <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500 text-white animate-pulse">
-                                <Clock className="w-2.5 h-2.5" />
-                                <span>At Fair (Out)</span>
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
-                                <Check className="w-3 h-3 text-emerald-700" />
-                                <span>Present</span>
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-2 mt-0.5 text-xs text-slate-500 flex-wrap">
-                            {log.departure_time && (
-                              <span>
-                                Left: <strong className="font-mono text-slate-700">{log.departure_time}</strong>
-                              </span>
-                            )}
-                            {log.return_time && (
-                              <span className="inline-flex items-center gap-1">
-                                <ArrowRight className="w-3 h-3 text-slate-400" />
-                                <span>Back:</span> <strong className="font-mono text-slate-700">{log.return_time}</strong>
-                              </span>
-                            )}
-                            {log.duration_minutes > 0 && (
-                              <span className="inline-flex items-center gap-1 font-bold text-emerald-800 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 text-[11px]">
-                                <Clock className="w-3 h-3 text-emerald-700" />
-                                <span>{formatMinutes(log.duration_minutes)}</span>
-                              </span>
-                            )}
-                          </div>
-                        </div>
                       </div>
-
-                      <div className="flex items-center gap-2 shrink-0">
-                        {log.status === "in_progress" && !isLocked && (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="primary"
-                            onClick={handleReturnFromFair}
-                            loading={fairActionLoading}
-                            className="text-xs h-7.5 px-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
-                            Mark Present
-                          </Button>
-                        )}
-                        {!isLocked && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteOutdoorLog(log.id)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all cursor-pointer"
-                            title="Delete log"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -1997,131 +2114,142 @@ function MeetingTimeDailyContent() {
           </Card>
         )}
 
-        {/* ── Outdoor & Fair Visit Logs (Table View) ── */}
+        {/* ── Today's Meeting & Activity Logs (Table View) ── */}
         {viewMode === "table" && outdoorLogs.length > 0 && (
           <div className="space-y-2.5">
             <div className="flex items-center justify-between px-1">
               <span className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-                <MapPin className="w-4 h-4 text-emerald-600" />
-                <span>Outdoor & Fair Duty Logs ({outdoorLogs.length})</span>
+                <Clock className="w-4 h-4 text-emerald-600" />
+                <span>Today's Meeting & Activity Logs ({outdoorLogs.length})</span>
               </span>
               {!isLocked && (
                 <button
                   type="button"
-                  onClick={() => handleOpenQuickModal("outdoor", "fair")}
-                  className="text-xs font-bold text-amber-700 hover:text-amber-800 flex items-center gap-1 cursor-pointer"
+                  onClick={() => handleOpenQuickModal("indoor")}
+                  className="text-xs font-bold text-emerald-700 hover:text-emerald-800 flex items-center gap-1 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>Log Fair Visit</span>
+                  <span>Log Past Activity</span>
                 </button>
               )}
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-              {outdoorLogs.map((log) => (
-                <div
-                  key={log.id}
-                  className="bg-white border border-slate-200 rounded-xl p-3 shadow-2xs flex items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div
-                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                        log.visit_type === "fair"
-                          ? "bg-amber-100 text-amber-800"
-                          : "bg-emerald-100 text-emerald-800"
-                      }`}
-                    >
-                      {log.visit_type === "fair" ? (
-                        <Tent className="w-4.5 h-4.5 text-amber-700" />
-                      ) : (
-                        <Building className="w-4.5 h-4.5 text-emerald-700" />
+              {outdoorLogs.map((log) => {
+                const isIndoor = log.visit_type === "indoor" || log.visit_type === "indoor_cx";
+                const isFair = log.visit_type === "fair";
+                const isTeam = log.visit_type === "team";
+                const isMg = log.visit_type === "mg";
+
+                const Icon = isFair ? Tent : isIndoor ? Building : isTeam ? Users : isMg ? Briefcase : MapPin;
+                const typeLabel = isFair ? "Fair Duty" : isIndoor ? "Indoor CX" : isTeam ? "Team Meeting" : isMg ? "Management" : "Outdoor Visit";
+                const quotaCredit = isIndoor ? "+30 calls credit" : isFair || (!isTeam && !isMg) ? "+60 calls credit" : null;
+
+                const iconColor = isFair
+                  ? "bg-amber-100 text-amber-800"
+                  : isIndoor
+                  ? "bg-emerald-100 text-emerald-800"
+                  : isTeam
+                  ? "bg-indigo-100 text-indigo-800"
+                  : isMg
+                  ? "bg-purple-100 text-purple-800"
+                  : "bg-blue-100 text-blue-800";
+
+                const badgeColor = isFair
+                  ? "bg-amber-50 text-amber-900 border-amber-200"
+                  : isIndoor
+                  ? "bg-emerald-50 text-emerald-900 border-emerald-200"
+                  : isTeam
+                  ? "bg-indigo-50 text-indigo-900 border-indigo-200"
+                  : isMg
+                  ? "bg-purple-50 text-purple-900 border-purple-200"
+                  : "bg-blue-50 text-blue-900 border-blue-200";
+
+                return (
+                  <div
+                    key={log.id}
+                    className="bg-white border border-slate-200 rounded-xl p-3 shadow-2xs flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${iconColor}`}>
+                        <Icon className="w-4.5 h-4.5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-bold text-slate-900 text-xs truncate">
+                            {log.title || typeLabel}
+                          </span>
+                          <span className={`inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full border ${badgeColor}`}>
+                            <Icon className="w-2.5 h-2.5" />
+                            <span>{typeLabel}</span>
+                          </span>
+                          {quotaCredit && (
+                            <span className="inline-flex items-center text-[9px] font-extrabold px-1.5 py-0.2 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded">
+                              {quotaCredit}
+                            </span>
+                          )}
+                          {log.status === "in_progress" ? (
+                            <span className="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-600 text-white animate-pulse">
+                              <Clock className="w-2.5 h-2.5" />
+                              <span>In Progress</span>
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                              <Check className="w-2.5 h-2.5 text-slate-500" />
+                              <span>Completed</span>
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 mt-0.5 text-xs text-slate-500 flex-wrap">
+                          {log.departure_time && (
+                            <span>
+                              Start: <strong className="font-mono text-slate-700">{log.departure_time}</strong>
+                            </span>
+                          )}
+                          {log.return_time && (
+                            <span className="inline-flex items-center gap-1">
+                              <ArrowRight className="w-2.5 h-2.5 text-slate-400" />
+                              <span>End:</span> <strong className="font-mono text-slate-700">{log.return_time}</strong>
+                            </span>
+                          )}
+                          {log.duration_minutes > 0 && (
+                            <span className="inline-flex items-center gap-1 font-bold text-emerald-800 bg-emerald-50 px-1 py-0.5 rounded border border-emerald-200 text-[10px]">
+                              <Clock className="w-2.5 h-2.5 text-emerald-700" />
+                              <span>{formatMinutes(log.duration_minutes)}</span>
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      {log.status === "in_progress" && !isLocked && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="primary"
+                          onClick={handleEndLiveMeeting}
+                          loading={meetingActionLoading}
+                          className="text-xs h-7 px-2 bg-rose-600 hover:bg-rose-700 text-white font-bold"
+                        >
+                          <Square className="w-3 h-3 fill-white mr-1" />
+                          End Meeting
+                        </Button>
+                      )}
+                      {!isLocked && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteOutdoorLog(log.id)}
+                          className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-all cursor-pointer"
+                          title="Delete record"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       )}
                     </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-bold text-slate-900 text-xs truncate">
-                          {log.title || (log.visit_type === "fair" ? "Fair Duty" : "Client / Site Visit")}
-                        </span>
-                        <span
-                          className={`inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full border ${
-                            log.visit_type === "fair"
-                              ? "bg-amber-50 text-amber-900 border-amber-200"
-                              : "bg-emerald-50 text-emerald-900 border-emerald-200"
-                          }`}
-                        >
-                          {log.visit_type === "fair" ? (
-                            <>
-                              <Tent className="w-2.5 h-2.5 text-amber-700" />
-                              <span>Fair Duty</span>
-                            </>
-                          ) : (
-                            <>
-                              <Building className="w-2.5 h-2.5 text-emerald-700" />
-                              <span>Client / Site</span>
-                            </>
-                          )}
-                        </span>
-                        {log.status === "in_progress" ? (
-                          <span className="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-amber-500 text-white animate-pulse">
-                            <Clock className="w-2.5 h-2.5" />
-                            <span>At Fair (Out)</span>
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
-                            <Check className="w-2.5 h-2.5 text-emerald-700" />
-                            <span>Present</span>
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2 mt-0.5 text-xs text-slate-500 flex-wrap">
-                        {log.departure_time && (
-                          <span>
-                            Left: <strong className="font-mono text-slate-700">{log.departure_time}</strong>
-                          </span>
-                        )}
-                        {log.return_time && (
-                          <span className="inline-flex items-center gap-1">
-                            <ArrowRight className="w-2.5 h-2.5 text-slate-400" />
-                            <span>Back:</span> <strong className="font-mono text-slate-700">{log.return_time}</strong>
-                          </span>
-                        )}
-                        {log.duration_minutes > 0 && (
-                          <span className="inline-flex items-center gap-1 font-bold text-emerald-800 bg-emerald-50 px-1 py-0.5 rounded border border-emerald-200 text-[10px]">
-                            <Clock className="w-2.5 h-2.5 text-emerald-700" />
-                            <span>{formatMinutes(log.duration_minutes)}</span>
-                          </span>
-                        )}
-                      </div>
-                    </div>
                   </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    {log.status === "in_progress" && !isLocked && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="primary"
-                        onClick={handleReturnFromFair}
-                        loading={fairActionLoading}
-                        className="text-xs h-7 px-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold"
-                      >
-                        <CheckCircle2 className="w-3 h-3 mr-1" />
-                        Mark Present
-                      </Button>
-                    )}
-                    {!isLocked && (
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteOutdoorLog(log.id)}
-                        className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-all cursor-pointer"
-                        title="Delete record"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -2191,92 +2319,95 @@ function MeetingTimeDailyContent() {
           </div>
         )}
 
-        {/* ── Quick Log Meeting / Visit Modal ─────────────────────────────── */}
+        {/* ── Start Live Meeting Modal (Clean 1-Step) ──────────────────────── */}
         <Modal
-          isOpen={isQuickModalOpen}
-          onClose={() => setIsQuickModalOpen(false)}
-          title="Log Meeting or Field Visit"
-          description={`Record your activity for ${formatReadableDate(reportDate)} in seconds.`}
-          maxWidth="max-w-lg"
+          isOpen={isStartModalOpen}
+          onClose={() => setIsStartModalOpen(false)}
+          title="Start Live Meeting Tracker"
+          description="Select meeting type. The live timer will start and run in the background."
+          maxWidth="max-w-md"
         >
-          <div className="space-y-4">
-            {/* 1. Activity Type */}
+          <div className="space-y-4 pt-1">
+            {/* 1. Meeting Type Selector */}
             <div>
-              <label className="text-[11px] sm:text-xs font-bold text-slate-700 uppercase tracking-wider block mb-1.5">
-                1. Select Activity Type
+              <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block mb-2">
+                1. Select Meeting Type
               </label>
-              <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {[
-                  {
-                    key: "outdoor" as const,
-                    title: "Outdoor Visit",
-                    desc: "Client / site visit",
-                    icon: MapPin,
-                    color: "text-emerald-700",
-                    bg: "bg-emerald-50",
-                    border: "border-emerald-200",
-                    activeBg: "bg-emerald-100 border-emerald-600 text-emerald-950 ring-2 ring-emerald-600/30",
-                  },
                   {
                     key: "indoor" as const,
                     title: "Indoor CX Meeting",
-                    desc: "Client visited office",
-                    icon: UserCheck,
+                    desc: "Client visited office (+30 calls credit)",
+                    icon: Building,
+                    color: "text-emerald-700",
+                    bg: "bg-emerald-50",
+                    border: "border-emerald-200",
+                    activeBg: "bg-emerald-100/90 border-emerald-600 text-emerald-950 ring-2 ring-emerald-600/30",
+                  },
+                  {
+                    key: "outdoor" as const,
+                    title: "Outdoor Client Visit",
+                    desc: "Site / client location (+60 calls credit)",
+                    icon: MapPin,
                     color: "text-blue-700",
                     bg: "bg-blue-50",
                     border: "border-blue-200",
-                    activeBg: "bg-blue-100 border-blue-600 text-blue-950 ring-2 ring-blue-600/30",
+                    activeBg: "bg-blue-100/90 border-blue-600 text-blue-950 ring-2 ring-blue-600/30",
+                  },
+                  {
+                    key: "fair" as const,
+                    title: "Fair Duty (Stall)",
+                    desc: "Housing fair / stall duty (+60 calls credit)",
+                    icon: Tent,
+                    color: "text-amber-700",
+                    bg: "bg-amber-50",
+                    border: "border-amber-200",
+                    activeBg: "bg-amber-100/90 border-amber-600 text-amber-950 ring-2 ring-amber-600/30",
                   },
                   {
                     key: "team" as const,
                     title: "Team Meeting",
-                    desc: "Internal staff sync",
+                    desc: "Internal staff sync / briefing",
                     icon: Users,
-                    color: "text-purple-700",
-                    bg: "bg-purple-50",
-                    border: "border-purple-200",
-                    activeBg: "bg-purple-100 border-purple-600 text-purple-950 ring-2 ring-purple-600/30",
+                    color: "text-indigo-700",
+                    bg: "bg-indigo-50",
+                    border: "border-indigo-200",
+                    activeBg: "bg-indigo-100/90 border-indigo-600 text-indigo-950 ring-2 ring-indigo-600/30",
                   },
                   {
                     key: "mg" as const,
                     title: "Management (MG)",
-                    desc: "Meeting with HOD / MG",
+                    desc: "Meeting with HOD / Management",
                     icon: Briefcase,
-                    color: "text-amber-700",
-                    bg: "bg-amber-50",
-                    border: "border-amber-200",
-                    activeBg: "bg-amber-100 border-amber-600 text-amber-950 ring-2 ring-amber-600/30",
+                    color: "text-purple-700",
+                    bg: "bg-purple-50",
+                    border: "border-purple-200",
+                    activeBg: "bg-purple-100/90 border-purple-600 text-purple-950 ring-2 ring-purple-600/30",
                   },
                 ].map((item) => {
-                  const isSelected = quickCategory === item.key;
+                  const isSelected = startMeetingType === item.key;
                   const Icon = item.icon;
                   return (
                     <button
                       key={item.key}
                       type="button"
-                      onClick={() => {
-                        setQuickCategory(item.key);
-                        if (item.key === "outdoor") {
-                          if (quickDuration === 30) setQuickDuration(60);
-                        } else if (item.key === "team" || item.key === "mg") {
-                          if (quickDuration === 60) setQuickDuration(30);
-                        }
-                      }}
-                      className={`p-2 sm:p-2.5 rounded-xl border text-left flex items-start gap-1.5 sm:gap-2 transition-all ${
+                      onClick={() => setStartMeetingType(item.key)}
+                      className={`p-2.5 rounded-xl border text-left flex items-start gap-2.5 transition-all cursor-pointer ${
                         isSelected ? item.activeBg : `${item.bg} ${item.border} hover:opacity-90`
                       }`}
                     >
-                      <div className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center shrink-0 bg-white shadow-2xs ${item.color}`}>
-                        <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                      <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-white shadow-2xs ${item.color}`}>
+                        <Icon className="w-4 h-4" />
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between">
-                          <span className="font-bold text-[11px] sm:text-xs text-slate-900 leading-tight block break-words">
+                          <span className="font-bold text-xs text-slate-900 leading-tight">
                             {item.title}
                           </span>
-                          {isSelected && <Check className="w-3 h-3 text-emerald-700 shrink-0 stroke-[3] ml-1" />}
+                          {isSelected && <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0 stroke-[3] ml-1" />}
                         </div>
-                        <span className="text-[9px] sm:text-[10px] text-slate-500 leading-tight block mt-0.5 break-words">
+                        <span className="text-[10px] text-slate-500 leading-tight block mt-0.5">
                           {item.desc}
                         </span>
                       </div>
@@ -2286,331 +2417,224 @@ function MeetingTimeDailyContent() {
               </div>
             </div>
 
-            {/* 1b. Outdoor Sub-Type Selector: Client Visit vs Fair Visit */}
-            {quickCategory === "outdoor" && (
-              <div className="bg-emerald-50/80 border border-emerald-200/90 rounded-xl p-3 space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-emerald-950 uppercase tracking-wider flex items-center gap-1.5">
-                    <MapPin className="w-3.5 h-3.5 text-emerald-700" />
-                    <span>Outdoor Visit Purpose:</span>
-                  </label>
-                  <span className="text-[10px] text-emerald-800 font-semibold">Select Destination</span>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOutdoorType("client_site");
-                      if (quickDuration === 180) setQuickDuration(60);
-                    }}
-                    className={cn(
-                      "py-2 px-3 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer border",
-                      outdoorType === "client_site"
-                        ? "bg-white text-emerald-900 border-emerald-600 shadow-xs ring-1 ring-emerald-500 font-extrabold"
-                        : "bg-emerald-100/60 text-emerald-800 border-transparent hover:bg-white/80"
-                    )}
-                  >
-                    <Building className="w-3.5 h-3.5 text-emerald-700" />
-                    <span>Client / Site Visit</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOutdoorType("fair");
-                      if (quickDuration === 60) setQuickDuration(180);
-                    }}
-                    className={cn(
-                      "py-2 px-3 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer border",
-                      outdoorType === "fair"
-                        ? "bg-white text-amber-950 border-amber-600 shadow-xs ring-1 ring-amber-500 font-extrabold"
-                        : "bg-amber-100/60 text-amber-900 border-transparent hover:bg-white/80"
-                    )}
-                  >
-                    <Tent className="w-3.5 h-3.5 text-amber-700" />
-                    <span>Fair Visit (Stall)</span>
-                  </button>
-                </div>
-              </div>
-            )}
+            {/* 2. Client / Project Site / Topic Name (Optional) */}
+            <div>
+              <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block mb-1">
+                2. Client / Project Site / Topic (Optional)
+              </label>
+              <input
+                type="text"
+                placeholder={
+                  startMeetingType === "indoor"
+                    ? "e.g. Mr. Rahman / Project Discussion"
+                    : startMeetingType === "fair"
+                    ? "e.g. REHAB Housing Fair - Stall 4B"
+                    : startMeetingType === "team"
+                    ? "e.g. Daily Morning Sales Sync"
+                    : startMeetingType === "mg"
+                    ? "e.g. Monthly Review with Management"
+                    : "e.g. Uttara Project Site / Mr. Karim"
+                }
+                value={startMeetingTitle}
+                onChange={(e) => setStartMeetingTitle(e.target.value)}
+                className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl text-slate-900 focus:ring-2 focus:ring-emerald-600 focus:outline-none"
+              />
+            </div>
 
-            {/* If Fair Visit: Dedicated Easy-Word Flow */}
-            {quickCategory === "outdoor" && outdoorType === "fair" ? (
-              <div className="space-y-3.5 bg-slate-50 border border-slate-200 rounded-xl p-3.5">
-                <div>
-                  <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block mb-1">
-                    Fair Name / Venue
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. REHAB Housing Fair - Stall 4B"
-                    value={fairTitle}
-                    onChange={(e) => setFairTitle(e.target.value)}
-                    className="w-full px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 focus:ring-2 focus:ring-green-600 focus:outline-none"
-                  />
-                </div>
+            {/* Time notification pill */}
+            <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 flex items-center justify-between">
+              <span className="flex items-center gap-1.5 font-medium">
+                <Clock className="w-3.5 h-3.5 text-emerald-700" />
+                Starting at:
+              </span>
+              <span className="font-mono font-bold text-emerald-950">
+                {getDhakaCurrentTimeStr()} (Dhaka)
+              </span>
+            </div>
 
-                {/* Mode Selector */}
-                <div className="flex items-center gap-1.5 bg-slate-200/70 p-1 rounded-lg">
-                  <button
-                    type="button"
-                    onClick={() => setFairMode("live")}
-                    className={cn(
-                      "inline-flex items-center justify-center gap-1.5 flex-1 py-1.5 px-2 text-xs font-bold rounded-md transition text-center cursor-pointer whitespace-nowrap",
-                      fairMode === "live"
-                        ? "bg-white text-emerald-800 shadow-xs font-extrabold"
-                        : "text-slate-600 hover:text-slate-900"
-                    )}
-                  >
-                    <Send className="w-3.5 h-3.5 shrink-0" />
-                    <span>Leaving Now</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFairMode("manual")}
-                    className={cn(
-                      "inline-flex items-center justify-center gap-1.5 flex-1 py-1.5 px-2 text-xs font-bold rounded-md transition text-center cursor-pointer whitespace-nowrap",
-                      fairMode === "manual"
-                        ? "bg-white text-emerald-800 shadow-xs font-extrabold"
-                        : "text-slate-600 hover:text-slate-900"
-                    )}
-                  >
-                    <FileText className="w-3.5 h-3.5 shrink-0" />
-                    <span>Completed</span>
-                  </button>
-                </div>
+            {/* Actions */}
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setIsStartModalOpen(false)}
+                disabled={meetingActionLoading}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={handleStartLiveMeeting}
+                loading={meetingActionLoading}
+                className="font-bold bg-emerald-600 hover:bg-emerald-700 text-white px-5 cursor-pointer flex items-center gap-1.5"
+              >
+                <Play className="w-3.5 h-3.5 fill-white" />
+                <span>Start Meeting Now</span>
+              </Button>
+            </div>
+          </div>
+        </Modal>
 
-                {fairMode === "live" ? (
-                  <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl space-y-2">
-                    <p className="text-xs text-amber-900 leading-relaxed">
-                      Tap below to record departure. When back at office, tap <strong>"I am Back"</strong> to mark attendance.
-                    </p>
-                    <div className="flex items-center justify-between pt-1">
-                      <span className="text-xs text-slate-600 font-semibold">Departure Time:</span>
-                      <input
-                        type="text"
-                        value={fairDepartureTime}
-                        onChange={(e) => setFairDepartureTime(e.target.value)}
-                        className="px-2.5 py-1 text-xs border border-slate-300 rounded-lg font-mono font-bold text-slate-900 w-28 text-center bg-white"
-                      />
-                    </div>
-                  </div>
-                ) : (
-                  <div className="space-y-2.5 bg-white border border-slate-200 p-3 rounded-xl">
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <div>
-                        <label className="text-[11px] font-bold text-slate-600 block mb-1">
-                          Departure Time
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="e.g. 10:30 AM"
-                          value={fairDepartureTime}
-                          onChange={(e) => setFairDepartureTime(e.target.value)}
-                          className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg font-mono font-bold text-slate-900 text-center"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[11px] font-bold text-slate-600 block mb-1">
-                          Return Time
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="e.g. 04:30 PM"
-                          value={fairReturnTime}
-                          onChange={(e) => setFairReturnTime(e.target.value)}
-                          className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg font-mono font-bold text-slate-900 text-center"
-                        />
-                      </div>
-                    </div>
-                    {/* Duration preview */}
-                    <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg flex items-center justify-between font-semibold">
-                      <span>Calculated Fair Duty Time:</span>
-                      <span className="font-mono text-sm font-extrabold text-emerald-950">
-                        {formatMinutes(calculateDuration(fairDepartureTime, fairReturnTime) || 180)}
-                      </span>
-                    </div>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <>
-                {/* Optional Client / Project Site Name for Client Visits */}
-                {quickCategory === "outdoor" && outdoorType === "client_site" && (
-                  <div>
-                    <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block mb-1">
-                      Project Site / Client Name (Optional)
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Uttara Project Site / Mr. Rahman"
-                      value={clientSiteName}
-                      onChange={(e) => setClientSiteName(e.target.value)}
-                      className="w-full px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 focus:ring-2 focus:ring-green-600 focus:outline-none"
-                    />
-                  </div>
-                )}
-
-                {/* 2. Time Slot */}
-                <div>
-                  <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block mb-2">
-                    2. Shift / Time Slot
-                  </label>
-                  <div className="grid grid-cols-3 gap-2">
-                    {[
-                      { key: "slot_10_to_1" as const, label: "10am – 1pm", period: "Morning" },
-                      { key: "slot_2_to_5" as const, label: "2pm – 5pm", period: "Afternoon" },
-                      { key: "slot_5_to_6" as const, label: "5pm – 6pm", period: "Evening" },
-                    ].map((s) => {
-                      const isSelected = quickSlot === s.key;
-                      return (
-                        <button
-                          key={s.key}
-                          type="button"
-                          onClick={() => setQuickSlot(s.key)}
-                          className={`py-2 px-2 rounded-xl text-center border text-xs font-bold transition-all ${
-                            isSelected
-                              ? "bg-green-800 text-white border-green-800 shadow-xs ring-2 ring-green-600/30"
-                              : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-                          }`}
-                        >
-                          <span className="block text-[10px] opacity-75 uppercase font-medium">{s.period}</span>
-                          <span className="block mt-0.5">{s.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* 3. Duration */}
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <label className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                      3. Duration: <span className="text-green-800 font-extrabold text-sm">{formatMinutes(quickDuration)} ({quickDuration} min)</span>
-                    </label>
-                    <span className="text-[10px] text-slate-500">Tap preset or adjust</span>
-                  </div>
-
-                  {/* Preset Duration Chips */}
-                  <div className="flex flex-wrap gap-1.5 mb-2.5">
-                    {[15, 30, 45, 60, 90, 120, 180].map((mins) => {
-                      const isSelected = quickDuration === mins;
-                      return (
-                        <button
-                          key={mins}
-                          type="button"
-                          onClick={() => setQuickDuration(mins)}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                            isSelected
-                              ? "bg-green-700 text-white shadow-2xs"
-                              : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                          }`}
-                        >
-                          {mins >= 60 ? `${mins / 60}h` : `${mins}m`}
-                          {mins === 60 ? " (1 hr)" : mins === 120 ? " (2 hrs)" : ""}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {/* Custom Duration Stepper */}
-                  <div className="flex items-center gap-2">
+        {/* ── Quick Log (Past Meeting) Modal ─────────────────────────────── */}
+        <Modal
+          isOpen={isQuickModalOpen}
+          onClose={() => setIsQuickModalOpen(false)}
+          title="Quick Log Past Meeting / Visit"
+          description={`Record a past meeting or visit for ${formatReadableDate(reportDate)}`}
+          maxWidth="max-w-md"
+        >
+          <div className="space-y-4 pt-1">
+            {/* 1. Activity Type */}
+            <div>
+              <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block mb-2">
+                1. Select Meeting Type
+              </label>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {[
+                  { key: "indoor" as const, title: "Indoor CX", desc: "+30 calls credit", icon: Building },
+                  { key: "outdoor" as const, title: "Outdoor Visit", desc: "+60 calls credit", icon: MapPin },
+                  { key: "fair" as const, title: "Fair Duty", desc: "+60 calls credit", icon: Tent },
+                  { key: "team" as const, title: "Team Meeting", desc: "Internal sync", icon: Users },
+                  { key: "mg" as const, title: "Management", desc: "HOD / MG", icon: Briefcase },
+                ].map((item) => {
+                  const isSelected =
+                    item.key === "fair"
+                      ? quickCategory === "outdoor" && outdoorType === "fair"
+                      : item.key === "outdoor"
+                      ? quickCategory === "outdoor" && outdoorType === "client_site"
+                      : quickCategory === item.key;
+                  const Icon = item.icon;
+                  return (
                     <button
+                      key={item.key}
                       type="button"
-                      onClick={() => setQuickDuration((prev) => Math.max(0, prev - 15))}
-                      className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-lg text-sm active:scale-95 transition-all"
+                      onClick={() => {
+                        if (item.key === "fair") {
+                          setQuickCategory("outdoor");
+                          setOutdoorType("fair");
+                        } else if (item.key === "outdoor") {
+                          setQuickCategory("outdoor");
+                          setOutdoorType("client_site");
+                        } else {
+                          setQuickCategory(item.key);
+                        }
+                      }}
+                      className={cn(
+                        "p-2.5 rounded-xl border text-left flex items-start gap-2 transition-all cursor-pointer",
+                        isSelected
+                          ? "bg-emerald-50 border-emerald-600 ring-2 ring-emerald-600/20 text-emerald-950 font-bold"
+                          : "bg-slate-50/70 border-slate-200 text-slate-700 hover:bg-slate-100"
+                      )}
                     >
-                      −15m
+                      <div className="w-7 h-7 rounded-lg bg-white shadow-2xs flex items-center justify-center shrink-0 text-emerald-700">
+                        <Icon className="w-3.5 h-3.5" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="block text-xs font-bold truncate leading-tight">{item.title}</span>
+                        <span className="block text-[10px] text-slate-500 mt-0.5 leading-tight">{item.desc}</span>
+                      </div>
                     </button>
-                    <div className="relative flex-1">
-                      <input
-                        type="number"
-                        min="0"
-                        step="5"
-                        value={quickDuration}
-                        onChange={(e) => setQuickDuration(Math.max(0, parseInt(e.target.value, 10) || 0))}
-                        className="w-full text-center py-2 px-3 bg-white border border-slate-300 rounded-lg text-sm font-bold text-slate-900 focus:ring-2 focus:ring-green-600 focus:outline-none"
-                      />
-                      <span className="absolute right-3 top-2.5 text-xs text-slate-400 font-medium pointer-events-none">
-                        mins
-                      </span>
-                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 2. Duration */}
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                  2. Duration
+                </label>
+                <span className="text-xs font-extrabold text-emerald-700">
+                  {formatMinutes(quickDuration)} ({quickDuration} min)
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5 mb-2">
+                {[15, 30, 45, 60, 90, 120, 180].map((mins) => {
+                  const isSelected = quickDuration === mins;
+                  return (
                     <button
+                      key={mins}
                       type="button"
-                      onClick={() => setQuickDuration((prev) => prev + 15)}
-                      className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-lg text-sm active:scale-95 transition-all"
+                      onClick={() => setQuickDuration(mins)}
+                      className={cn(
+                        "px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer",
+                        isSelected
+                          ? "bg-emerald-700 text-white shadow-2xs"
+                          : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                      )}
                     >
-                      +15m
+                      {mins >= 60 ? `${mins / 60}h` : `${mins}m`}
                     </button>
-                  </div>
-                </div>
+                  );
+                })}
+              </div>
+            </div>
 
-                {/* 4. Number of Visits (Only for Outdoor & Indoor) */}
-                {(quickCategory === "outdoor" || quickCategory === "indoor") && (
-                  <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <label className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                        4. Number of {quickCategory === "outdoor" ? "Visits" : "Customers"}
-                      </label>
-                      <span className="text-green-800 font-extrabold text-sm">{quickCount} {quickCount === 1 ? "Visit" : "Visits"}</span>
-                    </div>
+            {/* 3. Shift / Time Slot */}
+            <div>
+              <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block mb-1.5">
+                3. Shift / Time Slot
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { key: "slot_10_to_1" as const, label: "10am – 1pm", period: "Morning" },
+                  { key: "slot_2_to_5" as const, label: "2pm – 5pm", period: "Afternoon" },
+                  { key: "slot_5_to_6" as const, label: "5pm – 6pm", period: "Evening" },
+                ].map((s) => {
+                  const isSelected = quickSlot === s.key;
+                  return (
+                    <button
+                      key={s.key}
+                      type="button"
+                      onClick={() => setQuickSlot(s.key)}
+                      className={cn(
+                        "py-2 px-2 rounded-xl text-center border text-xs font-bold transition-all cursor-pointer",
+                        isSelected
+                          ? "bg-emerald-800 text-white border-emerald-800 shadow-xs ring-2 ring-emerald-600/30"
+                          : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                      )}
+                    >
+                      <span className="block text-[10px] opacity-75 uppercase font-medium">{s.period}</span>
+                      <span className="block mt-0.5">{s.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-                    <div className="grid grid-cols-4 gap-2 mb-2">
-                      {[1, 2, 3, 4].map((cnt) => {
-                        const isSelected = quickCount === cnt;
-                        return (
-                          <button
-                            key={cnt}
-                            type="button"
-                            onClick={() => setQuickCount(cnt)}
-                            className={`py-2 rounded-lg text-xs font-bold transition-all text-center ${
-                              isSelected
-                                ? "bg-green-700 text-white shadow-2xs"
-                                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                            }`}
-                          >
-                            {cnt} {cnt === 1 ? "Visit" : "Visits"}
-                          </button>
-                        );
-                      })}
-                    </div>
+            {/* 4. Client / Site / Topic Name */}
+            <div>
+              <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block mb-1">
+                4. Client / Site / Topic (Optional)
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. Mr. Rahman / Uttara Site"
+                value={clientSiteName}
+                onChange={(e) => setClientSiteName(e.target.value)}
+                className="w-full px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 focus:ring-2 focus:ring-emerald-600 focus:outline-none"
+              />
+            </div>
 
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setQuickCount((prev) => Math.max(1, prev - 1))}
-                        className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-lg text-xs active:scale-95 transition-all"
-                      >
-                        −1
-                      </button>
-                      <input
-                        type="number"
-                        min="1"
-                        value={quickCount}
-                        onChange={(e) => setQuickCount(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                        className="w-full text-center py-1.5 px-3 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-900 focus:ring-2 focus:ring-green-600 focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setQuickCount((prev) => prev + 1)}
-                        className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-lg text-xs active:scale-95 transition-all"
-                      >
-                        +1
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </>
-            )}
-
-            {/* Live Preview Summary */}
+            {/* Summary */}
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs flex items-center justify-between text-slate-700">
               <span className="text-slate-500">Summary:</span>
               <span className="font-bold text-slate-900">
-                {quickCategory === "outdoor"
-                  ? outdoorType === "fair"
-                    ? `Fair Duty · ${fairMode === "live" ? `Leaving at ${fairDepartureTime}` : `${formatMinutes(calculateDuration(fairDepartureTime, fairReturnTime) || 180)}`}`
-                    : `Client Visit · ${quickSlot === "slot_10_to_1" ? "10am–1pm" : quickSlot === "slot_2_to_5" ? "2pm–5pm" : "5pm–6pm"} · ${formatMinutes(quickDuration)} (${quickCount} visits)`
-                  : `${quickCategory === "indoor" ? "Indoor CX" : quickCategory === "team" ? "Team Meeting" : "Management Meeting"} · ${quickSlot === "slot_10_to_1" ? "10am–1pm" : quickSlot === "slot_2_to_5" ? "2pm–5pm" : "5pm–6pm"} · ${formatMinutes(quickDuration)}`}
+                {quickCategory === "outdoor" && outdoorType === "fair"
+                  ? "Fair Duty"
+                  : quickCategory === "outdoor"
+                  ? "Outdoor Visit"
+                  : quickCategory === "indoor"
+                  ? "Indoor CX"
+                  : quickCategory === "team"
+                  ? "Team Meeting"
+                  : "Management (MG)"}
+                {" · "}
+                {quickSlot === "slot_10_to_1" ? "10am–1pm" : quickSlot === "slot_2_to_5" ? "2pm–5pm" : "5pm–6pm"}
+                {" · "}
+                {formatMinutes(quickDuration)}
               </span>
             </div>
 
@@ -2629,14 +2653,10 @@ function MeetingTimeDailyContent() {
                 size="sm"
                 onClick={handleSaveQuickActivity}
                 loading={quickSaving}
-                className="font-bold bg-green-700 hover:bg-green-800 text-white px-5"
+                className="font-bold bg-emerald-700 hover:bg-emerald-800 text-white px-5 cursor-pointer flex items-center gap-1.5"
               >
-                <Check className="w-4 h-4 mr-1.5 stroke-[2.5]" />
-                {quickCategory === "outdoor" && outdoorType === "fair"
-                  ? fairMode === "live"
-                    ? "Start Fair Duty"
-                    : "Save Fair & Mark Present"
-                  : "Save & Record Activity"}
+                <Check className="w-4 h-4 stroke-[2.5]" />
+                <span>Save & Record Activity</span>
               </Button>
             </div>
           </div>

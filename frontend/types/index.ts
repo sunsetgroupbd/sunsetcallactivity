@@ -1076,7 +1076,14 @@ export interface CrmPipelineSummaryResponse {
   is_full_sync?: boolean;
 }
 
-export type OutdoorVisitType = "client_site" | "fair";
+export type OutdoorVisitType =
+  | "client_site"
+  | "fair"
+  | "indoor"
+  | "indoor_cx"
+  | "outdoor"
+  | "team"
+  | "mg";
 
 export interface OutdoorVisitLog {
   id: number;
@@ -1104,6 +1111,21 @@ export interface FairStartPayload {
 }
 
 export interface FairReturnPayload {
+  log_id?: number;
+  return_time?: string;
+  notes?: string;
+}
+
+export interface MeetingStartPayload {
+  visit_date?: string;
+  visit_type: OutdoorVisitType;
+  title?: string;
+  departure_time?: string;
+  notes?: string;
+  employee_id?: number;
+}
+
+export interface MeetingEndPayload {
   log_id?: number;
   return_time?: string;
   notes?: string;

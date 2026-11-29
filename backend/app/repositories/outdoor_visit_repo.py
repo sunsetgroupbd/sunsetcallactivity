@@ -49,6 +49,23 @@ class OutdoorVisitRepository:
         result = await self.db.execute(stmt)
         return result.scalars().all()
 
+    async def get_active_visit(
+        self, visit_date: date, employee_id: int
+    ) -> Optional[OutdoorVisitLog]:
+        """Find any in-progress meeting or visit for this employee today."""
+        stmt = (
+            select(OutdoorVisitLog)
+            .options(selectinload(OutdoorVisitLog.employee))
+            .where(
+                OutdoorVisitLog.visit_date == visit_date,
+                OutdoorVisitLog.employee_id == employee_id,
+                OutdoorVisitLog.status == "in_progress",
+            )
+            .order_by(desc(OutdoorVisitLog.created_at))
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
     async def get_active_fair_visit(
         self, visit_date: date, employee_id: int
     ) -> Optional[OutdoorVisitLog]:

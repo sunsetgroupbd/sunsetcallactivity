@@ -36,7 +36,7 @@ class OutdoorVisitLog(Base):
     visit_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     visit_type: Mapped[str] = mapped_column(
         String(50), default="client_site", nullable=False, index=True
-    )  # "client_site" | "fair"
+    )  # "client_site" | "fair" | "outdoor" | "indoor" | "team" | "mg"
     title: Mapped[str | None] = mapped_column(String(255), nullable=True)  # Fair Name or Client/Site
     departure_time: Mapped[str | None] = mapped_column(String(20), nullable=True)  # e.g. "11:00 AM"
     return_time: Mapped[str | None] = mapped_column(String(20), nullable=True)  # e.g. "04:30 PM"

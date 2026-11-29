@@ -34,6 +34,21 @@ class FairReturnPayload(BaseModel):
     notes: Optional[str] = None
 
 
+class MeetingStartPayload(BaseModel):
+    visit_date: Optional[date] = None
+    visit_type: str = Field("indoor", description="'indoor', 'outdoor', 'fair', 'team', or 'mg'")
+    title: Optional[str] = None
+    departure_time: Optional[str] = None
+    notes: Optional[str] = None
+    employee_id: Optional[int] = None
+
+
+class MeetingEndPayload(BaseModel):
+    log_id: Optional[int] = None
+    return_time: Optional[str] = None
+    notes: Optional[str] = None
+
+
 class OutdoorVisitRead(BaseModel):
     id: int
     report_id: Optional[int] = None

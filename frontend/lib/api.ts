@@ -48,6 +48,8 @@ import {
   OutdoorVisitLog,
   FairStartPayload,
   FairReturnPayload,
+  MeetingStartPayload,
+  MeetingEndPayload,
   OutdoorVisitCreatePayload,
 } from "@/types";
 
@@ -604,19 +606,36 @@ export const api = {
       if (employeeId) q.append("employee_id", String(employeeId));
       return request<OutdoorVisitLog[]>(`/outdoor-logs?${q.toString()}`);
     },
-    getActiveFair: async (dateStr: string, employeeId?: number): Promise<OutdoorVisitLog | null> => {
+    getActiveMeeting: async (dateStr: string, employeeId?: number): Promise<OutdoorVisitLog | null> => {
       const q = new URLSearchParams({ visit_date: dateStr });
       if (employeeId) q.append("employee_id", String(employeeId));
-      return request<OutdoorVisitLog | null>(`/fair/active?${q.toString()}`);
+      return request<OutdoorVisitLog | null>(`/meetings/active?${q.toString()}`);
     },
-    startFair: async (payload: FairStartPayload): Promise<OutdoorVisitLog> => {
-      return request<OutdoorVisitLog>("/fair/start", {
+    startMeeting: async (payload: MeetingStartPayload): Promise<OutdoorVisitLog> => {
+      return request<OutdoorVisitLog>("/meetings/start", {
         method: "POST",
         body: JSON.stringify(payload),
       });
     },
+    endMeeting: async (payload: MeetingEndPayload): Promise<OutdoorVisitLog> => {
+      return request<OutdoorVisitLog>("/meetings/end", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+    getActiveFair: async (dateStr: string, employeeId?: number): Promise<OutdoorVisitLog | null> => {
+      const q = new URLSearchParams({ visit_date: dateStr });
+      if (employeeId) q.append("employee_id", String(employeeId));
+      return request<OutdoorVisitLog | null>(`/meetings/active?${q.toString()}`);
+    },
+    startFair: async (payload: FairStartPayload): Promise<OutdoorVisitLog> => {
+      return request<OutdoorVisitLog>("/meetings/start", {
+        method: "POST",
+        body: JSON.stringify({ ...payload, visit_type: "fair" }),
+      });
+    },
     returnFair: async (payload: FairReturnPayload): Promise<OutdoorVisitLog> => {
-      return request<OutdoorVisitLog>("/fair/return", {
+      return request<OutdoorVisitLog>("/meetings/end", {
         method: "POST",
         body: JSON.stringify(payload),
       });

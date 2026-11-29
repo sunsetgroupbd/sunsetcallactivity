@@ -14,6 +14,8 @@ from app.schemas.meeting_activity import MeetingEntriesRead, MeetingEntriesUpser
 from app.schemas.outdoor_visit import (
     FairReturnPayload,
     FairStartPayload,
+    MeetingEndPayload,
+    MeetingStartPayload,
     OutdoorVisitCreate,
     OutdoorVisitRead,
 )
@@ -46,7 +48,41 @@ async def upsert_meeting_entries(
     return MeetingEntriesRead(report_id=report_id, entries=list(entries))
 
 
-# ── Outdoor & Fair Visit Endpoints ──────────────────────────────────────────
+# ── Outdoor & Live Meeting Tracking Endpoints ──────────────────────────────
+
+
+@router.get("/meetings/active", response_model=Optional[OutdoorVisitRead])
+async def get_active_meeting(
+    visit_date: date = Query(..., description="Target date in YYYY-MM-DD"),
+    employee_id: Optional[int] = Query(None, description="Employee ID filter (Admin/Supervisor only)"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Check if employee currently has any active meeting or field visit in progress."""
+    svc = OutdoorVisitService(db)
+    return await svc.get_active_meeting(visit_date, employee_id, current_user)
+
+
+@router.post("/meetings/start", response_model=OutdoorVisitRead)
+async def start_meeting(
+    payload: MeetingStartPayload,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Start an active meeting or visit timer."""
+    svc = OutdoorVisitService(db)
+    return await svc.start_meeting(payload, current_user)
+
+
+@router.post("/meetings/end", response_model=OutdoorVisitRead)
+async def end_meeting(
+    payload: MeetingEndPayload,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """End the active meeting, calculate duration, and sync to daily activity report."""
+    svc = OutdoorVisitService(db)
+    return await svc.end_meeting(payload, current_user)
 
 
 @router.get("/outdoor-logs", response_model=List[OutdoorVisitRead])

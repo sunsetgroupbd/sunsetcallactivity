@@ -13,15 +13,17 @@ FORMULAS:
 from __future__ import annotations
 
 import calendar
+import re
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Optional, Any
 
-from sqlalchemy import select
+from sqlalchemy import select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.call_activity import CallActivityEntry
 from app.models.meeting_activity import MeetingActivityEntry
+from app.models.outdoor_visit import OutdoorVisitLog
 from app.models.report import DailyActivityReport, ReportStatus
 from app.models.sales_collection import SalesCollectionEntry
 from app.repositories.call_repo import CallActivityRepository
@@ -46,6 +48,30 @@ from app.schemas.dashboard import (
 from app.services.sales_service import SalesService
 
 
+def parse_time_to_minutes(time_str: Optional[str]) -> Optional[int]:
+    """Parse a time string like '11:00 AM' or '04:30 PM' to minutes from midnight."""
+    if not time_str:
+        return None
+    cleaned = time_str.strip().upper()
+    m = re.match(r"^(\d{1,2}):(\d{2})\s*(AM|PM)?$", cleaned)
+    if not m:
+        return None
+    hours = int(m.group(1))
+    minutes = int(m.group(2))
+    ampm = m.group(3)
+    if ampm == "PM" and hours < 12:
+        hours += 12
+    elif ampm == "AM" and hours == 12:
+        hours = 0
+    return hours * 60 + minutes
+
+
+def is_near_shift_end(time_str: Optional[str]) -> bool:
+    """Returns True if time is at or after 4:30 PM (990 minutes from midnight)."""
+    mins = parse_time_to_minutes(time_str)
+    return mins is not None and mins >= 990
+
+
 class DashboardService:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
@@ -56,18 +82,25 @@ class DashboardService:
         self.targets_repo = TargetsRepository(db)
         self.settings_repo = SettingsRepository(db)
 
-    async def get_call_credit_settings(self) -> dict[str, int]:
+    async def get_call_credit_settings(self) -> dict[str, Any]:
         """
         Fetch configurable call credit settings from AppSettings (namespace="kpi_rules").
         Defaults:
             indoor_cx_call_credit: 30 (calls credited per meeting)
             outdoor_visit_call_credit: 60 (calls credited per visit)
+            fair_duty_hourly_credit: 33 (calls credited per hour when returning early; ~100 calls per 3h shift)
+            fair_duty_full_day_hours: 5 (hours at fair to qualify for 100% full-day target exemption)
         """
         indoor_setting = await self.settings_repo.get("kpi_rules", "indoor_cx_call_credit")
         outdoor_setting = await self.settings_repo.get("kpi_rules", "outdoor_visit_call_credit")
+        fair_hourly_setting = await self.settings_repo.get("kpi_rules", "fair_duty_hourly_credit")
+        fair_fullday_setting = await self.settings_repo.get("kpi_rules", "fair_duty_full_day_hours")
 
         indoor_credit = 30
         outdoor_credit = 60
+        fair_hourly_credit = 33
+        fair_full_day_hours = 5.0
+
         if indoor_setting and indoor_setting.value:
             try:
                 indoor_credit = max(0, int(indoor_setting.value))
@@ -78,9 +111,22 @@ class DashboardService:
                 outdoor_credit = max(0, int(outdoor_setting.value))
             except ValueError:
                 pass
+        if fair_hourly_setting and fair_hourly_setting.value:
+            try:
+                fair_hourly_credit = max(0, int(fair_hourly_setting.value))
+            except ValueError:
+                pass
+        if fair_fullday_setting and fair_fullday_setting.value:
+            try:
+                fair_full_day_hours = max(1.0, float(fair_fullday_setting.value))
+            except ValueError:
+                pass
+
         return {
             "indoor_credit": indoor_credit,
             "outdoor_credit": outdoor_credit,
+            "fair_hourly_credit": fair_hourly_credit,
+            "fair_full_day_hours": fair_full_day_hours,
         }
 
     async def get_target_with_carry_forward(
@@ -267,19 +313,62 @@ class DashboardService:
         )
 
         # Call Quota Credit rule (Multiplied by visit/meeting count, configurable by Admin):
-        # Each outdoor visit reduces calls by outdoor_credit (e.g. 60 calls per visit).
-        # Each indoor CX meeting reduces calls by indoor_credit (e.g. 30 calls per meeting).
         credits = await self.get_call_credit_settings()
         credit_indoor = credits["indoor_credit"]
         credit_outdoor = credits["outdoor_credit"]
+        fair_hourly_credit = credits["fair_hourly_credit"]
+        fair_full_day_hours = credits["fair_full_day_hours"]
 
-        call_reduction = (total_outdoor_visits * credit_outdoor) + (total_indoor_cx * credit_indoor)
+        # Check completed OutdoorVisitLogs for detailed Fair Duty timings:
+        stmt_logs = (
+            select(OutdoorVisitLog)
+            .where(
+                OutdoorVisitLog.employee_id == report.employee_id,
+                OutdoorVisitLog.visit_date == report.report_date,
+                or_(OutdoorVisitLog.status == "completed", OutdoorVisitLog.duration_minutes > 0),
+            )
+        )
+        res_logs = await self.db.execute(stmt_logs)
+        day_logs = list(res_logs.scalars().all())
+
+        is_fair_full_day = False
+        fair_duration_mins = 0
+        logged_fair_count = 0
+        logged_outdoor_count = 0
+        logged_indoor_count = 0
+
+        for l in day_logs:
+            vtype = (l.visit_type or "").lower()
+            dur = l.duration_minutes or 0
+            if vtype == "fair":
+                logged_fair_count += 1
+                fair_duration_mins += dur
+                if (dur / 60.0) >= fair_full_day_hours or is_near_shift_end(l.return_time):
+                    is_fair_full_day = True
+            elif vtype in ("outdoor", "client_site"):
+                logged_outdoor_count += 1
+            elif vtype in ("indoor", "indoor_cx"):
+                logged_indoor_count += 1
 
         raw_dialed_target = target_info["dialed_target"]
-        if raw_dialed_target is not None:
-            adjusted_dialed_target = max(0, raw_dialed_target - call_reduction)
+
+        if is_fair_full_day:
+            # Full-day fair duty: 100% daily dialed target waived (target = 0)
+            call_reduction = raw_dialed_target if raw_dialed_target is not None else 0
+            adjusted_dialed_target = 0 if raw_dialed_target is not None else None
         else:
-            adjusted_dialed_target = None
+            fair_early_hours = fair_duration_mins / 60.0
+            fair_credit_reduction = int(round(fair_early_hours * fair_hourly_credit))
+            
+            # Avoid double-counting fair visits as generic outdoor visits
+            effective_outdoor = max(total_outdoor_visits - logged_fair_count, logged_outdoor_count, 0)
+            effective_indoor = max(total_indoor_cx, logged_indoor_count, 0)
+
+            call_reduction = (effective_outdoor * credit_outdoor) + (effective_indoor * credit_indoor) + fair_credit_reduction
+            if raw_dialed_target is not None:
+                adjusted_dialed_target = max(0, raw_dialed_target - call_reduction)
+            else:
+                adjusted_dialed_target = None
 
         def ta(actual_int, target_val, base_val=None, cf_val=None, monthly_val=None, reduction_val=None) -> TargetAchievement:
             actual = Decimal(str(actual_int))
@@ -614,6 +703,95 @@ class DashboardService:
             red_flagged_reports=red_flagged_reports,
         )
 
+    async def calculate_employee_call_reduction(
+        self,
+        employee_id: int,
+        date_from: date,
+        date_to: date,
+        dialed_tgt: int,
+        days_in_period: int,
+        total_outdoor_visits: int,
+        total_indoor_cx: int,
+        credits: dict[str, Any],
+    ) -> tuple[int, int]:
+        """
+        Calculate total call reduction and adjusted dialed target for an employee over date range.
+        Handles full-day fair exemption (0 remaining target) and time/shift-wise fair reductions.
+        """
+        credit_indoor = credits["indoor_credit"]
+        credit_outdoor = credits["outdoor_credit"]
+        fair_hourly_credit = credits["fair_hourly_credit"]
+        fair_full_day_hours = credits["fair_full_day_hours"]
+
+        daily_target = dialed_tgt // max(1, days_in_period) if dialed_tgt > 0 else 200
+
+        # Query all completed/active outdoor visit logs for this employee in date range
+        stmt = (
+            select(OutdoorVisitLog)
+            .where(
+                OutdoorVisitLog.employee_id == employee_id,
+                OutdoorVisitLog.visit_date >= date_from,
+                OutdoorVisitLog.visit_date <= date_to,
+                or_(OutdoorVisitLog.status == "completed", OutdoorVisitLog.duration_minutes > 0),
+            )
+        )
+        res = await self.db.execute(stmt)
+        logs = list(res.scalars().all())
+
+        if not logs:
+            # Fallback to standard meeting entries counts if no visit logs
+            call_reduction = (total_outdoor_visits * credit_outdoor) + (total_indoor_cx * credit_indoor)
+            adjusted_target = max(0, dialed_tgt - call_reduction)
+            return call_reduction, adjusted_target
+
+        from collections import defaultdict
+        logs_by_date = defaultdict(list)
+        for l in logs:
+            logs_by_date[l.visit_date].append(l)
+
+        total_reduction = 0
+        total_logged_fair = 0
+        total_logged_outdoor = 0
+        total_logged_indoor = 0
+
+        for dt, day_logs in logs_by_date.items():
+            is_fair_full_day = False
+            day_fair_mins = 0
+            day_outdoor = 0
+            day_indoor = 0
+
+            for l in day_logs:
+                vtype = (l.visit_type or "").lower()
+                dur = l.duration_minutes or 0
+                if vtype == "fair":
+                    total_logged_fair += 1
+                    day_fair_mins += dur
+                    if (dur / 60.0) >= fair_full_day_hours or is_near_shift_end(l.return_time):
+                        is_fair_full_day = True
+                elif vtype in ("outdoor", "client_site"):
+                    day_outdoor += 1
+                    total_logged_outdoor += 1
+                elif vtype in ("indoor", "indoor_cx"):
+                    day_indoor += 1
+                    total_logged_indoor += 1
+
+            if is_fair_full_day:
+                total_reduction += daily_target
+            else:
+                fair_early_hours = day_fair_mins / 60.0
+                fair_red = int(round(fair_early_hours * fair_hourly_credit))
+                day_reduction = (day_outdoor * credit_outdoor) + (day_indoor * credit_indoor) + fair_red
+                total_reduction += min(daily_target, day_reduction)
+
+        # In case there are additional outdoor visits recorded in meeting_entries that were not in visit logs:
+        unlogged_outdoor = max(0, (total_outdoor_visits - total_logged_fair) - total_logged_outdoor)
+        unlogged_indoor = max(0, total_indoor_cx - total_logged_indoor)
+        total_reduction += (unlogged_outdoor * credit_outdoor) + (unlogged_indoor * credit_indoor)
+
+        total_reduction = min(dialed_tgt, total_reduction)
+        adjusted_dialed_tgt = max(0, dialed_tgt - total_reduction)
+        return total_reduction, adjusted_dialed_tgt
+
     async def get_performance_leaderboard(
         self,
         date_from: date,
@@ -704,9 +882,17 @@ class DashboardService:
             colls = float(summary.actual_collection_bdt)
 
             # Meeting Call Quota Credit (Multiplied per visit & indoor meeting count, configurable by Admin):
-            call_reduction = (visits * credit_outdoor) + (indoor_cx * credit_indoor)
             base_dialed_target = dialed_tgt
-            adjusted_dialed_tgt = max(0, dialed_tgt - call_reduction)
+            call_reduction, adjusted_dialed_tgt = await self.calculate_employee_call_reduction(
+                employee_id=emp.id,
+                date_from=date_from,
+                date_to=date_to,
+                dialed_tgt=dialed_tgt,
+                days_in_period=1 if date_from == date_to else ((date_to - date_from).days + 1),
+                total_outdoor_visits=visits,
+                total_indoor_cx=indoor_cx,
+                credits=credits,
+            )
 
             dialed_pct = min(200.0, round((dialed / adjusted_dialed_tgt * 100), 1)) if adjusted_dialed_tgt > 0 else 100.0
             connected_pct = min(200.0, round((connected / connected_tgt * 100), 1)) if connected_tgt > 0 else 100.0

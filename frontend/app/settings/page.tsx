@@ -59,9 +59,11 @@ function SettingsContent() {
   const [deleteTargetId, setDeleteTargetId] = useState<number | null>(null);
   const [deletingTarget, setDeletingTarget] = useState(false);
 
-  // KPI Credit Rules State (Per-Meeting / Visit)
+  // KPI Credit Rules State (Per-Meeting / Visit / Fair Duty)
   const [indoorCredit, setIndoorCredit] = useState<string>("30");
   const [outdoorCredit, setOutdoorCredit] = useState<string>("60");
+  const [fairHourlyCredit, setFairHourlyCredit] = useState<string>("33");
+  const [fairFullDayHours, setFairFullDayHours] = useState<string>("5");
   const [savingKpiRules, setSavingKpiRules] = useState(false);
 
   // External Integration Webhook State (Lead Onboarding)
@@ -89,8 +91,12 @@ function SettingsContent() {
       if (Array.isArray(kpiRules)) {
         const indoor = kpiRules.find((r) => r.key === "indoor_cx_call_credit");
         const outdoor = kpiRules.find((r) => r.key === "outdoor_visit_call_credit");
+        const fairHourly = kpiRules.find((r) => r.key === "fair_duty_hourly_credit");
+        const fairFullDay = kpiRules.find((r) => r.key === "fair_duty_full_day_hours");
         if (indoor?.value) setIndoorCredit(indoor.value);
         if (outdoor?.value) setOutdoorCredit(outdoor.value);
+        if (fairHourly?.value) setFairHourlyCredit(fairHourly.value);
+        if (fairFullDay?.value) setFairFullDayHours(fairFullDay.value);
       }
       if (Array.isArray(integrations)) {
         const webhookUrl = integrations.find((r) => r.key === "onboard_webhook_url");
@@ -257,6 +263,18 @@ function SettingsContent() {
           key: "outdoor_visit_call_credit",
           value: outdoorCredit || "60",
           description: "Calls deducted from target per outdoor visit",
+        }),
+        api.settings.updateSystemSetting({
+          namespace: "kpi_rules",
+          key: "fair_duty_hourly_credit",
+          value: fairHourlyCredit || "33",
+          description: "Calls deducted per hour of fair duty when returning early (3h shift = ~100 calls)",
+        }),
+        api.settings.updateSystemSetting({
+          namespace: "kpi_rules",
+          key: "fair_duty_full_day_hours",
+          value: fairFullDayHours || "5",
+          description: "Hours at fair (or return >= 4:30 PM) for 100% target waiver (0 call target)",
         }),
       ]);
       setStatusMessage({
@@ -681,7 +699,7 @@ function SettingsContent() {
 
                 <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
                   <div className="flex items-center justify-between">
-                    <label className="font-semibold text-slate-900">Outdoor Visit Credit</label>
+                    <label className="font-semibold text-slate-900">Outdoor Client Visit Credit</label>
                     <span className="text-[10px] text-slate-500">calls deducted / visit</span>
                   </div>
                   <input
@@ -694,7 +712,46 @@ function SettingsContent() {
                     className="w-full border border-slate-300 rounded px-3 py-2 text-xs font-semibold font-mono text-slate-800 focus:ring-1 focus:ring-green-600 focus:outline-none"
                   />
                   <p className="text-[11px] text-slate-500">
-                    Deducts calls per Outdoor site/fair visit conducted (e.g. 2 visits = 120 calls deducted).
+                    Deducts calls per outdoor client/site visit (e.g. 1 visit = 60 calls, 2 visits = 120 calls deducted).
+                  </p>
+                </div>
+
+                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="font-semibold text-slate-900">Fair Duty Hourly Credit (Early Return)</label>
+                    <span className="text-[10px] text-slate-500">calls deducted / hour</span>
+                  </div>
+                  <input
+                    type="number"
+                    min="0"
+                    max="500"
+                    value={fairHourlyCredit}
+                    onChange={(e) => setFairHourlyCredit(e.target.value)}
+                    placeholder="33"
+                    className="w-full border border-slate-300 rounded px-3 py-2 text-xs font-semibold font-mono text-slate-800 focus:ring-1 focus:ring-green-600 focus:outline-none"
+                  />
+                  <p className="text-[11px] text-slate-500">
+                    If employee leaves fair early: deducts calls per hour spent at fair (e.g. 33 calls/hr = 100 calls deducted for a 3-hour shift).
+                  </p>
+                </div>
+
+                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="font-semibold text-slate-900">Fair Duty Full-Day Threshold</label>
+                    <span className="text-[10px] text-slate-500">hours for 0 call target</span>
+                  </div>
+                  <input
+                    type="number"
+                    min="1"
+                    max="12"
+                    step="0.5"
+                    value={fairFullDayHours}
+                    onChange={(e) => setFairFullDayHours(e.target.value)}
+                    placeholder="5"
+                    className="w-full border border-slate-300 rounded px-3 py-2 text-xs font-semibold font-mono text-slate-800 focus:ring-1 focus:ring-green-600 focus:outline-none"
+                  />
+                  <p className="text-[11px] text-slate-500">
+                    If fair duty is 5+ hours or return time is at/after 4:30 PM: 100% of daily call target is waived (remaining target = 0).
                   </p>
                 </div>
               </div>

@@ -274,8 +274,7 @@ function DashboardContent() {
         )}
 
         {/* ── Filters Section ─────────────────────────────────────────────── */}
-        <Card className="border-slate-200 shadow-2xs">
-          <CardContent className="p-3 sm:p-4">
+        <div className="bg-white border border-slate-200 rounded-xl shadow-2xs p-3 sm:p-4 relative z-30">
             <div className="space-y-3">
               {/* Top Header: Title & Action Buttons */}
               <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -390,7 +389,7 @@ function DashboardContent() {
 
                   {/* Searchable Employee Selector (Admin only) */}
                   {isAdmin && (
-                    <div className="flex flex-col gap-1 col-span-2 sm:col-span-2 md:col-span-1 lg:col-span-2">
+                    <div className="flex flex-col gap-1 col-span-2 sm:col-span-2 md:col-span-1 lg:col-span-2 relative z-30">
                       <label htmlFor="employee_select" className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
                         Employee
                       </label>
@@ -439,7 +438,7 @@ function DashboardContent() {
 
                         {/* Searchable Dropdown Popover */}
                         {empComboboxOpen && (
-                          <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-100 text-slate-900">
+                          <div className="absolute left-0 right-0 sm:left-auto sm:right-0 sm:w-88 top-full mt-1.5 z-50 bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-100 text-slate-900">
                             {/* Search Input Box */}
                             <div className="p-2 border-b border-slate-100 bg-slate-50/80">
                               <div className="relative">
@@ -586,8 +585,7 @@ function DashboardContent() {
                 </div>
               </div>
             </div>
-          </CardContent>
-        </Card>
+        </div>
 
         {/* ── Error Banner ─────────────────────────────────────────────────── */}
         {error && (

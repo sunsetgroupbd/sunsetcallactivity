@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 import { exportPerformanceCollectionToCSV } from "@/lib/export-performance-collection";
 import { DashboardLayout } from "@/components/layout/dashboard-layout";
 import { TakaIcon } from "@/components/ui";
+import { formatEmployeeId } from "@/lib/utils";
 import type {
   PerformanceCollectionReportResponse,
   EmployeeMonthlyPerformance,
@@ -51,6 +52,7 @@ import {
   Check,
   ExternalLink,
   UserCheck,
+  ChevronsUpDown,
 } from "lucide-react";
 
 function PerformanceCollectionReportContent() {
@@ -66,6 +68,56 @@ function PerformanceCollectionReportContent() {
   const [selectedLeadStatus, setSelectedLeadStatus] = useState<string>("");
   const [searchQuery, setSearchQuery] = useState<string>("");
 
+  // Searchable Employee Combobox State
+  const [allEmployees, setAllEmployees] = useState<{ id: number; name: string; role?: string }[]>([]);
+  const [empComboboxOpen, setEmpComboboxOpen] = useState(false);
+  const [empSearchQuery, setEmpSearchQuery] = useState("");
+  const empDropdownRef = useRef<HTMLDivElement>(null);
+  const empSearchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    api.employees
+      .list({ is_active: true, limit: 500 })
+      .then((data) => {
+        const staff = data.filter((e) => e.role === "employee" || e.role === "tl" || e.role === "co");
+        const list = (staff.length > 0 ? staff : data).map((e) => ({
+          id: e.id,
+          name: e.full_name || e.username,
+          role: e.role === "tl" ? "TL" : e.role === "co" ? "CO" : "Exec",
+        }));
+        setAllEmployees(list);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!empComboboxOpen) return;
+    const handleClickOutside = (e: MouseEvent | TouchEvent) => {
+      if (empDropdownRef.current && !empDropdownRef.current.contains(e.target as Node)) {
+        setEmpComboboxOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setEmpComboboxOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("touchstart", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("touchstart", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [empComboboxOpen]);
+
+  useEffect(() => {
+    if (empComboboxOpen) {
+      setTimeout(() => empSearchInputRef.current?.focus(), 50);
+    }
+  }, [empComboboxOpen]);
+
   useEffect(() => {
     setSelectedMonth(new Date().toISOString().slice(0, 7));
   }, []);
@@ -74,6 +126,53 @@ function PerformanceCollectionReportContent() {
   const [report, setReport] = useState<PerformanceCollectionReportResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Merge any employees from report.monthly_performances into allEmployees
+  useEffect(() => {
+    if (report?.monthly_performances && report.monthly_performances.length > 0) {
+      setAllEmployees((prev) => {
+        const map = new Map(prev.map((e) => [e.id, e]));
+        for (const emp of report.monthly_performances) {
+          if (!map.has(emp.employee_id)) {
+            map.set(emp.employee_id, {
+              id: emp.employee_id,
+              name: emp.employee_name,
+              role: emp.position || "Staff",
+            });
+          }
+        }
+        return Array.from(map.values());
+      });
+    }
+  }, [report?.monthly_performances]);
+
+  const selectedEmpObj = useMemo(() => {
+    if (!selectedEmployeeId) return null;
+    return allEmployees.find((e) => String(e.id) === String(selectedEmployeeId));
+  }, [allEmployees, selectedEmployeeId]);
+
+  const filteredEmployees = useMemo(() => {
+    if (!empSearchQuery.trim()) return allEmployees;
+    const q = empSearchQuery.toLowerCase().trim();
+
+    // Priority 1: Names starting with query (first letter / prefix)
+    const startsWithName: typeof allEmployees = [];
+    // Priority 2: Other substring matches in name or EMP ID
+    const containsMatch: typeof allEmployees = [];
+
+    for (const emp of allEmployees) {
+      const name = (emp.name || "").toLowerCase();
+      const idStr = formatEmployeeId(emp.id).toLowerCase();
+
+      if (name.startsWith(q)) {
+        startsWithName.push(emp);
+      } else if (name.includes(q) || idStr.includes(q)) {
+        containsMatch.push(emp);
+      }
+    }
+
+    return [...startsWithName, ...containsMatch];
+  }, [allEmployees, empSearchQuery]);
 
   // Mobile View Toggles
   const [mobileViewMode, setMobileViewMode] = useState<"cards" | "table">("cards");
@@ -575,22 +674,154 @@ function PerformanceCollectionReportContent() {
             </div>
 
             {/* Employee Filter */}
-            <div>
+            <div className="relative" ref={empDropdownRef}>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Filter by Employee
               </label>
-              <select
-                value={selectedEmployeeId}
-                onChange={(e) => setSelectedEmployeeId(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 font-medium focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600 shadow-2xs"
+              <button
+                type="button"
+                onClick={() => setEmpComboboxOpen(!empComboboxOpen)}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 font-medium focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600 shadow-2xs flex items-center justify-between gap-2 hover:border-slate-400 active:bg-slate-50 transition-colors cursor-pointer text-left"
+                title="Click or tap to search and choose employee"
               >
-                <option value="">All Employees ({report?.monthly_performances?.length || 0})</option>
-                {report?.monthly_performances?.map((emp: EmployeeMonthlyPerformance) => (
-                  <option key={emp.employee_id} value={emp.employee_id}>
-                    {emp.employee_name} ({emp.position || "Staff"})
-                  </option>
-                ))}
-              </select>
+                <div className="flex items-center gap-1.5 min-w-0 truncate">
+                  <Users className="w-4 h-4 text-emerald-600 shrink-0" />
+                  {selectedEmpObj ? (
+                    <div className="flex items-center gap-1.5 min-w-0 truncate">
+                      <span className="font-bold text-slate-900 truncate">{selectedEmpObj.name}</span>
+                      <span className="text-[10px] font-mono text-slate-500 bg-slate-100 px-1.5 py-0.2 rounded shrink-0">
+                        {formatEmployeeId(selectedEmpObj.id)}
+                      </span>
+                      {selectedEmpObj.role && (
+                        <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full border shrink-0 bg-blue-50 text-blue-800 border-blue-200">
+                          {selectedEmpObj.role}
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    <span className="text-slate-800 font-semibold truncate">
+                      All Employees ({allEmployees.length || report?.monthly_performances?.length || 0})
+                    </span>
+                  )}
+                </div>
+                <ChevronsUpDown className="w-4 h-4 text-slate-400 shrink-0" />
+              </button>
+
+              {/* Popover Dropdown */}
+              {empComboboxOpen && (
+                <div className="absolute left-0 right-0 sm:left-0 sm:right-auto sm:w-88 top-full mt-1.5 z-50 bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-100 text-slate-900">
+                  {/* Search Input Box */}
+                  <div className="p-2 border-b border-slate-100 bg-slate-50/80">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        ref={empSearchInputRef}
+                        type="text"
+                        value={empSearchQuery}
+                        onChange={(e) => setEmpSearchQuery(e.target.value)}
+                        placeholder="Type name or first letter (e.g. Z, Zahir, EMP-01)..."
+                        className="w-full pl-8 pr-7 py-1.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600 font-medium"
+                      />
+                      {empSearchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEmpSearchQuery("");
+                            empSearchInputRef.current?.focus();
+                          }}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-600 rounded"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Summary Bar */}
+                  <div className="px-3 py-1 bg-slate-100/70 border-b border-slate-100 text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center justify-between">
+                    <span>
+                      {empSearchQuery
+                        ? `Matching (${filteredEmployees.length})`
+                        : `All Staff (${allEmployees.length})`}
+                    </span>
+                    {empSearchQuery && (
+                      <span className="text-[9px] lowercase font-normal text-slate-400">
+                        starts with &quot;{empSearchQuery}&quot; shown first
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Scrollable Options List */}
+                  <div className="max-h-60 sm:max-h-72 overflow-y-auto divide-y divide-slate-100">
+                    {/* All Employees Option */}
+                    {(!empSearchQuery || "all employees".includes(empSearchQuery.toLowerCase())) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedEmployeeId("");
+                          setEmpComboboxOpen(false);
+                          setEmpSearchQuery("");
+                        }}
+                        className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                          !selectedEmployeeId
+                            ? "bg-emerald-50/80 text-emerald-950 font-bold"
+                            : "hover:bg-slate-50 text-slate-800"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <Users className="w-3.5 h-3.5 text-emerald-600" />
+                          <span className="text-xs font-bold">All Employees</span>
+                          <span className="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.2 rounded font-mono">
+                            {allEmployees.length || report?.monthly_performances?.length || 0} staff
+                          </span>
+                        </div>
+                        {!selectedEmployeeId && (
+                          <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        )}
+                      </button>
+                    )}
+
+                    {filteredEmployees.length > 0 ? (
+                      filteredEmployees.map((emp) => {
+                        const isSelected = String(emp.id) === String(selectedEmployeeId);
+                        return (
+                          <button
+                            key={emp.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedEmployeeId(String(emp.id));
+                              setEmpComboboxOpen(false);
+                              setEmpSearchQuery("");
+                            }}
+                            className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                              isSelected
+                                ? "bg-emerald-50/80 text-emerald-950 font-bold"
+                                : "hover:bg-slate-50 text-slate-800"
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="text-xs truncate">{emp.name}</span>
+                              <span className="text-[10px] font-mono text-slate-500 bg-slate-100 px-1.5 py-0.2 rounded shrink-0">
+                                {formatEmployeeId(emp.id)}
+                              </span>
+                              {emp.role && (
+                                <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full border shrink-0 bg-blue-50 text-blue-800 border-blue-200">
+                                  {emp.role}
+                                </span>
+                              )}
+                            </div>
+                            {isSelected && <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
+                          </button>
+                        );
+                      })
+                    ) : (
+                      <div className="p-4 text-center text-xs text-slate-400">
+                        No employees found matching &quot;{empSearchQuery}&quot;
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Lead Status Filter */}

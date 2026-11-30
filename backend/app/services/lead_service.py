@@ -749,48 +749,21 @@ class LeadService:
         data = await self.lead_repo.get_pipeline_summary()
         return LeadPipelineSummaryResponse(**data)
 
-    async def onboard_lead(
+    async def _dispatch_onboard_webhook(
         self,
-        lead_id: int,
-        current_user: User,
-    ) -> LeadOnboardResponse:
+        lead: Lead,
+        user: User,
+    ) -> tuple[bool, Optional[int], Optional[str], str]:
         """
-        Onboard a lead and push its details to the external web app platform via Webhook/API.
-        Once an employee onboards a lead, this action is permanent and cannot be canceled or reverted.
+        Sends the lead payload to the configured external webhook URL.
+        Returns: (webhook_dispatched, webhook_status_code, webhook_error, dispatch_log)
         """
-        lead = await self.lead_repo.get_by_id(lead_id)
-        if not lead:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lead not found")
-
-        is_admin = current_user.role in (UserRole.ADMIN, UserRole.SUB_ADMIN)
-        is_owner = lead.assigned_to_id == current_user.id
-        is_delegated = lead.delegated_to_id == current_user.id
-
-        if not (is_admin or is_owner or is_delegated):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="You do not have permission to onboard this lead. Only the lead owner or an administrator can onboard it.",
-            )
-
-        # Irreversible check: Once onboarded, employee or supervisor cannot cancel or redo
-        if lead.is_onboarded:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="This lead has already been onboarded. Once onboarded, this action cannot be repeated or canceled.",
-            )
-
-        # Mark lead as onboarded
-        now_utc = datetime.now(timezone.utc)
-        lead.is_onboarded = True
-        lead.onboarded_at = now_utc
-        lead.onboarded_by_id = current_user.id
-
         webhook_dispatched = False
         webhook_status_code = None
         webhook_error = None
         dispatch_log = None
+        now_utc = datetime.now(timezone.utc)
 
-        # Fetch external webhook URL & API key from AppSettings
         try:
             settings_repo = SettingsRepository(self.db)
             url_setting = await settings_repo.get("integrations", "onboard_webhook_url")
@@ -812,6 +785,12 @@ class LeadService:
                         "notes": log.notes,
                     })
 
+                onboarder_id = lead.onboarded_by_id or user.id
+                onboarder_name = (
+                    lead.onboarded_by.full_name if getattr(lead, "onboarded_by", None) else (user.full_name or user.username)
+                )
+                onboarder_email = lead.onboarded_by.email if getattr(lead, "onboarded_by", None) else user.email
+
                 payload = {
                     "event": "lead.onboarded",
                     "timestamp": now_utc.isoformat(),
@@ -832,11 +811,11 @@ class LeadService:
                             "phone": owner_phone,
                         },
                         "onboarded_by": {
-                            "id": current_user.id,
-                            "name": current_user.full_name or current_user.username,
-                            "email": current_user.email,
+                            "id": onboarder_id,
+                            "name": onboarder_name,
+                            "email": onboarder_email,
                         },
-                        "onboarded_at": now_utc.isoformat(),
+                        "onboarded_at": (lead.onboarded_at or now_utc).isoformat(),
                         "call_history": recent_remarks,
                     },
                 }
@@ -864,6 +843,48 @@ class LeadService:
             webhook_error = str(e)
             dispatch_log = f"Webhook dispatch error: {e}"
 
+        return webhook_dispatched, webhook_status_code, webhook_error, dispatch_log
+
+    async def onboard_lead(
+        self,
+        lead_id: int,
+        current_user: User,
+    ) -> LeadOnboardResponse:
+        """
+        Onboard a lead and push its details to the external web app platform via Webhook/API.
+        Once an employee onboards a lead, this action is permanent and cannot be canceled or reverted.
+        """
+        lead = await self.lead_repo.get_by_id(lead_id)
+        if not lead:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lead not found")
+
+        is_admin = current_user.role in (UserRole.ADMIN, UserRole.SUB_ADMIN)
+        is_owner = lead.assigned_to_id == current_user.id
+        is_delegated = lead.delegated_to_id == current_user.id
+
+        if not (is_admin or is_owner or is_delegated):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have permission to onboard this lead. Only the lead owner or an administrator can onboard it.",
+            )
+
+        # Irreversible check: Once onboarded, employee or supervisor cannot cancel or redo
+        if lead.is_onboarded:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="This lead has already been onboarded. Use Retry Sync if the webhook previously failed.",
+            )
+
+        # Mark lead as onboarded
+        now_utc = datetime.now(timezone.utc)
+        lead.is_onboarded = True
+        lead.onboarded_at = now_utc
+        lead.onboarded_by_id = current_user.id
+
+        webhook_dispatched, webhook_status_code, webhook_error, dispatch_log = (
+            await self._dispatch_onboard_webhook(lead, current_user)
+        )
+
         lead.onboard_response = dispatch_log
         await self.lead_repo.update(lead)
         await self.db.commit()
@@ -877,6 +898,98 @@ class LeadService:
             webhook_status_code=webhook_status_code,
             webhook_error=webhook_error,
         )
+
+    async def resend_onboard_lead(
+        self,
+        lead_id: int,
+        current_user: User,
+    ) -> LeadOnboardResponse:
+        """
+        Manually resend/retry an onboarded lead's webhook sync to the external platform.
+        """
+        lead = await self.lead_repo.get_by_id(lead_id)
+        if not lead:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lead not found")
+
+        is_admin = current_user.role in (UserRole.ADMIN, UserRole.SUB_ADMIN)
+        is_owner = lead.assigned_to_id == current_user.id
+        is_onboarder = lead.onboarded_by_id == current_user.id
+
+        if not (is_admin or is_owner or is_onboarder):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have permission to resend this lead.",
+            )
+
+        if not lead.is_onboarded:
+            lead.is_onboarded = True
+            lead.onboarded_at = datetime.now(timezone.utc)
+            lead.onboarded_by_id = current_user.id
+
+        webhook_dispatched, webhook_status_code, webhook_error, dispatch_log = (
+            await self._dispatch_onboard_webhook(lead, current_user)
+        )
+
+        lead.onboard_response = dispatch_log
+        await self.lead_repo.update(lead)
+        await self.db.commit()
+        await self.db.refresh(lead)
+
+        is_success = webhook_dispatched and (webhook_status_code is not None and 200 <= webhook_status_code < 300)
+        return LeadOnboardResponse(
+            success=is_success,
+            message="Lead resent to external platform successfully." if is_success else f"Sync attempt: {dispatch_log}",
+            lead=self._to_lead_read(lead, current_user.id),
+            webhook_dispatched=webhook_dispatched,
+            webhook_status_code=webhook_status_code,
+            webhook_error=webhook_error,
+        )
+
+    async def resend_all_failed_onboard(
+        self,
+        current_user: User,
+    ) -> dict:
+        """
+        Resend all onboarded leads whose previous webhook sync failed or was rejected.
+        Admin & Sub-Admin only.
+        """
+        is_admin = current_user.role in (UserRole.ADMIN, UserRole.SUB_ADMIN)
+        if not is_admin:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only administrators can bulk resend webhooks.",
+            )
+
+        all_onboarded, _, _, _, _ = await self.lead_repo.list_onboarded_leads(limit=500)
+
+        to_resend = []
+        for l in all_onboarded:
+            resp = (l.onboard_response or "").lower()
+            if not resp.startswith("http 20") or "error" in resp or "404" in resp or "failed" in resp:
+                to_resend.append(l)
+
+        target_list = to_resend if to_resend else all_onboarded
+
+        succeeded = 0
+        failed = 0
+        for l in target_list:
+            dispatched, code, err, log = await self._dispatch_onboard_webhook(l, current_user)
+            l.onboard_response = log
+            await self.lead_repo.update(l)
+            if dispatched and code and 200 <= code < 300:
+                succeeded += 1
+            else:
+                failed += 1
+
+        await self.db.commit()
+
+        return {
+            "success": True,
+            "total": len(target_list),
+            "succeeded": succeeded,
+            "failed": failed,
+            "message": f"Processed {len(target_list)} lead(s): {succeeded} synced successfully, {failed} failed.",
+        }
 
     async def list_onboarded_leads(
         self,

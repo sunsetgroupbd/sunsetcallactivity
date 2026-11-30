@@ -61,6 +61,19 @@ async def list_onboarded_leads(
     )
 
 
+@router.post("/onboarded/resend-all")
+async def resend_all_failed_onboard(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Resend all failed or unsynced onboarded leads to the external portal in bulk.
+    Restricted to Admins and Sub-Admins.
+    """
+    svc = LeadService(db)
+    return await svc.resend_all_failed_onboard(current_user)
+
+
 @router.post("/{lead_id}/onboard", response_model=LeadOnboardResponse)
 async def onboard_lead(
     lead_id: int,
@@ -73,6 +86,19 @@ async def onboard_lead(
     """
     svc = LeadService(db)
     return await svc.onboard_lead(lead_id, current_user)
+
+
+@router.post("/{lead_id}/resend-onboard", response_model=LeadOnboardResponse)
+async def resend_onboard_lead(
+    lead_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Manually resend/retry an onboarded lead's webhook sync to the external portal.
+    """
+    svc = LeadService(db)
+    return await svc.resend_onboard_lead(lead_id, current_user)
 
 
 @router.get("/summary", response_model=LeadSummaryResponse)

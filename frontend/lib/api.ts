@@ -1336,6 +1336,22 @@ export const api = {
         method: "POST",
       });
     },
+    resendOnboardLead: async (leadId: number): Promise<LeadOnboardResponse> => {
+      return request(`/leads-workflow/${leadId}/resend-onboard`, {
+        method: "POST",
+      });
+    },
+    resendAllFailedOnboard: async (): Promise<{
+      success: boolean;
+      total: number;
+      succeeded: number;
+      failed: number;
+      message: string;
+    }> => {
+      return request("/leads-workflow/onboarded/resend-all", {
+        method: "POST",
+      });
+    },
     getOnboardedLeads: async (params?: {
       employee_id?: number;
       search?: string;

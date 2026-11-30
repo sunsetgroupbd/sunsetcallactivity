@@ -21,6 +21,9 @@ import {
   Handshake,
   ExternalLink,
   MessageSquare,
+  AlertTriangle,
+  RotateCw,
+  Send,
 } from "lucide-react";
 import { WorkflowLead, OnboardedLeadsSummary, User as UserType } from "@/types";
 import { api } from "@/lib/api";
@@ -44,6 +47,14 @@ export function OnboardedLeadsView({ initialEmployeeId }: OnboardedLeadsViewProp
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Sync / Resend Action State
+  const [resendingId, setResendingId] = useState<number | null>(null);
+  const [resendingAll, setResendingAll] = useState(false);
+  const [actionMessage, setActionMessage] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState("");
@@ -143,6 +154,97 @@ export function OnboardedLeadsView({ initialEmployeeId }: OnboardedLeadsViewProp
         return "bg-rose-100 text-rose-700 border-rose-300";
       default:
         return "bg-slate-100 text-slate-700 border-slate-200";
+    }
+  };
+
+  const getSyncStatusInfo = (response?: string | null) => {
+    if (!response) {
+      return {
+        isSynced: false,
+        label: "Not Synced",
+        badgeClass: "bg-slate-100 text-slate-700 border-slate-200",
+      };
+    }
+    const lower = response.toLowerCase();
+    if (
+      lower.startsWith("http 20") ||
+      lower.startsWith("http 200") ||
+      lower.startsWith("http 201")
+    ) {
+      return {
+        isSynced: true,
+        label: "Synced",
+        badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
+      };
+    }
+    if (lower.includes("404")) {
+      return {
+        isSynced: false,
+        label: "Failed (404)",
+        badgeClass: "bg-rose-50 text-rose-700 border-rose-200",
+      };
+    }
+    if (lower.includes("error") || lower.includes("failed")) {
+      return {
+        isSynced: false,
+        label: "Sync Failed",
+        badgeClass: "bg-amber-50 text-amber-800 border-amber-200",
+      };
+    }
+    return {
+      isSynced: false,
+      label: response.length > 25 ? `${response.slice(0, 22)}...` : response,
+      badgeClass: "bg-slate-100 text-slate-700 border-slate-200",
+    };
+  };
+
+  const handleResendSingle = async (leadId: number) => {
+    try {
+      setResendingId(leadId);
+      setActionMessage(null);
+      const res = await api.leadWorkflow.resendOnboardLead(leadId);
+      if (res.success) {
+        setActionMessage({
+          type: "success",
+          text: `Lead #${leadId} sent to Portal successfully! (Status: ${res.webhook_status_code || 200})`,
+        });
+      } else {
+        setActionMessage({
+          type: "error",
+          text: `Sync attempted but portal returned: ${res.webhook_error || res.message}`,
+        });
+      }
+      await fetchLeads();
+    } catch (err: any) {
+      console.error("Resend lead failed:", err);
+      setActionMessage({
+        type: "error",
+        text: err?.message || "Failed to resend lead to portal.",
+      });
+    } finally {
+      setResendingId(null);
+    }
+  };
+
+  const handleResendAll = async () => {
+    if (!confirm("Resend all failed or unsynced leads to the external portal now?")) return;
+    try {
+      setResendingAll(true);
+      setActionMessage(null);
+      const res = await api.leadWorkflow.resendAllFailedOnboard();
+      setActionMessage({
+        type: res.succeeded > 0 ? "success" : "error",
+        text: res.message || `Processed ${res.total} leads: ${res.succeeded} synced, ${res.failed} failed.`,
+      });
+      await fetchLeads();
+    } catch (err: any) {
+      console.error("Bulk resend failed:", err);
+      setActionMessage({
+        type: "error",
+        text: err?.message || "Bulk resend failed.",
+      });
+    } finally {
+      setResendingAll(false);
     }
   };
 
@@ -277,6 +379,24 @@ export function OnboardedLeadsView({ initialEmployeeId }: OnboardedLeadsViewProp
             >
               <RefreshCw className={cn("w-3.5 h-3.5", loading && "animate-spin")} />
             </button>
+
+            {/* Sync All / Resend Unsynced Button for Supervisors */}
+            {isSupervisor && (
+              <button
+                type="button"
+                onClick={handleResendAll}
+                disabled={loading || resendingAll}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition shrink-0 disabled:opacity-50 shadow-sm"
+                title="Resend all failed or unsynced leads to the external portal"
+              >
+                {resendingAll ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Send className="w-3.5 h-3.5" />
+                )}
+                <span>{resendingAll ? "Syncing..." : "Sync All to Portal"}</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -315,6 +435,34 @@ export function OnboardedLeadsView({ initialEmployeeId }: OnboardedLeadsViewProp
           </div>
         )}
       </div>
+
+      {/* Action Notification Banner */}
+      {actionMessage && (
+        <div
+          className={cn(
+            "p-3 rounded-xl border text-xs font-semibold flex items-center justify-between gap-2 transition",
+            actionMessage.type === "success"
+              ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+              : "bg-rose-50 text-rose-800 border-rose-200"
+          )}
+        >
+          <div className="flex items-center gap-2">
+            {actionMessage.type === "success" ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+            )}
+            <span>{actionMessage.text}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActionMessage(null)}
+            className="text-slate-400 hover:text-slate-600 font-bold px-1.5 py-0.5 text-sm"
+          >
+            ×
+          </button>
+        </div>
+      )}
 
       {/* ── 3. Leads Content: Mobile Cards & Desktop Table ───────────────── */}
       {loading ? (
@@ -408,6 +556,55 @@ export function OnboardedLeadsView({ initialEmployeeId }: OnboardedLeadsViewProp
                     &quot;{lead.notes}&quot;
                   </p>
                 )}
+
+                {/* Sync Status & Retry / Resend Action */}
+                {(() => {
+                  const sync = getSyncStatusInfo(lead.onboard_response);
+                  return (
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          className={cn(
+                            "inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10.5px] font-bold border truncate",
+                            sync.badgeClass
+                          )}
+                          title={lead.onboard_response || ""}
+                        >
+                          {sync.isSynced ? (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          ) : (
+                            <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                          )}
+                          <span className="truncate">{sync.label}</span>
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleResendSingle(lead.id)}
+                        disabled={resendingId === lead.id}
+                        className={cn(
+                          "inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold transition shrink-0 disabled:opacity-50",
+                          sync.isSynced
+                            ? "bg-slate-100 hover:bg-slate-200 text-slate-700"
+                            : "bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm"
+                        )}
+                      >
+                        {resendingId === lead.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <RotateCw className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          {resendingId === lead.id
+                            ? "Sending..."
+                            : sync.isSynced
+                            ? "Resend"
+                            : "Retry Sync"}
+                        </span>
+                      </button>
+                    </div>
+                  );
+                })()}
               </div>
             ))}
           </div>
@@ -504,15 +701,59 @@ export function OnboardedLeadsView({ initialEmployeeId }: OnboardedLeadsViewProp
                         {lead.onboarded_by_name || "—"}
                       </td>
 
-                      {/* Sync Status */}
+                      {/* Sync Status & Retry Action */}
                       <td className="px-4 py-3">
-                        <span
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200"
-                          title={lead.onboard_response || "Synced via API"}
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>Synced</span>
-                        </span>
+                        {(() => {
+                          const sync = getSyncStatusInfo(lead.onboard_response);
+                          return (
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={cn(
+                                  "inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10.5px] font-bold border",
+                                  sync.badgeClass
+                                )}
+                                title={lead.onboard_response || "Synced via API"}
+                              >
+                                {sync.isSynced ? (
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                ) : (
+                                  <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                                )}
+                                <span>{sync.label}</span>
+                              </span>
+
+                              <button
+                                type="button"
+                                onClick={() => handleResendSingle(lead.id)}
+                                disabled={resendingId === lead.id}
+                                className={cn(
+                                  "inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition disabled:opacity-50",
+                                  sync.isSynced
+                                    ? "bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-900"
+                                    : "bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm"
+                                )}
+                                title={
+                                  sync.isSynced
+                                    ? "Resend lead to external portal"
+                                    : "Retry failed sync to external portal"
+                                }
+                              >
+                                {resendingId === lead.id ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <RotateCw className="w-3 h-3" />
+                                )}
+                                <span>
+                                  {resendingId === lead.id
+                                    ? "Sending..."
+                                    : sync.isSynced
+                                    ? "Resend"
+                                    : "Retry Sync"}
+                                </span>
+                              </button>
+                            </div>
+                          );
+                        })()}
                       </td>
                     </tr>
                   ))}

@@ -132,19 +132,19 @@ class LeadRepository:
             )
 
         # 1. Total all-time onboarded for scope
-        tot_all_stmt = select(func.count(Lead.id)).select_from(base_stmt.subquery())
+        tot_all_stmt = select(func.count()).select_from(base_stmt.subquery())
         res_tot = await self.db.execute(tot_all_stmt)
         total_all_time = res_tot.scalar_one() or 0
 
         # 2. Total today
-        tot_today_stmt = select(func.count(Lead.id)).select_from(
+        tot_today_stmt = select(func.count()).select_from(
             base_stmt.where(func.date(Lead.onboarded_at) == dhaka_today).subquery()
         )
         res_today = await self.db.execute(tot_today_stmt)
         total_today = res_today.scalar_one() or 0
 
         # 3. Total this month
-        tot_month_stmt = select(func.count(Lead.id)).select_from(
+        tot_month_stmt = select(func.count()).select_from(
             base_stmt.where(func.date(Lead.onboarded_at) >= month_start).subquery()
         )
         res_month = await self.db.execute(tot_month_stmt)
@@ -160,7 +160,7 @@ class LeadRepository:
         if date_to:
             query_stmt = query_stmt.where(func.date(Lead.onboarded_at) <= date_to)
 
-        count_stmt = select(func.count(Lead.id)).select_from(query_stmt.subquery())
+        count_stmt = select(func.count()).select_from(query_stmt.subquery())
         res_count = await self.db.execute(count_stmt)
         filtered_total = res_count.scalar_one() or 0
 

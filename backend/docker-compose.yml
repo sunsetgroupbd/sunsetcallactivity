@@ -14,6 +14,7 @@ services:
     volumes:
       # Persist user uploads across container rebuilds
       - uploads_data:/app/uploads
+      - ./app:/app/app
     depends_on:
       db:
         condition: service_healthy

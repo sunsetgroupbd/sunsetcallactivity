@@ -73,6 +73,164 @@ function normalizeRole(role?: string | null, designation?: string | null): UserR
   return "employee";
 }
 
+// ─── Searchable Staff Picker (PC & Mobile Friendly) ───────────────────────────
+function SearchableStaffPicker({
+  employees,
+  selectedId,
+  onSelect,
+  accentColor = "sky",
+  placeholder = "Search by name, ID, phone, or @username...",
+}: {
+  employees: User[];
+  selectedId: number | "";
+  onSelect: (id: number | "") => void;
+  accentColor?: "sky" | "amber";
+  placeholder?: string;
+}) {
+  const [query, setQuery] = useState("");
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return employees;
+    return employees.filter((emp) => {
+      const empIdStr = formatEmployeeId(emp.id).toLowerCase();
+      return (
+        emp.full_name.toLowerCase().includes(q) ||
+        emp.username.toLowerCase().includes(q) ||
+        empIdStr.includes(q) ||
+        String(emp.id).includes(q) ||
+        (emp.phone && emp.phone.toLowerCase().includes(q)) ||
+        (emp.designation && emp.designation.toLowerCase().includes(q)) ||
+        (emp.team_name && emp.team_name.toLowerCase().includes(q))
+      );
+    });
+  }, [employees, query]);
+
+  const selectedEmp = useMemo(
+    () => (selectedId !== "" ? employees.find((e) => e.id === Number(selectedId)) : undefined),
+    [employees, selectedId]
+  );
+
+  const isSky = accentColor === "sky";
+
+  return (
+    <div className="space-y-2">
+      {/* Search Box */}
+      <div className="relative">
+        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <input
+          type="text"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={placeholder}
+          className={cn(
+            "w-full pl-9 pr-8 py-2.5 text-xs bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2",
+            isSky ? "focus:ring-sky-500 focus:border-sky-500" : "focus:ring-amber-500 focus:border-amber-500"
+          )}
+        />
+        {query && (
+          <button
+            type="button"
+            onClick={() => setQuery("")}
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
+            title="Clear search"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
+
+      {/* Selected Staff Pill */}
+      {selectedEmp && (
+        <div
+          className={cn(
+            "flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs",
+            isSky
+              ? "bg-sky-50 border-sky-200 text-sky-900"
+              : "bg-amber-50 border-amber-200 text-amber-900"
+          )}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Check className={cn("w-4 h-4 shrink-0", isSky ? "text-sky-600" : "text-amber-600")} />
+            <span className="font-bold truncate">{selectedEmp.full_name}</span>
+            <span className="font-mono text-[11px] opacity-75 shrink-0">
+              #{formatEmployeeId(selectedEmp.id)}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => onSelect("")}
+            className="text-[11px] font-semibold underline shrink-0 opacity-80 hover:opacity-100"
+          >
+            Change
+          </button>
+        </div>
+      )}
+
+      {/* Scrollable Staff List */}
+      <div className="border border-slate-200 rounded-xl bg-slate-50/50 max-h-56 overflow-y-auto divide-y divide-slate-100">
+        {filtered.length === 0 ? (
+          <div className="py-8 text-center text-xs text-slate-400">
+            No staff matched &quot;{query}&quot;
+          </div>
+        ) : (
+          filtered.map((emp) => {
+            const isSelected = selectedId !== "" && Number(selectedId) === emp.id;
+            return (
+              <button
+                key={emp.id}
+                type="button"
+                onClick={() => onSelect(emp.id)}
+                className={cn(
+                  "w-full text-left px-3 py-2.5 flex items-center justify-between gap-2 transition",
+                  isSelected
+                    ? isSky
+                      ? "bg-sky-50/90"
+                      : "bg-amber-50/90"
+                    : "hover:bg-white active:bg-slate-100"
+                )}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-xs font-bold text-slate-900 truncate">
+                      {emp.full_name}
+                    </span>
+                    <span className="text-[10.5px] font-mono text-slate-500">
+                      #{formatEmployeeId(emp.id)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-0.5 flex-wrap">
+                    <span>@{emp.username}</span>
+                    {emp.phone && <span>• {emp.phone}</span>}
+                    <span className="px-1.5 py-0.2 rounded bg-slate-200/70 text-slate-700 font-semibold text-[10px] uppercase">
+                      {emp.role}
+                    </span>
+                    <span className="text-[10.5px] text-slate-400">
+                      {emp.team_name || "Unassigned"}
+                    </span>
+                  </div>
+                </div>
+                <div
+                  className={cn(
+                    "w-5 h-5 rounded-full border flex items-center justify-center shrink-0",
+                    isSelected
+                      ? isSky
+                        ? "bg-sky-600 border-sky-600 text-white"
+                        : "bg-amber-600 border-amber-600 text-white"
+                      : "border-slate-300 bg-white"
+                  )}
+                >
+                  {isSelected && <Check className="w-3 h-3" />}
+                </div>
+              </button>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function TeamHierarchyPage() {
   const router = useRouter();
   const { user: currentUser, isAdmin, isSubAdmin, loading: authLoading } = useAuth();
@@ -1445,20 +1603,12 @@ export default function TeamHierarchyPage() {
                 <label className="block text-xs font-semibold text-slate-700">
                   Select Staff Member to Promote as C.O. *
                 </label>
-                <select
-                  value={selectedExistingCoId}
-                  onChange={(e) => setSelectedExistingCoId(e.target.value === "" ? "" : Number(e.target.value))}
-                  required
-                  className="w-full text-xs p-2.5 bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-sky-500 focus:outline-none"
-                >
-                  <option value="">-- Choose Staff Member --</option>
-                  {assignableEmployees.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.full_name} (#{formatEmployeeId(emp.id)}) (@{emp.username}) — Current: {emp.role.toUpperCase()}
-                      {emp.team_name ? ` in ${emp.team_name}` : " (Unassigned)"}
-                    </option>
-                  ))}
-                </select>
+                <SearchableStaffPicker
+                  employees={assignableEmployees}
+                  selectedId={selectedExistingCoId}
+                  onSelect={setSelectedExistingCoId}
+                  accentColor="sky"
+                />
                 <p className="text-[11px] text-slate-500">
                   This person will be set as Coordinator for {addCoModal.team?.name}.
                 </p>
@@ -1571,20 +1721,12 @@ export default function TeamHierarchyPage() {
                 <label className="block text-xs font-semibold text-slate-700">
                   Select Staff Member to Promote as T.L. *
                 </label>
-                <select
-                  value={selectedExistingTlId}
-                  onChange={(e) => setSelectedExistingTlId(e.target.value === "" ? "" : Number(e.target.value))}
-                  required
-                  className="w-full text-xs p-2.5 bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-amber-500 focus:outline-none"
-                >
-                  <option value="">-- Choose Staff Member --</option>
-                  {assignableEmployees.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.full_name} (#{formatEmployeeId(emp.id)}) (@{emp.username}) — Current: {emp.role.toUpperCase()}
-                      {emp.team_name ? ` in ${emp.team_name}` : " (Unassigned)"}
-                    </option>
-                  ))}
-                </select>
+                <SearchableStaffPicker
+                  employees={assignableEmployees}
+                  selectedId={selectedExistingTlId}
+                  onSelect={setSelectedExistingTlId}
+                  accentColor="amber"
+                />
                 <p className="text-[11px] text-slate-500">
                   Reports to Coordinator <strong>{addTlModal.co?.full_name}</strong> in{" "}
                   <strong>{addTlModal.team?.name}</strong>.

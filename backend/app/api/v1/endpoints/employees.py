@@ -218,32 +218,43 @@ async def bulk_upload_employees(
 
         # Resolve role to assign
         assigned_role = UserRole.EMPLOYEE
+        explicit_role_detected = False
         if raw_role:
             cleaned_role = re.sub(r"[^a-z0-9]", "", raw_role.lower())
             if cleaned_role in ("co", "coordinator", "coordinatorco"):
                 assigned_role = UserRole.CO
+                explicit_role_detected = True
             elif cleaned_role in ("tl", "teamleader", "teamlead", "leader"):
                 assigned_role = UserRole.TL
+                explicit_role_detected = True
             elif cleaned_role in ("subadmin", "sub_admin"):
                 assigned_role = UserRole.SUB_ADMIN
+                explicit_role_detected = True
             elif cleaned_role in ("admin", "administrator"):
                 assigned_role = UserRole.ADMIN
+                explicit_role_detected = True
             elif cleaned_role in ("employee", "executive", "salesexecutive", "sales"):
                 assigned_role = UserRole.EMPLOYEE
+                explicit_role_detected = True
         elif role == "auto":
             desig_lower = designation.lower()
             if "team leader" in desig_lower or "team lead" in desig_lower:
                 assigned_role = UserRole.TL
+                explicit_role_detected = True
             elif "coordinator" in desig_lower or "co-ordinator" in desig_lower:
                 assigned_role = UserRole.CO
+                explicit_role_detected = True
             elif "sub admin" in desig_lower:
                 assigned_role = UserRole.SUB_ADMIN
+                explicit_role_detected = True
             elif "admin" in desig_lower or "director" in desig_lower:
                 assigned_role = UserRole.ADMIN
+                explicit_role_detected = True
             else:
                 assigned_role = UserRole.EMPLOYEE
         elif role in ("tl", "co", "sub_admin", "admin", "employee"):
             assigned_role = UserRole(role)
+            explicit_role_detected = True
 
         # Resolve team_id
         row_team_id: Optional[int] = target_team_id
@@ -288,8 +299,9 @@ async def bulk_upload_employees(
             if designation:
                 existing_user.designation = designation
 
-            # Update role, team, supervisor
-            existing_user.role = assigned_role
+            # Update role only when explicitly specified (by CSV Role column, batch role, or leader designation)
+            if explicit_role_detected:
+                existing_user.role = assigned_role
             if row_team_id is not None:
                 existing_user.team_id = row_team_id
             if row_manager_id is not None:

@@ -36,7 +36,7 @@ class MilestoneCheckpoint(Base):
     # Nullable: None represents Company-Wide aggregate review session
     employee_id: Mapped[Optional[int]] = mapped_column(
         Integer,
-        ForeignKey("users.id", ondelete="CASCADE"),
+        ForeignKey("users.id", ondelete="CASCADE", onupdate="CASCADE"),
         nullable=True,
         index=True,
     )
@@ -74,7 +74,7 @@ class MilestoneCheckpoint(Base):
     # Auditing
     updated_by_id: Mapped[Optional[int]] = mapped_column(
         Integer,
-        ForeignKey("users.id", ondelete="SET NULL"),
+        ForeignKey("users.id", ondelete="SET NULL", onupdate="CASCADE"),
         nullable=True,
     )
 

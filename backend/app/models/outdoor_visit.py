@@ -29,7 +29,7 @@ class OutdoorVisitLog(Base):
         index=True,
     )
     employee_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"),
+        ForeignKey("users.id", ondelete="CASCADE", onupdate="CASCADE"),
         nullable=False,
         index=True,
     )

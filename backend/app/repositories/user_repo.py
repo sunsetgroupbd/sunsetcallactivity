@@ -232,26 +232,27 @@ class UserRepository:
         if is_sqlite:
             await self.db.execute(text("PRAGMA foreign_keys = OFF;"))
             try:
-                await self.db.execute(
-                    text("UPDATE users SET id = :new_id WHERE id = :old_id"),
-                    {"new_id": new_id, "old_id": old_id},
-                )
-                await self.db.execute(
-                    text("UPDATE daily_activity_reports SET employee_id = :new_id WHERE employee_id = :old_id"),
-                    {"new_id": new_id, "old_id": old_id},
-                )
-                await self.db.execute(
-                    text("UPDATE daily_targets SET employee_id = :new_id WHERE employee_id = :old_id"),
-                    {"new_id": new_id, "old_id": old_id},
-                )
-                await self.db.execute(
-                    text("UPDATE notices SET created_by_id = :new_id WHERE created_by_id = :old_id"),
-                    {"new_id": new_id, "old_id": old_id},
-                )
-                await self.db.execute(
-                    text("UPDATE notices SET approved_by_id = :new_id WHERE approved_by_id = :old_id"),
-                    {"new_id": new_id, "old_id": old_id},
-                )
+                sqlite_updates = [
+                    "UPDATE users SET id = :new_id WHERE id = :old_id",
+                    "UPDATE users SET reporting_manager_id = :new_id WHERE reporting_manager_id = :old_id",
+                    "UPDATE daily_activity_reports SET employee_id = :new_id WHERE employee_id = :old_id",
+                    "UPDATE daily_targets SET employee_id = :new_id WHERE employee_id = :old_id",
+                    "UPDATE notices SET created_by_id = :new_id WHERE created_by_id = :old_id",
+                    "UPDATE notices SET approved_by_id = :new_id WHERE approved_by_id = :old_id",
+                    "UPDATE leads SET assigned_to_id = :new_id WHERE assigned_to_id = :old_id",
+                    "UPDATE leads SET created_by_id = :new_id WHERE created_by_id = :old_id",
+                    "UPDATE leads SET delegated_to_id = :new_id WHERE delegated_to_id = :old_id",
+                    "UPDATE leads SET onboarded_by_id = :new_id WHERE onboarded_by_id = :old_id",
+                    "UPDATE lead_call_logs SET caller_id = :new_id WHERE caller_id = :old_id",
+                    "UPDATE lead_transfer_logs SET from_employee_id = :new_id WHERE from_employee_id = :old_id",
+                    "UPDATE lead_transfer_logs SET to_employee_id = :new_id WHERE to_employee_id = :old_id",
+                    "UPDATE lead_transfer_logs SET transferred_by_id = :new_id WHERE transferred_by_id = :old_id",
+                    "UPDATE milestone_checkpoints SET employee_id = :new_id WHERE employee_id = :old_id",
+                    "UPDATE milestone_checkpoints SET updated_by_id = :new_id WHERE updated_by_id = :old_id",
+                    "UPDATE outdoor_visit_logs SET employee_id = :new_id WHERE employee_id = :old_id",
+                ]
+                for sql in sqlite_updates:
+                    await self.db.execute(text(sql), {"new_id": new_id, "old_id": old_id})
                 await self.db.flush()
             finally:
                 await self.db.execute(text("PRAGMA foreign_keys = ON;"))
@@ -264,26 +265,48 @@ class UserRepository:
                 await self.db.flush()
             except Exception:
                 await self.db.rollback()
+                # Upgrade all foreign keys referencing users(id) (including reporting_manager_id,
+                # leads, outdoor_visit_logs, etc.) to ON UPDATE CASCADE so ID updates cascade cleanly.
                 await self.db.execute(text("""
                     DO $$
+                    DECLARE
+                        r RECORD;
+                        del_action TEXT;
                     BEGIN
-                        ALTER TABLE daily_activity_reports DROP CONSTRAINT IF EXISTS daily_activity_reports_employee_id_fkey;
-                        ALTER TABLE daily_activity_reports ADD CONSTRAINT daily_activity_reports_employee_id_fkey 
-                            FOREIGN KEY (employee_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE;
+                        FOR r IN
+                            SELECT
+                                c.conname,
+                                c.conrelid::regclass::text AS table_name,
+                                a.attname AS column_name,
+                                c.confdeltype
+                            FROM pg_constraint c
+                            JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)
+                            WHERE c.confrelid = 'users'::regclass
+                              AND c.contype = 'f'
+                              AND array_length(c.conkey, 1) = 1
+                              AND c.confupdtype <> 'c'
+                        LOOP
+                            del_action := CASE r.confdeltype
+                                WHEN 'c' THEN 'CASCADE'
+                                WHEN 'n' THEN 'SET NULL'
+                                WHEN 'd' THEN 'SET DEFAULT'
+                                WHEN 'r' THEN 'RESTRICT'
+                                ELSE 'NO ACTION'
+                            END;
 
-                        ALTER TABLE daily_targets DROP CONSTRAINT IF EXISTS daily_targets_employee_id_fkey;
-                        ALTER TABLE daily_targets ADD CONSTRAINT daily_targets_employee_id_fkey 
-                            FOREIGN KEY (employee_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE;
-
-                        ALTER TABLE notices DROP CONSTRAINT IF EXISTS notices_created_by_id_fkey;
-                        ALTER TABLE notices ADD CONSTRAINT notices_created_by_id_fkey 
-                            FOREIGN KEY (created_by_id) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE;
-
-                        ALTER TABLE notices DROP CONSTRAINT IF EXISTS notices_approved_by_id_fkey;
-                        ALTER TABLE notices ADD CONSTRAINT notices_approved_by_id_fkey 
-                            FOREIGN KEY (approved_by_id) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE;
-                    EXCEPTION
-                        WHEN OTHERS THEN NULL;
+                            EXECUTE format(
+                                'ALTER TABLE %s DROP CONSTRAINT IF EXISTS %I',
+                                r.table_name,
+                                r.conname
+                            );
+                            EXECUTE format(
+                                'ALTER TABLE %s ADD CONSTRAINT %I FOREIGN KEY (%I) REFERENCES users(id) ON DELETE %s ON UPDATE CASCADE',
+                                r.table_name,
+                                r.conname,
+                                r.column_name,
+                                del_action
+                            );
+                        END LOOP;
                     END $$;
                 """))
                 await self.db.execute(

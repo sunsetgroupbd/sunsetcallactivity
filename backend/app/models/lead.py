@@ -49,15 +49,15 @@ class Lead(Base):
 
     # Ownership
     assigned_to_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("users.id", ondelete="CASCADE", onupdate="CASCADE"), nullable=False, index=True
     )
     created_by_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("users.id", ondelete="SET NULL", onupdate="CASCADE"), nullable=True, index=True
     )
 
     # Temporary Absence Coverage / Delegation
     delegated_to_id: Mapped[Optional[int]] = mapped_column(
-        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("users.id", ondelete="SET NULL", onupdate="CASCADE"), nullable=True, index=True
     )
     delegated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     delegation_notes: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
@@ -66,7 +66,7 @@ class Lead(Base):
     is_onboarded: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
     onboarded_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     onboarded_by_id: Mapped[Optional[int]] = mapped_column(
-        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("users.id", ondelete="SET NULL", onupdate="CASCADE"), nullable=True, index=True
     )
     onboard_response: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
@@ -125,7 +125,7 @@ class LeadCallLog(Base):
         ForeignKey("leads.id", ondelete="CASCADE"), nullable=False, index=True
     )
     caller_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("users.id", ondelete="CASCADE", onupdate="CASCADE"), nullable=False, index=True
     )
 
     from_status: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
@@ -157,13 +157,13 @@ class LeadTransferLog(Base):
         ForeignKey("leads.id", ondelete="CASCADE"), nullable=False, index=True
     )
     from_employee_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("users.id", ondelete="CASCADE", onupdate="CASCADE"), nullable=False, index=True
     )
     to_employee_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("users.id", ondelete="CASCADE", onupdate="CASCADE"), nullable=False, index=True
     )
     transferred_by_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("users.id", ondelete="CASCADE", onupdate="CASCADE"), nullable=False, index=True
     )
 
     lead_status_at_transfer: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)

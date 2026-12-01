@@ -126,7 +126,7 @@ class User(Base):
         ForeignKey("teams.id", ondelete="SET NULL"), nullable=True, index=True
     )
     reporting_manager_id: Mapped[Optional[int]] = mapped_column(
-        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("users.id", ondelete="SET NULL", onupdate="CASCADE"), nullable=True, index=True
     )
     client_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     client_share_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)

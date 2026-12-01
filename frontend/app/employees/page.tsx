@@ -2097,40 +2097,39 @@ export default function EmployeesPage() {
               setIsBulkUploadOpen(false);
             }
           }}
-          title="Bulk Register / Update Employees via CSV"
-          description="Upload your sales team CSV file to register new employees or update existing ones"
+          title="Import Employees (CSV)"
+          description="Register new or update existing employees from a CSV file."
         >
-          <form onSubmit={handleBulkSubmit} className="space-y-4">
+          <form onSubmit={handleBulkSubmit} className="space-y-3.5">
             {bulkError && (
-              <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-800">
+              <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-800">
                 {bulkError}
               </div>
             )}
 
             {bulkResult && (
-              <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl space-y-2">
+              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl space-y-2">
                 <div className="flex items-center gap-2 text-xs font-bold text-emerald-800">
-                  <CheckCircle className="w-4 h-4 text-emerald-600" />
+                  <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
                   <span>{bulkResult.message}</span>
                 </div>
-                <div className="grid grid-cols-3 gap-2 text-center text-xs pt-1">
-                  <div className="p-1.5 bg-white rounded border border-emerald-100">
+                <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                  <div className="p-1.5 bg-white rounded-lg border border-emerald-100">
                     <span className="text-[10px] text-slate-500 block">Created</span>
                     <span className="font-bold text-emerald-700">{bulkResult.created_count}</span>
                   </div>
-                  <div className="p-1.5 bg-white rounded border border-emerald-100">
+                  <div className="p-1.5 bg-white rounded-lg border border-emerald-100">
                     <span className="text-[10px] text-slate-500 block">Updated</span>
                     <span className="font-bold text-blue-700">{bulkResult.updated_count}</span>
                   </div>
-                  <div className="p-1.5 bg-white rounded border border-emerald-100">
+                  <div className="p-1.5 bg-white rounded-lg border border-emerald-100">
                     <span className="text-[10px] text-slate-500 block">Skipped</span>
                     <span className="font-bold text-slate-600">{bulkResult.skipped_count}</span>
                   </div>
                 </div>
 
                 {bulkResult.errors && bulkResult.errors.length > 0 && (
-                  <div className="mt-2 text-[11px] text-amber-800 bg-amber-50 p-2 rounded border border-amber-200 max-h-28 overflow-y-auto space-y-1">
-                    <span className="font-semibold block">Notes & Warnings:</span>
+                  <div className="text-[11px] text-amber-800 bg-amber-50 p-2 rounded-lg border border-amber-200 max-h-24 overflow-y-auto space-y-0.5">
                     {bulkResult.errors.map((err, idx) => (
                       <div key={idx} className="font-mono text-[10px]">• {err}</div>
                     ))}
@@ -2142,19 +2141,19 @@ export default function EmployeesPage() {
             {/* File Upload Zone */}
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider">
-                  Select CSV File *
+                <label className="text-xs font-semibold text-slate-700">
+                  CSV File *
                 </label>
                 <button
                   type="button"
                   onClick={downloadSampleCsv}
-                  className="text-xs text-indigo-700 hover:text-indigo-900 font-semibold underline inline-flex items-center gap-1 cursor-pointer"
+                  className="text-xs text-indigo-600 hover:text-indigo-800 font-semibold inline-flex items-center gap-1 cursor-pointer"
                 >
-                  <Upload className="w-3.5 h-3.5 rotate-180" />
-                  Download Sample CSV Template
+                  <Upload className="w-3 h-3 rotate-180" />
+                  Sample CSV
                 </button>
               </div>
-              <div className="border-2 border-dashed border-slate-300 rounded-xl p-4 text-center hover:border-emerald-500 transition-colors bg-slate-50/50">
+              <div className="border-2 border-dashed border-slate-200 rounded-xl p-3.5 text-center hover:border-indigo-400 transition-colors bg-slate-50/60">
                 <input
                   type="file"
                   accept=".csv,text/csv,application/vnd.ms-excel"
@@ -2167,46 +2166,43 @@ export default function EmployeesPage() {
                 />
                 <label
                   htmlFor="csv-file-input"
-                  className="cursor-pointer flex flex-col items-center justify-center gap-1.5"
+                  className="cursor-pointer flex items-center justify-center gap-3"
                 >
-                  <FileSpreadsheet className="w-8 h-8 text-emerald-600" />
-                  <span className="text-xs font-semibold text-slate-800">
-                    {bulkFile ? bulkFile.name : "Click to select CSV file (or drag & drop)"}
-                  </span>
-                  <span className="text-[10px] text-slate-500">
-                    Supports columns: Employee ID, Full Name, Email, Phone Number, Designation, Role (co/tl/employee), GL Team, Reporting Manager
-                  </span>
+                  <FileSpreadsheet className="w-7 h-7 text-emerald-600 shrink-0" />
+                  <div className="text-left">
+                    <span className="text-xs font-semibold text-slate-800 block">
+                      {bulkFile ? bulkFile.name : "Click to choose CSV file"}
+                    </span>
+                    <span className="text-[11px] text-slate-500 block">
+                      {bulkPreviewCount > 0
+                        ? `${bulkPreviewCount} records detected`
+                        : "ID, Name, Email, Phone, Designation, Role, Team, Manager"}
+                    </span>
+                  </div>
                 </label>
               </div>
             </div>
 
             {/* CSV Quick Preview */}
             {bulkPreviewCount > 0 && (
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs space-y-2">
-                <div className="flex items-center justify-between text-slate-700 font-semibold">
-                  <span className="flex items-center gap-1.5 text-emerald-700">
-                    <CheckCircle className="w-3.5 h-3.5" />
-                    {bulkPreviewCount} Employee Records Detected
-                  </span>
-                  <span className="text-[10px] text-slate-400">Sample preview</span>
-                </div>
+              <div className="rounded-xl border border-slate-200 overflow-hidden bg-white">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left text-[11px] border-collapse bg-white rounded border border-slate-200">
+                  <table className="w-full text-left text-[11px] border-collapse">
                     <thead>
-                      <tr className="bg-slate-100 text-slate-600 font-semibold border-b border-slate-200">
-                        <th className="py-1 px-2">ID</th>
-                        <th className="py-1 px-2">Name</th>
-                        <th className="py-1 px-2">Email</th>
-                        <th className="py-1 px-2">Designation</th>
+                      <tr className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+                        <th className="py-1.5 px-2.5">ID</th>
+                        <th className="py-1.5 px-2.5">Name</th>
+                        <th className="py-1.5 px-2.5">Email</th>
+                        <th className="py-1.5 px-2.5">Designation</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {bulkPreviewSample.map((s, idx) => (
                         <tr key={idx}>
-                          <td className="py-1 px-2 font-mono">{s.id}</td>
-                          <td className="py-1 px-2 font-medium">{s.name}</td>
-                          <td className="py-1 px-2 text-slate-500">{s.email}</td>
-                          <td className="py-1 px-2 text-emerald-700">{s.designation}</td>
+                          <td className="py-1 px-2.5 font-mono text-slate-700">{s.id}</td>
+                          <td className="py-1 px-2.5 font-medium text-slate-900">{s.name}</td>
+                          <td className="py-1 px-2.5 text-slate-500">{s.email}</td>
+                          <td className="py-1 px-2.5 text-emerald-700">{s.designation}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -2215,161 +2211,149 @@ export default function EmployeesPage() {
               </div>
             )}
 
-            {/* Default Password Setting */}
-            <div className="space-y-1.5 pt-1 border-t border-slate-100">
-              <div className="flex items-center justify-between">
-                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider">
-                  Default Common Password *
-                </label>
-                <span className="text-[10px] text-slate-400">
-                  Assigned to all newly registered accounts
-                </span>
-              </div>
-              <div className="relative">
-                <input
-                  type={bulkShowPassword ? "text" : "password"}
-                  required
-                  placeholder="e.g. Sunset@1234"
-                  value={bulkDefaultPassword}
-                  onChange={(e) => setBulkDefaultPassword(e.target.value)}
-                  className="w-full border border-slate-300 rounded px-3 py-2 pr-9 text-xs font-semibold text-slate-800 placeholder:text-slate-500 focus:ring-1 focus:ring-green-600 focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => setBulkShowPassword((prev) => !prev)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors p-0.5 rounded focus:outline-none"
-                  title={bulkShowPassword ? "Hide password" : "Show password"}
-                >
-                  {bulkShowPassword ? (
-                    <EyeOff className="w-4 h-4 text-slate-500" />
-                  ) : (
-                    <Eye className="w-4 h-4 text-slate-500" />
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {/* Role Selection */}
-            <div className="space-y-2 pt-1 border-t border-slate-100">
+            {/* Password & Role (2-column compact row) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
-                  Assign Role to Uploaded Employees
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Default Password *
+                </label>
+                <div className="relative">
+                  <input
+                    type={bulkShowPassword ? "text" : "password"}
+                    required
+                    placeholder="e.g. Sunset@1234"
+                    value={bulkDefaultPassword}
+                    onChange={(e) => setBulkDefaultPassword(e.target.value)}
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 pr-9 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:ring-1 focus:ring-indigo-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setBulkShowPassword((prev) => !prev)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 rounded focus:outline-none"
+                    title={bulkShowPassword ? "Hide password" : "Show password"}
+                  >
+                    {bulkShowPassword ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Role
                 </label>
                 <select
                   value={bulkRole}
                   onChange={(e) => setBulkRole(e.target.value)}
-                  className="w-full border border-slate-300 rounded px-3 py-2 text-xs font-semibold text-slate-800 focus:ring-1 focus:ring-green-600 focus:outline-none bg-white"
+                  className="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-800 focus:ring-1 focus:ring-indigo-500 focus:outline-none bg-white"
                 >
-                  <option value="auto">Auto-detect from Role / Designation in CSV (Recommended)</option>
-                  <option value="employee">Sales Executive (Employee)</option>
+                  <option value="auto">Auto-detect from CSV</option>
+                  <option value="employee">Sales Executive</option>
                   <option value="tl">Team Leader (T.L.)</option>
                   <option value="co">Coordinator (C.O.)</option>
                   <option value="sub_admin">Sub Admin</option>
                   <option value="admin">Administrator</option>
                 </select>
-                <span className="text-[10px] text-slate-500 block mt-0.5">
-                  Reads &quot;Role&quot; or &quot;Designation&quot; column from CSV, or assigns the selected role to all records in this file.
-                </span>
-              </div>
-
-              {/* Optional Team and Supervisor for Batch Assign */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
-                    Default GL Team (Optional)
-                  </label>
-                  <select
-                    value={bulkTargetTeamId}
-                    onChange={(e) => setBulkTargetTeamId(e.target.value ? Number(e.target.value) : "")}
-                    className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs font-semibold text-slate-800 bg-white focus:ring-1 focus:ring-indigo-600 focus:outline-none"
-                  >
-                    <option value="">Detect from CSV or Leave Unassigned</option>
-                    {teams.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name} {t.director_name ? `(${t.director_name})` : ""}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
-                    Default Supervisor (Optional)
-                  </label>
-                  <select
-                    value={bulkTargetManagerId}
-                    onChange={(e) => setBulkTargetManagerId(e.target.value ? Number(e.target.value) : "")}
-                    className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs font-semibold text-slate-800 bg-white focus:ring-1 focus:ring-indigo-600 focus:outline-none"
-                  >
-                    <option value="">Detect from CSV or None</option>
-                    <optgroup label="Coordinators (C.O.)">
-                      {availableCoordinators.map((co) => (
-                        <option key={co.id} value={co.id}>
-                          CO: {co.full_name} (#{formatEmployeeId(co.id, co.created_at)}) ({co.team_name || "Team"})
-                        </option>
-                      ))}
-                    </optgroup>
-                    <optgroup label="Team Leaders (T.L.)">
-                      {availableTeamLeaders.map((tl) => (
-                        <option key={tl.id} value={tl.id}>
-                          TL: {tl.full_name} (#{formatEmployeeId(tl.id, tl.created_at)}) ({tl.team_name || "Team"})
-                        </option>
-                      ))}
-                    </optgroup>
-                  </select>
-                </div>
               </div>
             </div>
 
-            {/* Smart Update & Password Option */}
-            <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-3 space-y-2 text-xs">
-              <div className="flex items-start gap-2">
-                <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-                <div className="text-blue-900 leading-relaxed text-[11px]">
-                  <strong>Smart Update:</strong> If an employee already exists in the system (matching Employee ID, username or email), their Name, Phone, and Designation will be updated automatically.
-                </div>
+            {/* Optional Team and Supervisor */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  GL Team <span className="text-slate-400 font-normal">(Optional)</span>
+                </label>
+                <select
+                  value={bulkTargetTeamId}
+                  onChange={(e) => setBulkTargetTeamId(e.target.value ? Number(e.target.value) : "")}
+                  className="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-800 bg-white focus:ring-1 focus:ring-indigo-500 focus:outline-none"
+                >
+                  <option value="">From CSV / Unassigned</option>
+                  {teams.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name} {t.director_name ? `(${t.director_name})` : ""}
+                    </option>
+                  ))}
+                </select>
               </div>
 
-              <label className="flex items-start gap-2 cursor-pointer pt-1 border-t border-blue-100">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Supervisor <span className="text-slate-400 font-normal">(Optional)</span>
+                </label>
+                <select
+                  value={bulkTargetManagerId}
+                  onChange={(e) => setBulkTargetManagerId(e.target.value ? Number(e.target.value) : "")}
+                  className="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-800 bg-white focus:ring-1 focus:ring-indigo-500 focus:outline-none"
+                >
+                  <option value="">From CSV / None</option>
+                  <optgroup label="Coordinators (C.O.)">
+                    {availableCoordinators.map((co) => (
+                      <option key={co.id} value={co.id}>
+                        CO: {co.full_name} (#{formatEmployeeId(co.id, co.created_at)})
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Team Leaders (T.L.)">
+                    {availableTeamLeaders.map((tl) => (
+                      <option key={tl.id} value={tl.id}>
+                        TL: {tl.full_name} (#{formatEmployeeId(tl.id, tl.created_at)})
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
+              </div>
+            </div>
+
+            {/* Reset Existing Password Option */}
+            <div className="pt-1 space-y-1.5">
+              <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={bulkResetExisting}
                   onChange={(e) => setBulkResetExisting(e.target.checked)}
-                  className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                  className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                 />
-                <span className="text-[11px] text-slate-700 font-medium">
-                  Also reset existing employees&apos; passwords to this default password
+                <span className="text-xs text-slate-700 font-medium">
+                  Reset existing employees&apos; passwords to default
                 </span>
               </label>
-
               {bulkResetExisting && (
-                <div className="text-[10px] text-amber-700 font-semibold bg-amber-50 p-2 rounded border border-amber-200">
-                  Note: Existing employees will need to login with &quot;{bulkDefaultPassword || "the default password"}&quot; after import.
-                </div>
+                <p className="text-[11px] text-amber-700 bg-amber-50 px-2.5 py-1.5 rounded-lg border border-amber-200">
+                  Existing employees will login with &quot;{bulkDefaultPassword || "the default password"}&quot; after import.
+                </p>
               )}
             </div>
 
             {/* Modal Actions */}
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setIsBulkUploadOpen(false)}
-                disabled={bulkSubmitting}
-              >
-                {bulkResult ? "Done" : "Cancel"}
-              </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                size="sm"
-                loading={bulkSubmitting}
-                disabled={bulkSubmitting || !bulkFile}
-              >
-                <Upload className="w-3.5 h-3.5 mr-1" />
-                {bulkSubmitting ? "Importing..." : "Import & Sync Employees"}
-              </Button>
+            <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
+              <span className="text-[11px] text-slate-400">
+                Existing IDs/emails are auto-updated.
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setIsBulkUploadOpen(false)}
+                  disabled={bulkSubmitting}
+                >
+                  {bulkResult ? "Done" : "Cancel"}
+                </Button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  loading={bulkSubmitting}
+                  disabled={bulkSubmitting || !bulkFile}
+                >
+                  <Upload className="w-3.5 h-3.5 mr-1" />
+                  {bulkSubmitting ? "Importing..." : "Import CSV"}
+                </Button>
+              </div>
             </div>
           </form>
         </Modal>

@@ -250,7 +250,11 @@ class LeadRepository:
         self.db.add(call_log)
 
         # Update Lead status & metadata
-        lead.status = to_status
+        # If the lead is already HP, P, or FUP and this call was NR (Not Reached),
+        # keep the lead's stage intact while still logging the NR call attempt.
+        current_stage = (lead.status or "").lower().strip()
+        if not (to_status == "nr" and current_stage in ("hp", "p", "fup")):
+            lead.status = to_status
         lead.last_called_at = now
         lead.total_calls_count = (lead.total_calls_count or 0) + 1
         lead.updated_at = now

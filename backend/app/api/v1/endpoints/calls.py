@@ -20,11 +20,12 @@ async def get_call_entries(
     db: AsyncSession = Depends(get_db),
 ):
     svc = CallService(db)
-    entries = await svc.get_entries(report_id, current_user)
+    entries, report = await svc.get_entries_with_report(report_id, current_user)
     carry_forward = await svc.get_carry_forward(report_id, current_user)
     return CallEntriesRead(
         report_id=report_id,
         entries=list(entries),
+        whatsapp_package_text_count=report.whatsapp_package_text_count or 0,
         carry_forward=carry_forward,
     )
 
@@ -38,10 +39,12 @@ async def upsert_call_entries(
 ):
     svc = CallService(db)
     entries = await svc.upsert_entries(report_id, data, current_user)
+    _, report = await svc.get_entries_with_report(report_id, current_user)
     carry_forward = await svc.get_carry_forward(report_id, current_user)
     return CallEntriesRead(
         report_id=report_id,
         entries=list(entries),
+        whatsapp_package_text_count=report.whatsapp_package_text_count or 0,
         carry_forward=carry_forward,
     )
 

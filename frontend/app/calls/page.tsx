@@ -190,6 +190,7 @@ function DailyCallActivityContent() {
   // Report state
   const [report, setReport] = useState<Report | null>(null);
   const isLocked = report?.is_submitted ?? false;
+  const [whatsappPackageTextCount, setWhatsappPackageTextCount] = useState<number>(0);
 
   const [entries, setEntries] = useState<Record<LeadCategory, CallActivityEntry>>(() => {
     const init: Record<string, CallActivityEntry> = {};
@@ -388,6 +389,9 @@ function DailyCallActivityContent() {
 
       // Load call activity entries
       const callData = await api.calls.get(r.id);
+      setWhatsappPackageTextCount(
+        callData?.whatsapp_package_text_count ?? (r as any).whatsapp_package_text_count ?? 0
+      );
 
       if (callData && callData.entries && callData.entries.length > 0) {
         const loaded: Record<string, CallActivityEntry> = {};
@@ -702,7 +706,7 @@ function DailyCallActivityContent() {
     setStatusMessage(null);
     try {
       const payload = buildPayload();
-      await api.calls.upsert(report.id, payload);
+      await api.calls.upsert(report.id, payload, whatsappPackageTextCount);
 
       // Persist client contacts in report notes
       const serializedNotes = JSON.stringify({
@@ -751,7 +755,7 @@ function DailyCallActivityContent() {
       try {
         setAutoSaveStatus("saving");
         const payload = buildPayload();
-        await api.calls.upsert(report.id, payload);
+        await api.calls.upsert(report.id, payload, whatsappPackageTextCount);
 
         const serializedNotes = JSON.stringify({
           client_contacts: clientContacts,
@@ -777,7 +781,7 @@ function DailyCallActivityContent() {
         clearTimeout(autoSaveTimerRef.current);
       }
     };
-  }, [entries, clientContacts, rawReportNotes, report?.id, isLocked, loading]);
+  }, [entries, clientContacts, rawReportNotes, whatsappPackageTextCount, report?.id, isLocked, loading]);
 
   // Prevent accidental loss if user navigates away with unsaved changes
   useEffect(() => {
@@ -803,7 +807,7 @@ function DailyCallActivityContent() {
     try {
       // First save entries
       const payload = buildPayload();
-      await api.calls.upsert(report.id, payload);
+      await api.calls.upsert(report.id, payload, whatsappPackageTextCount);
 
       // Save client directory
       const serializedNotes = JSON.stringify({
@@ -2004,6 +2008,54 @@ function DailyCallActivityContent() {
                 </table>
               </div>
             )}
+          </CardContent>
+        </Card>
+
+        {/* ── WhatsApp Package Text Shared Entry ───────────────────────────── */}
+        <Card className="border-emerald-200 bg-emerald-50/40">
+          <CardContent className="p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#25D366] text-white flex items-center justify-center shrink-0 shadow-xs">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="currentColor"
+                  className="w-5 h-5"
+                  aria-hidden="true"
+                >
+                  <path d="M12.031 2c-5.516 0-9.969 4.453-9.969 9.969 0 1.766.469 3.484 1.344 5l-1.406 5.156 5.281-1.375c1.469.797 3.109 1.219 4.75 1.219 5.516 0 9.969-4.453 9.969-9.969S17.547 2 12.031 2zm5.813 14.125c-.25.703-1.438 1.344-2 1.422-.516.078-1.172.109-1.891-.125-.438-.141-1-.328-1.719-.641-3.016-1.297-4.984-4.328-5.141-4.531-.156-.203-1.234-1.641-1.234-3.125s.781-2.219 1.063-2.516c.281-.297.609-.375.813-.375.203 0 .406 0 .578.016.188.016.438-.078.688.531.25.609.859 2.094.938 2.25.078.156.125.344.016.547-.109.203-.156.344-.313.531-.156.188-.328.406-.469.547-.156.156-.328.328-.141.641.188.313.844 1.391 1.813 2.25 1.25 1.109 2.297 1.453 2.609 1.609.313.156.5.125.688-.078.188-.203.797-.922 1.016-1.234.219-.313.422-.266.719-.156.297.109 1.875.891 2.203 1.047.328.156.547.234.625.375.078.141.078.813-.172 1.516z" />
+                </svg>
+              </div>
+              <div>
+                <label
+                  htmlFor="whatsapp-package-text-input"
+                  className="text-xs sm:text-sm font-bold text-slate-900 block"
+                >
+                  WhatsApp Package Text Shared
+                </label>
+                <p className="text-[11px] text-slate-600">
+                  Total number of leads you shared package text with on WhatsApp today
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 sm:w-44">
+              <input
+                id="whatsapp-package-text-input"
+                type="number"
+                min={0}
+                disabled={isLocked}
+                value={whatsappPackageTextCount === 0 ? "" : whatsappPackageTextCount}
+                placeholder="0"
+                onChange={(e) => {
+                  const val = e.target.value === "" ? 0 : Math.max(0, parseInt(e.target.value, 10) || 0);
+                  isDirtyRef.current = true;
+                  setAutoSaveStatus("unsaved");
+                  setWhatsappPackageTextCount(val);
+                }}
+                className="w-full sm:w-28 px-3 py-2 text-center text-sm font-bold text-slate-900 bg-white border border-emerald-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:bg-slate-100 disabled:text-slate-500"
+              />
+              <span className="text-xs font-semibold text-emerald-800 shrink-0">leads</span>
+            </div>
           </CardContent>
         </Card>
 

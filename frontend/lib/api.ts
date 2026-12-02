@@ -532,6 +532,7 @@ export const api = {
         is_submitted: !!res?.is_submitted,
         entries,
         totals: res?.totals || ({} as any),
+        whatsapp_package_text_count: res?.whatsapp_package_text_count ?? 0,
         carry_forward: res?.carry_forward ?? null,
       };
     },
@@ -540,7 +541,8 @@ export const api = {
     },
     upsert: async (
       reportId: number,
-      entries: CallActivityEntry[]
+      entries: CallActivityEntry[],
+      whatsappPackageTextCount?: number
     ): Promise<CallActivityResponse> => {
       const payload = entries.map((e: any) => ({
         lead_category: e.lead_category,
@@ -558,7 +560,12 @@ export const api = {
       }));
       return request<CallActivityResponse>(`/reports/${reportId}/calls`, {
         method: "PUT",
-        body: JSON.stringify({ entries: payload }),
+        body: JSON.stringify({
+          entries: payload,
+          ...(whatsappPackageTextCount !== undefined
+            ? { whatsapp_package_text_count: whatsappPackageTextCount }
+            : {}),
+        }),
       });
     },
   },

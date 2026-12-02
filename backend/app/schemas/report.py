@@ -19,12 +19,14 @@ class ReportCreate(BaseModel):
 class ReportUpdate(BaseModel):
     notes: Optional[str] = None
     status: Optional[ReportStatus] = None
+    whatsapp_package_text_count: Optional[int] = Field(None, ge=0)
 
 
 class ReportRead(BaseModel):
     id: int
     employee_id: int
     report_date: date
+    whatsapp_package_text_count: int = 0
     notes: Optional[str]
     status: ReportStatus
     created_at: datetime
@@ -39,6 +41,7 @@ class ReportListItem(BaseModel):
     id: int
     employee_id: int
     report_date: date
+    whatsapp_package_text_count: int = 0
     status: ReportStatus
     submitted_at: Optional[datetime]
     employee: Optional[UserReadPublic] = None

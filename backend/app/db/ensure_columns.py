@@ -256,6 +256,7 @@ async def ensure_schema_updates(engine: AsyncEngine, is_sqlite: bool) -> None:
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS reporting_manager_id INTEGER REFERENCES users(id) ON DELETE SET NULL",
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS client_count INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS client_share_count INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE daily_activity_reports ADD COLUMN IF NOT EXISTS whatsapp_package_text_count INTEGER NOT NULL DEFAULT 0",
             """
             DO $$
             DECLARE

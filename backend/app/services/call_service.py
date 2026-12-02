@@ -58,6 +58,13 @@ class CallService:
             return "new_cold_leads"
         return s.replace(" ", "_").replace("&", "_")
 
+    async def get_entries_with_report(
+        self, report_id: int, current_user: User
+    ) -> tuple[Sequence[CallActivityEntry], DailyActivityReport]:
+        report = await self._load_and_check_report(report_id, current_user)
+        entries = await self.call_repo.get_by_report(report_id)
+        return entries, report
+
     async def get_entries(
         self, report_id: int, current_user: User
     ) -> Sequence[CallActivityEntry]:
@@ -217,6 +224,10 @@ class CallService:
                 d["total_dialed"] = conn
 
             entries_data.append(d)
+
+        if data.whatsapp_package_text_count is not None:
+            report.whatsapp_package_text_count = data.whatsapp_package_text_count
+            await self.db.flush()
 
         return await self.call_repo.upsert_entries(report_id, entries_data)
 

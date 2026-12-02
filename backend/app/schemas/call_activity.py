@@ -55,6 +55,7 @@ class CallEntryRead(CallEntryBase):
 class CallEntriesUpsert(BaseModel):
     """Upsert the full set of call entries for a report in one request."""
     entries: List[CallEntryBase]
+    whatsapp_package_text_count: Optional[int] = Field(None, ge=0)
 
 
 class CategoryCarryForward(BaseModel):
@@ -76,4 +77,5 @@ class CarryForwardInfo(BaseModel):
 class CallEntriesRead(BaseModel):
     report_id: int
     entries: List[CallEntryRead]
+    whatsapp_package_text_count: int = 0
     carry_forward: Optional[CarryForwardInfo] = None

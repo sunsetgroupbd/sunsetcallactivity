@@ -190,6 +190,7 @@ export interface CallActivityResponse {
   is_submitted: boolean;
   entries: CallActivityEntry[];
   totals: CallSlotTotals;
+  whatsapp_package_text_count?: number;
   carry_forward?: CarryForwardInfo | null;
 }
 

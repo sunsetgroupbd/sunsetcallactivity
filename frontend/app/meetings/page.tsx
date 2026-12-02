@@ -1334,7 +1334,7 @@ function MeetingTimeDailyContent() {
         {viewMode === "cards" && (
           <div className="space-y-4">
             {/* Unified Meeting Tracker Hero Banner */}
-            <div className="bg-gradient-to-r from-emerald-50/90 via-white to-teal-50/70 border border-emerald-200/80 text-slate-900 rounded-2xl p-4 sm:p-5 shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="bg-emerald-50 border border-emerald-200 text-slate-900 rounded-2xl p-4 sm:p-5 shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <div className="space-y-1">
                 <h3 className="text-base sm:text-lg font-extrabold tracking-tight text-slate-900">
                   Meeting & Visit Activity Tracker

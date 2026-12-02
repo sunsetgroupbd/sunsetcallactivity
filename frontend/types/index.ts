@@ -115,6 +115,8 @@ export type LeadCategory =
   | "facebook"
   | "fair_leads"
   | "follow_up"
+  | "reference"
+  | "personal"
   | "other_not_reached"
   | "new_cold_leads";
 
@@ -124,6 +126,8 @@ export const LEAD_CATEGORIES: { key: LeadCategory; label: string }[] = [
   { key: "facebook", label: "Facebook" },
   { key: "fair_leads", label: "Fair Leads" },
   { key: "follow_up", label: "Follow Up" },
+  { key: "reference", label: "Reference" },
+  { key: "personal", label: "Personal" },
   { key: "other_not_reached", label: "Other & Not Reached" },
   { key: "new_cold_leads", label: "New Cold Leads" },
 ];

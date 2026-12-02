@@ -30,13 +30,30 @@ class CallActivityRepository:
     async def get_by_report_and_category(
         self, report_id: int, lead_category: str
     ) -> Optional[CallActivityEntry]:
+        aliases_map = {
+            "high_potential": ["high_potential", "High Potential"],
+            "potential": ["potential", "Potential"],
+            "facebook": ["facebook", "Facebook"],
+            "fair_leads": ["fair_leads", "Fair Leads"],
+            "follow_up": ["follow_up", "Follow Up"],
+            "reference": ["reference", "Reference"],
+            "personal": ["personal", "Personal"],
+            "other_not_reached": ["other_not_reached", "Other & Not Reached"],
+            "new_cold_leads": ["new_cold_leads", "New Cold Leads"],
+        }
+        candidates = aliases_map.get(lead_category, [lead_category])
         result = await self.db.execute(
-            select(CallActivityEntry).where(
+            select(CallActivityEntry)
+            .where(
                 CallActivityEntry.report_id == report_id,
-                CallActivityEntry.lead_category == lead_category,
+                CallActivityEntry.lead_category.in_(candidates),
             )
+            .order_by(CallActivityEntry.id)
         )
-        return result.scalar_one_or_none()
+        entry = result.scalars().first()
+        if entry and entry.lead_category != lead_category:
+            entry.lead_category = lead_category
+        return entry
 
     async def delete_all_for_report(self, report_id: int) -> None:
         entries = await self.get_by_report(report_id)

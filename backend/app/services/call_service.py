@@ -13,14 +13,16 @@ Assumption to confirm with Sunset Group:
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from typing import Optional, Sequence
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.call_activity import CallActivityEntry
+from app.models.lead import Lead
 from app.models.report import DailyActivityReport, ReportStatus
 from app.models.user import User, UserRole
 from app.repositories.call_repo import CallActivityRepository
@@ -52,6 +54,10 @@ class CallService:
             return "fair_leads"
         if "follow" in s or "fub" in s:
             return "follow_up"
+        if "ref" in s:
+            return "reference"
+        if "personal" in s:
+            return "personal"
         if "other" in s or "not" in s or "reached" in s:
             return "other_not_reached"
         if "cold" in s or "new" in s:
@@ -62,6 +68,13 @@ class CallService:
         self, report_id: int, current_user: User
     ) -> tuple[Sequence[CallActivityEntry], DailyActivityReport]:
         report = await self._load_and_check_report(report_id, current_user)
+        dhaka_today = (datetime.now(timezone.utc) + timedelta(hours=6)).date()
+        if report.status == ReportStatus.DRAFT and report.report_date == dhaka_today:
+            changed = await sync_live_lead_counts_to_report(
+                self.db, report.employee_id, report
+            )
+            if changed:
+                await self.db.commit()
         entries = await self.call_repo.get_by_report(report_id)
         return entries, report
 
@@ -111,6 +124,8 @@ class CallService:
             "facebook",
             "fair_leads",
             "follow_up",
+            "reference",
+            "personal",
             "other_not_reached",
             "new_cold_leads",
         ]
@@ -155,6 +170,8 @@ class CallService:
             "facebook": "Facebook",
             "fair_leads": "Fair Leads",
             "follow_up": "Follow Up",
+            "reference": "Reference",
+            "personal": "Personal",
             "other_not_reached": "Other & Not Reached",
             "new_cold_leads": "New Cold Leads",
         }
@@ -247,3 +264,96 @@ class CallService:
             raise HTTPException(
                 status_code=403, detail="Cannot edit entries in a submitted report."
             )
+
+
+async def sync_live_lead_counts_to_report(
+    db: AsyncSession,
+    executive_id: int,
+    report: DailyActivityReport,
+) -> bool:
+    """
+    Sync `till_today_status` (Total Leads) on a DRAFT DailyActivityReport
+    from the executive's active, non-onboarded Lead inventory.
+    Returns True if any entry was created or updated.
+    """
+    if report.status != ReportStatus.DRAFT:
+        return False
+
+    stmt = select(Lead.source, Lead.status).where(
+        Lead.is_active == True,  # noqa: E712
+        Lead.is_onboarded == False,  # noqa: E712
+        or_(
+            Lead.assigned_to_id == executive_id,
+            Lead.delegated_to_id == executive_id,
+        ),
+    )
+    res = await db.execute(stmt)
+    rows = res.all()
+    if not rows:
+        return False
+
+    counts = {
+        "high_potential": 0,
+        "potential": 0,
+        "facebook": 0,
+        "fair_leads": 0,
+        "follow_up": 0,
+        "reference": 0,
+        "personal": 0,
+        "other_not_reached": 0,
+        "new_cold_leads": 0,
+    }
+
+    for src, st in rows:
+        s = (src or "").lower().strip()
+        status_val = (st or "").lower().strip()
+
+        if status_val == "hp":
+            counts["high_potential"] += 1
+        elif status_val == "p":
+            counts["potential"] += 1
+        elif status_val in ("fup", "fub"):
+            counts["follow_up"] += 1
+        elif status_val in ("nr", "ni"):
+            counts["other_not_reached"] += 1
+
+        if "fb" in s or "facebook" in s:
+            counts["facebook"] += 1
+        elif "fair" in s:
+            counts["fair_leads"] += 1
+        elif "cold" in s:
+            counts["new_cold_leads"] += 1
+        elif "ref" in s:
+            counts["reference"] += 1
+        elif "personal" in s:
+            counts["personal"] += 1
+
+    call_repo = CallActivityRepository(db)
+    existing_entries = list(await call_repo.get_by_report(report.id))
+    by_cat: dict[str, CallActivityEntry] = {}
+    for e in existing_entries:
+        norm = CallService._normalize_category(e.lead_category)
+        if norm not in by_cat:
+            if e.lead_category != norm:
+                e.lead_category = norm
+            by_cat[norm] = e
+
+    changed = False
+    for cat_key, count_val in counts.items():
+        entry = by_cat.get(cat_key)
+        if entry:
+            if entry.till_today_status != count_val:
+                entry.till_today_status = count_val
+                changed = True
+        elif count_val > 0:
+            new_entry = CallActivityEntry(
+                report_id=report.id,
+                lead_category=cat_key,
+                till_today_status=count_val,
+            )
+            db.add(new_entry)
+            changed = True
+
+    if changed:
+        await db.flush()
+    return changed

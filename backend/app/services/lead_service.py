@@ -18,6 +18,7 @@ from app.repositories.call_repo import CallActivityRepository
 from app.repositories.lead_repo import LeadRepository
 from app.repositories.report_repo import ReportRepository
 from app.repositories.settings_repo import SettingsRepository
+from app.services.call_service import sync_live_lead_counts_to_report
 from app.schemas.lead import (
     LeadCallLogRead,
     LeadCallOutcome,
@@ -56,16 +57,16 @@ class LeadService:
     def _map_source_to_call_category(source: str) -> str:
         s = (source or "").lower().strip()
         if "fb" in s or "facebook" in s:
-            return "Facebook"
+            return "facebook"
         if "fair" in s:
-            return "Fair Leads"
+            return "fair_leads"
         if "cold" in s:
-            return "New Cold Leads"
+            return "new_cold_leads"
         if "ref" in s:
-            return "Other & Not Reached"
+            return "reference"
         if "personal" in s:
-            return "Other & Not Reached"
-        return "Other & Not Reached"
+            return "personal"
+        return "other_not_reached"
 
     async def get_summary(
         self,
@@ -191,6 +192,22 @@ class LeadService:
         )
 
         created = await self.lead_repo.create(lead)
+
+        # Auto-sync today's Draft Call Sheet Total Leads with live lead inventory
+        report = await self.report_repo.get_by_employee_and_date(
+            employee_id=assigned_id, report_date=dhaka_today
+        )
+        if not report:
+            report = DailyActivityReport(
+                employee_id=assigned_id,
+                report_date=dhaka_today,
+                status=ReportStatus.DRAFT,
+            )
+            self.db.add(report)
+            await self.db.flush()
+        await sync_live_lead_counts_to_report(self.db, assigned_id, report)
+        await self.db.commit()
+
         # Reload with relationships
         full_lead = await self.lead_repo.get_by_id(created.id)
         if not full_lead:
@@ -485,6 +502,7 @@ class LeadService:
             entry.lead_status_ni = (entry.lead_status_ni or 0) + 1
 
         await self.db.flush()
+        await sync_live_lead_counts_to_report(self.db, executive_id, report)
 
     async def delete_lead(self, lead_id: int, current_user: User) -> bool:
         """

@@ -1334,30 +1334,36 @@ function MeetingTimeDailyContent() {
         {viewMode === "cards" && (
           <div className="space-y-4">
             {/* Unified Meeting Tracker Hero Banner */}
-            <div className="bg-gradient-to-r from-emerald-800 via-teal-800 to-emerald-900 text-white rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="bg-gradient-to-r from-emerald-50/90 via-white to-teal-50/70 border border-emerald-200/80 text-slate-900 rounded-2xl p-4 sm:p-5 shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <div className="space-y-1">
-                <h3 className="text-base sm:text-lg font-extrabold tracking-tight">Meeting & Visit Activity Tracker</h3>
-                <p className="text-xs text-emerald-100">
+                <h3 className="text-base sm:text-lg font-extrabold tracking-tight text-slate-900">
+                  Meeting & Visit Activity Tracker
+                </h3>
+                <p className="text-xs text-slate-600">
                   Tap Start Meeting to track elapsed time automatically, or log past meetings quickly.
                 </p>
               </div>
               <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
                 <Button
                   type="button"
-                  variant="secondary"
-                  disabled={isLocked || loading}
-                  onClick={() => setIsStartModalOpen(true)}
-                  className="w-full sm:w-auto font-extrabold bg-emerald-400 hover:bg-emerald-300 text-emerald-950 shadow-md text-xs sm:text-sm py-2 px-4 shrink-0 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
+                  variant="primary"
+                  disabled={isLocked}
+                  onClick={() => {
+                    if (!loading) setIsStartModalOpen(true);
+                  }}
+                  className="w-full sm:w-auto font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs text-xs sm:text-sm py-2 px-4 shrink-0 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <Play className="w-4 h-4 fill-emerald-950 text-emerald-950" />
+                  <Play className="w-4 h-4 fill-white text-white" />
                   <span>Start Meeting</span>
                 </Button>
                 <Button
                   type="button"
-                  variant="secondary"
-                  disabled={isLocked || loading}
-                  onClick={() => handleOpenQuickModal("indoor")}
-                  className="w-full sm:w-auto font-bold bg-white text-emerald-900 hover:bg-emerald-50 shadow-xs text-xs sm:text-sm py-2 px-3.5 shrink-0 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
+                  variant="outline"
+                  disabled={isLocked}
+                  onClick={() => {
+                    if (!loading) handleOpenQuickModal("indoor");
+                  }}
+                  className="w-full sm:w-auto font-bold bg-white text-slate-700 border-slate-300 hover:bg-slate-50 shadow-2xs text-xs sm:text-sm py-2 px-3.5 shrink-0 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Plus className="w-4 h-4 stroke-[2.5]" />
                   <span>Log Past Meeting</span>

@@ -9,7 +9,6 @@ import {
   Edit2,
   Calendar,
   Lock,
-  Receipt,
   History,
   AlertTriangle,
   Clock,
@@ -615,7 +614,9 @@ function SalesVsCollectionContent() {
                         : "text-slate-600 hover:text-slate-900"
                     }`}
                   >
-                    <Receipt className="w-3.5 h-3.5" />
+                    <span className="inline-flex items-center justify-center w-4 h-4 rounded bg-emerald-100 text-emerald-800 text-[11px] font-extrabold leading-none">
+                      ৳
+                    </span>
                     <span>Daily Transactions</span>
                   </button>
                   <button
@@ -730,7 +731,7 @@ function SalesVsCollectionContent() {
                   <span className="text-[10px] sm:text-[11px] font-bold text-slate-700 uppercase tracking-wider">
                     TB Total
                   </span>
-                  <Receipt className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-600" />
+                  <Banknote className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-600" />
                 </div>
                 <div className="text-base sm:text-xl font-bold text-slate-900 mt-1 sm:mt-2">
                   {formatBDT(calculations.tbCollection)}
@@ -762,7 +763,9 @@ function SalesVsCollectionContent() {
               <CardHeader className="p-3.5 sm:p-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <CardTitle className="flex items-center gap-2 text-sm sm:text-base">
-                    <Receipt className="w-4 h-4 text-green-700" />
+                    <span className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-emerald-100 text-emerald-800 text-xs font-extrabold leading-none">
+                      ৳
+                    </span>
                     Recorded Financial Transactions
                   </CardTitle>
                   <span className="text-xs text-slate-500">

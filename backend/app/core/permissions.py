@@ -55,6 +55,12 @@ async def _get_current_user(
     user = await repo.get_by_id(int(user_id))
     if user is None or not user.is_active:
         raise credentials_exception
+
+    if user.password_changed_at is not None:
+        token_iat = payload.get("iat")
+        if token_iat is None or float(token_iat) < user.password_changed_at.timestamp():
+            raise credentials_exception
+
     return user
 
 

@@ -14,6 +14,8 @@ Cookie / CORS / CSRF notes:
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
 from fastapi.security import OAuth2PasswordRequestForm
 from jose import JWTError
@@ -135,6 +137,11 @@ async def refresh(
     if not user or not user.is_active:
         raise credentials_exception
 
+    if user.password_changed_at is not None:
+        token_iat = payload.get("iat")
+        if token_iat is None or float(token_iat) < user.password_changed_at.timestamp():
+            raise credentials_exception
+
     new_access = create_access_token(
         subject=user.id, extra={"role": user.role.value, "username": user.username}
     )
@@ -174,10 +181,11 @@ class ChangePasswordRequest(BaseModel):
 @router.post("/change-password", response_model=MessageResponse)
 async def change_password(
     payload: ChangePasswordRequest,
+    response: Response,
     current_user=Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Allow any authenticated user to change their own password."""
+    """Allow any authenticated user to change their own password and invalidate all prior sessions."""
     if not verify_password(payload.current_password, current_user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -190,5 +198,7 @@ async def change_password(
         )
 
     current_user.password_hash = hash_password(payload.new_password)
+    current_user.password_changed_at = datetime.now(timezone.utc)
     await db.commit()
-    return MessageResponse(message="Password updated successfully")
+    response.delete_cookie(key=_REFRESH_COOKIE, path="/api/v1/auth")
+    return MessageResponse(message="Password updated successfully. Please log in again.")

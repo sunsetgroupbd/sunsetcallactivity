@@ -21,7 +21,7 @@ import { api, ApiError } from "@/lib/api";
 import { formatEmployeeId } from "@/lib/utils";
 
 export default function ProfilePage() {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -57,11 +57,14 @@ export default function ProfilePage() {
       const res = await api.auth.changePassword(currentPassword, newPassword);
       setMessage({
         type: "success",
-        text: res.message || "Password updated successfully.",
+        text: res.message || "Password updated! Logging out of all sessions...",
       });
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
+      setTimeout(() => {
+        void logout();
+      }, 1000);
     } catch (err: unknown) {
       if (err instanceof ApiError) {
         setMessage({ type: "error", text: err.message });

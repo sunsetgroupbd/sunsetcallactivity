@@ -130,6 +130,9 @@ class User(Base):
     )
     client_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     client_share_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    password_changed_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

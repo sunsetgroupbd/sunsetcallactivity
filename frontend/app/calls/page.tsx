@@ -979,7 +979,7 @@ function DailyCallActivityContent() {
                     <label htmlFor="wp-package-text-dialing" className="text-xs sm:text-sm font-bold text-slate-900 block">
                       WP Package Text
                     </label>
-                    <span className="text-[11px] text-slate-500 block">Leads shared today</span>
+                    <span className="text-[11px] text-slate-500 block">Package text shared today</span>
                   </div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
@@ -2078,7 +2078,7 @@ function DailyCallActivityContent() {
                   WP Package Text
                 </label>
                 <p className="text-[11px] text-slate-500">
-                  Leads shared today
+                  Package text shared today
                 </p>
               </div>
             </div>

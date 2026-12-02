@@ -304,6 +304,15 @@ export const api = {
     me: async (): Promise<User> => {
       return request<User>("/auth/me");
     },
+    changePassword: async (
+      current_password: string,
+      new_password: string
+    ): Promise<{ message: string }> => {
+      return request<{ message: string }>("/auth/change-password", {
+        method: "POST",
+        body: JSON.stringify({ current_password, new_password }),
+      });
+    },
     refresh: async (): Promise<AuthTokenResponse> => {
       const token = await performTokenRefresh();
       if (!token) {

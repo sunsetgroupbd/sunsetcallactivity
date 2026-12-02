@@ -22,6 +22,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   UserPlus,
+  UserCircle,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useNoticesBadge } from "@/lib/use-notices-badge";
@@ -64,6 +65,7 @@ export function Sidebar({
           { name: "Settings", href: "/settings", icon: Settings },
         ]
       : []),
+    { name: "My Profile", href: "/profile", icon: UserCircle },
   ];
 
   const renderContent = (collapsed: boolean) => (

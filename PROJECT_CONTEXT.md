@@ -2,16 +2,18 @@
 ## Master Project Context & Architectural Specification
 
 > **Notice for Developers**: This document contains the full architectural, business, database, and operational context for the Sunset Dashboard application. Read this thoroughly before implementing features or modifying existing workflows.
+>
+> **Last synced with code**: commit `8a17b91` (2026-12-11).
 
 ---
 
 ## 1. Project Overview & Business Domain
 
 * **Company**: Sunset Group BD (Leading Real Estate, Land & Property Development in Bangladesh).
-* **Domain**: Real estate sales pipeline management, daily telemarketing call dial sheets, lead qualification tracking, outdoor site visits & indoor client meetings, financial cash collections, promised future commitments with reschedule tracking, employee KPI quotas, executive collection sheets, dynamic multi-tier organizational hierarchy, and print vouchers.
+* **Domain**: Real estate sales pipeline management, lead-wise calling workflow, daily telemarketing call sheets, lead qualification tracking, lead sharing/transfer/onboarding, Somikoron CRM integration, outdoor site visits, fair duty & indoor client meetings (live timers), financial cash collections, promised future commitments with reschedule tracking, employee KPI quotas with call-target reduction, monthly milestone reviews, executive collection sheets, dynamic multi-tier organizational hierarchy, notice board, and print vouchers.
 * **Repository**: Single monorepo containing `backend/` and `frontend/`.
   * Remote: `https://github.com/sunsetgroupbd/sunsetcallactivity.git` (Branch: `main`)
-* **Timezone Standard**: All operations, date offsets, today checks, target calculations, and cutoffs strictly use **Dhaka Time (`Asia/Dhaka`, UTC+6)**.
+* **Timezone Standard**: All operations, date offsets, today checks, target calculations, time-slot detection, and cutoffs strictly use **Dhaka Time (`Asia/Dhaka`, UTC+6)**.
 
 ---
 
@@ -20,21 +22,27 @@
 ```mermaid
 graph TD
     subgraph Client_Side ["Client / Frontend (Next.js PWA)"]
-        NextJS["Next.js 16 (App Router + Turbopack)<br/>Tailwind CSS v4 + Lucide Icons"]
+        NextJS["Next.js 16 (App Router + Turbopack)<br/>React 19, Tailwind CSS v4 + Lucide Icons"]
         PWA["PWA Service Worker (`/sw.js`)<br/>Web Manifest (`/manifest.json`)<br/>Standalone Mode (Android & iOS)"]
-        AuthContext["AuthContext (JWT in Storage)"]
+        AuthContext["AuthContext (JWT in local/sessionStorage<br/>+ HttpOnly refresh cookie)"]
         PwaContext["PwaProvider & Install Prompt"]
     end
 
     subgraph Server_Side ["Server / Backend (Linux VPS)"]
-        FastAPI["FastAPI (Python 3.10+ / REST API)<br/>Port: 8000 via Docker / Systemd"]
+        FastAPI["FastAPI (Python 3.10+ / REST API)<br/>Port: 8000 via Docker"]
         EnsureCols["Auto-Migration Engine<br/>(`ensure_columns.py`)"]
         RepoLayer["Async Repository Layer<br/>(SQLAlchemy 2.0 Async)"]
+        CrmSvc["CrmService<br/>(background full-sync & phone-index jobs)"]
     end
 
     subgraph Data_Storage ["Data Layer"]
         Postgres[("PostgreSQL 16 Alpine<br/>(Docker: `sunset_postgres`)")]
         Uploads[("Volume: `uploads_data`<br/>(`/app/uploads/notices`)")]
+    end
+
+    subgraph External ["External Systems"]
+        Somikoron["Somikoron CRM<br/>(sunset.somikoronitltd.com)"]
+        Webhook["Lead Onboard Webhook<br/>(configurable URL)"]
     end
 
     NextJS --> PWA
@@ -43,24 +51,29 @@ graph TD
     NextJS -->|HTTPS REST API| FastAPI
     FastAPI --> EnsureCols
     FastAPI --> RepoLayer
+    FastAPI --> CrmSvc
     RepoLayer --> Postgres
     FastAPI --> Uploads
+    CrmSvc -->|session login + scrape `lead_data`| Somikoron
+    FastAPI -->|POST lead.onboarded| Webhook
 ```
 
 * **Frontend (`/frontend`)**:
-  * **Framework**: Next.js 16 (App Router, Turbopack, React 19).
+  * **Framework**: Next.js 16 (App Router, Turbopack, React 19). Only runtime deps: `next`, `react`, `react-dom`, `lucide-react`.
   * **PWA**: Full Progressive Web App with standalone full-screen support, Web Manifest (`manifest.json` & `manifest.ts`), native Service Worker (`sw.js`), 192/512px & maskable icons, and custom iOS/Android installation prompts.
-  * **Language & Styling**: TypeScript (Strict Mode), Tailwind CSS v4, Lucide React icons.
+  * **Language & Styling**: TypeScript (Strict Mode), Tailwind CSS v4, Lucide React icons, Google Poppins font.
+  * **API Client**: `lib/api.ts` — centralized client; access token stored as `sunset_access_token` (sessionStorage + localStorage, synced across tabs); transparent 401 → `/auth/refresh` queue (single in-flight refresh) using the HttpOnly refresh cookie.
   * **Hosting**: Deployed on **Vercel** with auto-deploys from GitHub `main`.
   * **Key Environment Variable**: `NEXT_PUBLIC_API_BASE_URL` (e.g. `https://callapi.sunsetgroupbd.com/api/v1` in production or `http://127.0.0.1:8000/api/v1` locally).
 * **Backend (`/backend`)**:
   * **Framework**: Python 3.10+ / FastAPI (REST API under `/api/v1`).
   * **Database**: PostgreSQL 16 Alpine via `asyncpg` on VPS (SQLite with `aiosqlite` for local dev/testing).
-  * **ORM & Migrations**: SQLAlchemy 2.0 (Async) + dynamic self-healing schema upgrades on startup via `app.db.ensure_columns.ensure_schema_updates`.
+  * **ORM & Migrations**: SQLAlchemy 2.0 (Async) + self-healing schema upgrades on startup via `app.db.ensure_columns.ensure_schema_updates`. The `alembic/` folder exists but is **not used** — add new columns/tables to `ensure_columns.py`.
   * **Containerization**:
-    * `sunset_backend` container on port `8000`.
+    * `sunset_backend` container on port `8000` (backend `app/` directory is bind-mounted for instant code updates).
     * `sunset_postgres` container on port `5432`.
     * Volumes: `postgres_data` (persistence) and `uploads_data` (`/app/uploads/notices`).
+  * **Key `.env` settings** (`app/core/config.py`): `DATABASE_URL`, `SECRET_KEY` (**must** be overridden in production — default is a placeholder), `ACCESS_TOKEN_EXPIRE_MINUTES` (30), `REFRESH_TOKEN_EXPIRE_DAYS` (7), `ALLOWED_ORIGINS`, `COOKIE_SECURE`, `COOKIE_SAMESITE`, and CRM settings `CRM_BASE_URL`, `CRM_LOGIN_URL`, `CRM_LEADS_URL`, `CRM_USERNAME`, `CRM_PASSWORD`, `CRM_USERNAME_FIELD`, `CRM_PASSWORD_FIELD`, `CRM_AUTH_TOKEN`. `CrmService` re-reads `backend/.env` on every request so CRM credential changes apply without restart.
 
 ---
 
@@ -84,20 +97,24 @@ graph TD
 ```
 
 ### Role Definitions (`UserRole` Enum):
-1. **`admin` / `sub_admin`**: Full administrative access. System configuration, employee creation, ID modification, password management, and company-wide KPI benchmarking. Excluded from calling sheets and daily reports.
+1. **`admin` / `sub_admin`**: Full administrative access. System configuration, employee creation, ID modification, password management, company-wide KPI benchmarking, CRM, lead transfer, and all admin-only reports. Excluded from calling sheets and daily reports.
 2. **`co` (Coordinator / C.O.)**: Mid-level operational head within a Group (GL). Manages multiple Team Leaders (T.L.) and Executives. Reports directly to the Group Director.
 3. **`tl` (Team Leader / T.L.)**: Frontline team leader. Manages a squad of Calling Executives. Reports to a Coordinator (C.O.) or directly to the Group Director.
 4. **`employee` (Sales Executive / Caller)**: Daily dialer and client contact owner. Executes call activity across time slots, attends client visits/meetings, and logs collections & commitments.
 
+> ⚠️ **Actual permission model**: In the current code, `co` and `tl` are **organizational labels only** — they are used for hierarchy grouping (`/teams`, Executive Collection Sheet, lead-sharing scope) but do **not** grant team-scoped data access. Report, call, meeting and sales services allow cross-employee access only for `ADMIN`/`SUB_ADMIN` (see `report_service.py`, `call_service.py`). `require_report_access()` in `core/permissions.py` additionally admits `TL` (unscoped), but the service-level checks override it. Anyone implementing "supervisor sees own team" must add explicit team scoping.
+>
+> `RobustUserRoleEnum` (in `models/user.py`) accepts any case variant of role names (`TL`, `tl`, `Tl`) when reading from DB/CSV.
+
 ### Organizational Hierarchy Management (`/teams`):
 * **Dedicated Management Page**: Dedicated `/teams` route providing a visual, collapsible hierarchy tree for each Group (GL).
 * **1-Click Hierarchy Actions**:
-  * **Add C.O.**: Promote existing staff or create new Coordinator accounts.
-  * **Add T.L.**: Promote existing staff or create new Team Leader accounts assigned under a C.O.
+  * **Add C.O.** / **Add T.L.**: Promote existing staff (searchable PC & mobile staff picker) or create new accounts.
   * **Add Executives**: Multi-select checklist with live search, unassigned toggle, and formatted ID badges.
   * **Move / Reassign**: Single modal to change role, target group, and supervisor in one step.
   * **Unassign**: 1-click detachment of staff from teams or supervisors.
 * **Dual-Layer Persistence**: Calls both `api.teams.bulkAssign` and `api.employees.update` (`team_id`, `reporting_manager_id`, `role`) to guarantee consistent state across SQLite and PostgreSQL databases.
+* **Seeding**: Default teams are seeded once; duplicate seeding on restart is prevented and renamed teams are auto-cleaned.
 
 ---
 
@@ -114,49 +131,141 @@ graph TD
   * `tb_commit_payment_1..3`
   * `emi_commit_payment_1..3`
 * **Precision**: All monetary values use `NUMERIC(15, 2)` (BDT) in PostgreSQL and Python `Decimal` in backend services. Floating-point arithmetic is strictly prohibited for currency.
+* **Transaction details**: payment method (Cash, Cheque, bKash, Nagad, Rocket, Bank Transfer, POS/Card), multiple joint customers per entry (Customer 1, + Customer 2 …), customer phone, unique customer ID (`CX-1001` style) with a Customer Details ledger modal.
+* **Currency UI**: Taka (৳) `TakaIcon` and Lucide `Banknote` — never dollar icons.
 
 ### B. Daily Call Activity & Lead Transition Rules (`/calls`)
 
+`/calls` has three workflow tabs: **Calling** (lead-wise dialing workflow), **Call Sheet** (daily spreadsheet), and **Onboarded**.
+
 #### 1. Time Slot Dialing:
-* Daily calls are tracked in 3 standard time slots:
-  * **Slot 1**: 10:00 AM – 1:00 PM (`slot_10_to_1`)
-  * **Slot 2**: 2:00 PM – 5:00 PM (`slot_2_to_5`)
-  * **Slot 3**: 5:00 PM – 6:00 PM (`slot_5_to_6`)
-* `Total Dialed` = $\text{Slot 1} + \text{Slot 2} + \text{Slot 3}$.
+* Daily calls are tracked in 3 standard time slots (DB columns on `call_activity_entries` and `meeting_activity_entries`):
+  * **Slot 1**: 10:00 AM – 1:00 PM (`slot_10am_1pm`)
+  * **Slot 2**: 2:00 PM – 5:00 PM (`slot_2pm_5pm`)
+  * **Slot 3**: 5:00 PM – 6:00 PM (`slot_5pm_6pm`)
+* `Total Dialed` (`total_dialed`) = $\text{Slot 1} + \text{Slot 2} + \text{Slot 3}$.
+* **Auto-slot mapping** (lead-wise workflow, Dhaka hour): `10 ≤ h < 14` → Slot 1, `14 ≤ h < 17` → Slot 2, `17 ≤ h ≤ 19` → Slot 3; before 10 AM → Slot 1; after 7 PM → Slot 3.
 
 #### 2. Auto-Calculated "Not Reached" (NR) Metric:
 $$\text{Not Reached (NR)} = \max(0, \text{Total Dialed} - \text{Total Connected})$$
 * **Why NR is Separated**: When an employee dials 7 calls from High Potential (HP) leads and 4 are connected, the 3 unanswered calls ($7 - 4 = 3$) were simply busy or unanswered. They **remain in the original HP pool** for future attempts.
-* **No Double Counting**: Calling executives only distribute *connected* calls into qualification outcomes (`HP`, `P`, `FUB`, `NI`). Unreached calls stay untouched in the starting lead inventory.
+* **No Double Counting**: Calling executives only distribute *connected* calls into qualification outcomes (`HP`, `P`, `FUB`, `NI`). Unreached calls stay untouched in the starting lead inventory. NI counts as connected.
 * **Display**: Surfaced in the desktop spreadsheet column, summary KPI cards, mobile card headers (`NR: X`), and report submit confirmation modals.
 
 #### 3. Lead Qualification & Carry-Forward Math:
-* Lead categories: `HP` (High Potential), `P` (Potential), `FUB` (Follow Up), `NI` (Not Interested), `Cold Leads`, `Facebook`, etc.
+* Call-sheet lead categories (`lead_category`): `high_potential`, `potential`, `follow_up`, `facebook`, `fair_leads`, `new_cold_leads`, `reference`, `personal`, `other_not_reached`.
+* Outcome columns: `lead_status_hp`, `lead_status_p`, `lead_status_fub`, `lead_status_ni`; starting inventory column: `till_today_status`.
 * `Updated Total` = $\text{Starting Leads} - \text{Moved Out} + \text{Moved In}$.
-* Categorized leads roll over as the starting inventory (`prev_till_today`) for the next day's report via `carry_forward` calculations.
+* Categorized leads roll over as the starting inventory (`prev_till_today`) for the next day's report via `GET /reports/{id}/calls/carry-forward`.
+* **Live inventory sync**: `sync_live_lead_counts_to_report()` (`call_service.py`) overwrites `till_today_status` (Total Leads) on **draft** reports from the executive's active, non-onboarded leads (owned or delegated) in the `leads` table.
 
-### C. Commitment Percentage & Probability Tracking (10% to 100%)
+#### 4. WhatsApp Tracking:
+* WhatsApp dial button on lead cards and a daily **"Package text shared today"** counter stored in `daily_activity_reports.whatsapp_package_text_count` (sent with the calls upsert payload).
+
+#### 5. Auto-Save:
+* Calls and meetings pages auto-save with debounce and a live status indicator.
+
+### C. Lead-Wise Calling Workflow (`leads` table, `/leads-workflow` API)
+Individual leads owned by an executive, replacing pure manual tallying.
+
+* **Sources** (`leads.source`): `fb_lead`, `fair_lead`, `cold_lead`, `reference`, `personal`. Mapped to call-sheet categories: fb→`facebook`, fair→`fair_leads`, cold→`new_cold_leads`, ref→`reference`, personal→`personal`, else→`other_not_reached`.
+* **Statuses** (`leads.status`): `hp`, `p`, `fup`, `ni`, `nr`.
+* **Lead Stage Update** (`POST /leads-workflow/{id}/call-outcome`):
+  * Allowed for the owner, the delegate, or admin/sub-admin.
+  * **Remarks are mandatory** for HP / P / FUP / NI; only NR may be saved without remarks (422 otherwise).
+  * Writes a `lead_call_logs` row (from/to status, duration, notes) and increments `total_calls_count`, `last_called_at`.
+  * **NR preserves stage**: an NR call on an `hp`/`p`/`fup` lead keeps the existing status.
+  * **Automatic reporting bridge**: `_auto_update_daily_call_report()` finds/creates the caller's draft report for today, increments the correct slot, `total_dialed`, `total_connected` (if not NR), and the matching outcome column, then re-syncs live lead counts.
+  * Historical remarks modal shows the call log per lead.
+* **Lead Sharing / Absence Coverage** ("Share Lead", "Shared with Me", "Take Back"): `delegated_to_id`, `delegated_at`, `delegation_notes`. Single and bulk delegate/revoke. Non-admins can only share with colleagues in their own group/team (same team, same manager, direct manager, or subordinates) — `GET /leads-workflow/shareable-colleagues`.
+* **Permanent Lead Transfer (Admin/Sub-Admin only)**: for resignation/job-switch handovers. `GET /transfer-preview` → `POST /transfer` with optional filters (`lead_ids`, `statuses`, `sources`, `reason`). Every moved lead is audited in `lead_transfer_logs`; `GET /transfer-history`.
+* **Delete**: Admin can permanently delete a lead (confirmation modal).
+* **Lead Onboarding** (`POST /leads-workflow/{id}/onboard`):
+  * Marks `is_onboarded = true`, `onboarded_at`, `onboarded_by_id`; onboarded leads drop out of the live calling inventory.
+  * Dispatches an outbound webhook (`event: "lead.onboarded"`) containing lead data, owner, onboarder, and the last 10 call remarks. Headers: `Authorization: Bearer <key>` and `X-API-Key: <key>`. Timeout 10s. Response stored in `onboard_response`.
+  * Config in `app_settings` namespace `integrations`: `onboard_webhook_url`, `onboard_api_key` (editable in `/settings`). If no URL is set, the lead is saved locally only.
+  * Retry: `POST /{id}/resend-onboard` (single) and `POST /onboarded/resend-all` (bulk resend failures).
+  * Listed at `/onboarded-leads` and the "Onboarded" tab on `/calls`.
+
+### D. Meeting, Visit & Fair Duty Tracking (`/meetings`, `outdoor_visit_logs`)
+* **1-Tap Live Meeting Tracker**: `POST /meetings/start` → auto-timer → `POST /meetings/end`. Active meeting via `GET /meetings/active`.
+* **Outdoor sub-types**: Client/Site Visit (`client_site`) vs **Fair Visit** (`fair`). Fair duty uses a live departure → return "Mark Present" flow: `POST /fair/start`, `POST /fair/return`, `GET /fair/active`.
+* **Past Meeting Logger**: `POST /outdoor-logs` for back-filled visits; `DELETE /outdoor-logs/{id}`.
+* `visit_type` values: `client_site`, `fair`, `outdoor`, `indoor`, `team`, `mg`. Times are stored as strings (e.g. `"11:00 AM"`) with computed `duration_minutes`; `status` is `in_progress` | `completed`.
+* Completed logs are synced back into `meeting_activity_entries` totals for the day's report (`_sync_meeting_activity_totals`).
+
+### E. Call Target Reduction for Meetings / Visits / Fair Duty
+Computed in `DashboardService` (report summary & KPIs). Configurable in `/settings` via `app_settings` namespace **`kpi_rules`**:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `indoor_cx_call_credit` | 30 | Calls deducted from daily dial target **per** indoor meeting |
+| `outdoor_visit_call_credit` | 60 | Calls deducted **per** outdoor/client visit |
+| `fair_duty_hourly_credit` | 33 | Calls deducted per hour of fair duty (time-wise) |
+| `fair_duty_full_day_hours` | 5 | Hours at a fair to qualify as full-day duty |
+
+* **Full-day fair duty** (duration ≥ `fair_duty_full_day_hours` **or** return time ≥ 4:30 PM): the entire daily dialed target is waived (adjusted target = 0).
+* Otherwise: `reduction = outdoor_visits × outdoor_credit + indoor_meetings × indoor_credit + round(fair_hours × hourly_credit)`; fair visits are not double-counted as outdoor visits. `adjusted_dialed_target = max(0, dialed_target − reduction)`.
+* Credit text is not shown in employee meeting UI.
+
+### F. Targets & KPI
+* `daily_targets` (per employee, or `employee_id = NULL` for company default) with `effective_from`. Newest target ID wins ties.
+* Fields: `sales_target`, `tb_target`, `emi_target` (3 separate financial targets), `dialed_calls_target`, `connected_calls_target`, `outdoor_visit_target`, `meeting_hours_target`. Defaults: 200 dialed, 100 connected, 500k monthly sales.
+* **Monthly targets with shortfall carry-forward**: unmet daily financial target rolls into the next day's target within the same month.
+* Dashboard: Daily KPI target vs actual, team leaderboard with dynamic ranking/medals and category champions (admin), private personal targets (employees), Monthly Target Pace gauge, Cash vs Commitments trend chart (admin/sub-admin only, zoom + PNG download).
+
+### G. Commitment Percentage & Probability Tracking (10% to 100%)
 * Each commitment transaction carries an optional `commitment_percentage` integer (`10`, `20`, ..., `100`).
 * **UI Representation**:
   * `10% – 40%`: Sky Blue badge (Initial inquiry / review stage).
   * `50% – 70%`: Amber badge (Moderate to high confidence).
   * `80% – 100%`: Emerald Green badge (Confirmed / high assurance).
 * Stored in `sales_collection_entries.commitment_percentage` and surfaced in both Daily Transactions and the Future Commitments Pipeline.
+* Commitments have `expected_payment_date`, `reschedule_count`, and a `reschedule_history` audit trail; notifications deep-link to the "Set Date" modal.
 
-### D. 8-Digit Employee ID Scheme (`YYYY####`)
+### H. 8-Digit Employee ID Scheme (`YYYY####`)
 * Format: `YYYY` + 4-digit sequence (e.g. `20240119`, `20260001`, `20260005`).
 * Auto-generated by `UserRepository.get_next_employee_id()` in `backend/app/repositories/user_repo.py` based on current Dhaka calendar year.
 * **Universal UI Visibility**: Displayed beside employee names across all staff dropdowns, selection lists, supervisor selectors, and hierarchy modals using the helper `formatEmployeeId(id, created_at)`.
-* Database uses `ON UPDATE CASCADE` across `daily_activity_reports`, `daily_targets`, and `notices`.
+* Admin can edit an employee ID (duplicate detection). Updates cascade (`ON UPDATE CASCADE`) across **all** referencing foreign keys, including `daily_activity_reports`, `daily_targets`, `notices`, `leads`, `lead_call_logs`, `outdoor_visit_logs`, `milestone_checkpoints`, and `users.reporting_manager_id`.
+* Staff comboboxes (Supervisor bar, Dashboard filter, Performance & Collection report) are searchable with **prefix-match priority**.
 
-### E. Admin Report Isolation & Cleanup
-* `ADMIN` and `SUB_ADMIN` accounts are excluded from calling activity logs and daily report lists.
-* Visiting `/calls` as a supervisor does not auto-create empty draft reports under the admin account when no employee is selected.
+### I. Admin Report Isolation & Cleanup
+* `ADMIN` and `SUB_ADMIN` accounts are excluded from calling activity logs, daily report lists and the Executive Collection Sheet.
+* Visiting `/calls` as admin does not auto-create empty draft reports under the admin account when no employee is selected.
 * Background startup script (`ensure_columns.py`) automatically cleans up orphaned legacy draft reports under admin accounts.
+* **Supervisor Review Mode** (`components/supervisor-bar.tsx`): admins pick an employee on Calls/Meetings/Sales to view or unlock (`POST /reports/{id}/reopen`) their reports.
+
+### J. Authentication & Sessions
+* JWT access token (30 min) + refresh token (7 days, HttpOnly cookie). Access token accepted via `Authorization: Bearer` header or `access_token` cookie.
+* **Session invalidation on password change**: `users.password_changed_at` is set on change; any token whose `iat` predates it is rejected (401) → frontend auto-logs-out to `/login`.
+* Self-service **Change Password** (`POST /auth/change-password`) on `/profile` for all roles; admins reset passwords from `/employees`.
+
+### K. Notices & Reminders
+* **Notice Board** (`/notices`): admin PDF direct publish, sub-admin text notices with approval workflow (`POST /notices/{id}/review`) and confidential review notes, corporate letterhead memo view, unread badge (pulsing dot) in sidebar + bell (`NoticeProvider` context).
+* **Reminders** (`GET /reminders`): commitments due today / overdue / tomorrow, follow-ups, report-submission reminders, slot nudges, executive supervisory alerts for admin; shown in the notification bell drawer.
+
+### L. Monthly Milestone Review Sessions
+* `milestone_checkpoints` table: admin-entered snapshots per month (`YYYY-MM`) at checkpoints `Till 5th / 10th / 15th / 20th / 25th / 30th(31st)`; company-wide (`employee_id NULL`) or per-employee.
+* Metrics: new sales, EMI, total collection, total/fair/FB leads, HP/P/FUP, outdoor visits, indoor CX, total calls, sold (fair/FB/other), GL, hold, cancel, admin notes.
+* Used by the **Employee Performance & Collection Report** (Section 1 milestones + Section 2 customer ledger + 3-month history, Excel export, print view).
 
 ---
 
-## 5. Progressive Web App (PWA) Architecture
+## 5. Somikoron CRM Integration (Admin & Sub-Admin only)
+
+`backend/app/services/crm_service.py`, endpoints under `/api/v1/crm`.
+
+* **Connection**: logs in to the Somikoron CRM web app (session cookies + dynamic token, 1h session TTL) or uses `CRM_AUTH_TOKEN`, then reads the DataTables `lead_data` endpoint. `GET /crm/status`, `GET /crm/debug`.
+* **Lead Directory** (`GET /crm/leads`, frontend `/leads`): live CRM feed with search (debounced, native CRM keyword filter for phones), project/status filters, detail modal, CSV export. 5-minute in-memory cache.
+* **Full Background Sync** (~53k leads): `POST /crm/full-sync/start`, `GET /crm/full-sync/status`, `POST /crm/full-sync/cancel`. Aggregated pipeline cached in memory and on disk.
+* **Lead Pipeline & Distribution** (`GET /crm/pipeline-summary`, `GET /crm/executives/{name}/leads`, frontend `/lead-pipeline`): HP/P auditing command center per executive, dynamic CRM stage detection with filter pills, lead-source breakdown per employee (Hold/Cancel/Sold shown as counts), time-window aggregation, analysis depth selector (1,500–5,000 sampled leads), executive drilldown. Assignment resolves by assigned executive `user_name` before creator `cr_name`.
+* **Phone Index & Deduplication**: `crm_phone_index` table (normalized phone → CRM lead info). `POST /crm/sync-phone-index` (adaptive batching, auto-resume), `GET /crm/phone-index-status`, `POST /crm/cancel-phone-index-sync`. `POST /crm/deduplicate` checks uploaded CSV phones against the index with a live-CRM fallback search.
+* ⚠️ Sync state, cookies and caches are **class-level in-memory**; run the backend as a **single worker** or sync progress/cancel will be inconsistent.
+
+---
+
+## 6. Progressive Web App (PWA) Architecture
 
 The application is a fully compliant PWA designed to give employees an app-like, full-screen native mobile experience on Android and iOS devices.
 
@@ -167,30 +276,24 @@ The application is a fully compliant PWA designed to give employees an app-like,
 * Shortcuts: Direct jump to `/calls` and `/reports` on supported launchers.
 
 ### B. High-Resolution Icon Suite (`frontend/public/`)
-* `icon-192x192.png`: Standard home screen icon (192×192 px, white background).
-* `icon-512x512.png`: Splash screen & app store icon (512×512 px, white background).
-* `maskable-icon-512x512.png`: Adaptive Android circular icon with 20% safe-zone margin.
-* `apple-touch-icon.png`: iOS home screen icon (180×180 px, solid white background to avoid iOS dark cutout artifacts).
+* `icon-192x192.png`, `icon-512x512.png`, `maskable-icon-512x512.png` (20% safe zone), `apple-touch-icon.png` (180×180, solid white background).
 
 ### C. Lightweight Service Worker (`frontend/public/sw.js`)
 * Auto-registers on client load.
 * **Cache-First**: Static icons, manifest, and branding images.
 * **Network-First**: HTML pages and client routes with offline fallback.
-* **API Bypass**: Bypasses cache entirely for all `/api/` calls to ensure real-time financial, report, and calling data is never cached or stale.
+* **API Bypass**: Bypasses cache entirely for all `/api/` calls.
 
 ### D. Installation UX Components:
-1. **`PwaProvider` (`frontend/components/pwa-provider.tsx`)**:
-   - Listens for `beforeinstallprompt` (Android / Chrome / Edge).
-   - Detects standalone execution (`display-mode: standalone`).
-   - Renders a floating, dismissible mobile install banner on mobile web browsers.
-   - Provides an iOS step-by-step modal guide ("Tap Share $\to$ Add to Home Screen") for Safari users.
-2. **`PwaInstallButton` (`frontend/components/pwa-install-button.tsx`)**:
-   - Integrated into the desktop/mobile sidebar above the user profile.
-   - One-click trigger for the native install prompt; automatically displays `PWA Installed` badge once running in standalone mode.
+1. **`PwaProvider` (`frontend/components/pwa-provider.tsx`)**: `beforeinstallprompt` handling, standalone detection, dismissible mobile install banner (hidden on PC, dismissal persisted in localStorage), iOS "Share → Add to Home Screen" guide.
+2. **`PwaInstallButton` (`frontend/components/pwa-install-button.tsx`)**: sidebar install button; shows `PWA Installed` badge in standalone mode.
+
+### E. Mobile UX
+* Fixed bottom navigation bar (`components/layout/bottom-nav.tsx`), collapsible desktop sidebar, native mobile card views on most tables (calls, meetings, sales, reports, employees, settings, leaderboard), touch steppers, tap-to-call, sticky modal headers/footers.
 
 ---
 
-## 6. Key Database Schema & Models
+## 7. Key Database Schema & Models
 
 ```mermaid
 erDiagram
@@ -200,7 +303,13 @@ erDiagram
     DAILY_ACTIVITY_REPORTS ||--o{ CALL_ACTIVITY_ENTRIES : "contains"
     DAILY_ACTIVITY_REPORTS ||--o{ MEETING_ACTIVITY_ENTRIES : "contains"
     DAILY_ACTIVITY_REPORTS ||--o{ SALES_COLLECTION_ENTRIES : "contains"
+    DAILY_ACTIVITY_REPORTS ||--o{ OUTDOOR_VISIT_LOGS : "optional link"
     USERS ||--o{ DAILY_TARGETS : "assigned"
+    USERS ||--o{ LEADS : "owns / delegated"
+    LEADS ||--o{ LEAD_CALL_LOGS : "call history"
+    LEADS ||--o{ LEAD_TRANSFER_LOGS : "transfer audit"
+    USERS ||--o{ OUTDOOR_VISIT_LOGS : "logs"
+    USERS ||--o{ MILESTONE_CHECKPOINTS : "per-employee (or NULL = company)"
 
     USERS {
         int id PK "8-digit YYYY####"
@@ -212,6 +321,9 @@ erDiagram
         string designation
         int team_id FK
         int reporting_manager_id FK "self-referential"
+        int client_count
+        int client_share_count
+        timestamp password_changed_at "session invalidation"
         boolean is_active
     }
 
@@ -230,27 +342,43 @@ erDiagram
         string status "draft | submitted"
         timestamp submitted_at
         text notes
+        int whatsapp_package_text_count
     }
 
     CALL_ACTIVITY_ENTRIES {
         int id PK
         int report_id FK
-        string lead_category "HP | Potential | Facebook | etc."
-        int till_today_status "Starting Leads"
-        int slot_10_to_1 "Slot 1 Dials"
-        int slot_2_to_5 "Slot 2 Dials"
-        int slot_5_to_6 "Slot 3 Dials"
-        int total_connected "Connected calls"
-        int hp_count
-        int p_count
-        int fub_count
-        int ni_count
+        string lead_category "high_potential | potential | follow_up | facebook | fair_leads | new_cold_leads | reference | personal | other_not_reached"
+        int till_today_status "Starting / Total Leads"
+        int slot_10am_1pm
+        int slot_2pm_5pm
+        int slot_5pm_6pm
+        int total_dialed
+        int total_connected
+        int total_duration_minutes
+        int lead_status_hp
+        int lead_status_p
+        int lead_status_fub
+        int lead_status_ni
+        text notes
+    }
+
+    MEETING_ACTIVITY_ENTRIES {
+        int id PK
+        int report_id FK
+        string activity_type
+        int till_today_value
+        int slot_10am_1pm
+        int slot_2pm_5pm
+        int slot_5pm_6pm
+        int total_count
+        int total_duration_minutes
     }
 
     SALES_COLLECTION_ENTRIES {
         int id PK
         int report_id FK
-        string category "new_sales_collection | tb_collection | emi_collection | commit_*"
+        string category "new_sales_collection | tb_collection | emi_collection | *_commit_payment_N"
         numeric amount "15, 2 BDT"
         string customer_name
         string customer_phone
@@ -259,31 +387,128 @@ erDiagram
         int reschedule_count
         jsonb reschedule_history
     }
+
+    LEADS {
+        int id PK
+        string name
+        string phone
+        string source "fb_lead | fair_lead | cold_lead | reference | personal"
+        string status "hp | p | fup | ni | nr"
+        int assigned_to_id FK
+        int created_by_id FK
+        int delegated_to_id FK "temporary sharing"
+        timestamp delegated_at
+        boolean is_onboarded
+        timestamp onboarded_at
+        int onboarded_by_id FK
+        text onboard_response "webhook result"
+        date lead_date
+        timestamp last_called_at
+        int total_calls_count
+        boolean is_active
+    }
+
+    LEAD_CALL_LOGS {
+        int id PK
+        int lead_id FK
+        int caller_id FK
+        string from_status
+        string to_status
+        timestamp called_at
+        int call_duration_seconds
+        text notes "remarks"
+    }
+
+    LEAD_TRANSFER_LOGS {
+        int id PK
+        int lead_id FK
+        int from_employee_id FK
+        int to_employee_id FK
+        int transferred_by_id FK
+        string lead_status_at_transfer
+        string reason
+        timestamp transferred_at
+    }
+
+    OUTDOOR_VISIT_LOGS {
+        int id PK
+        int report_id FK "nullable"
+        int employee_id FK
+        date visit_date
+        string visit_type "client_site | fair | outdoor | indoor | team | mg"
+        string title
+        string departure_time
+        string return_time
+        int duration_minutes
+        string status "in_progress | completed"
+        boolean is_present
+    }
+
+    MILESTONE_CHECKPOINTS {
+        int id PK
+        string month "YYYY-MM"
+        int employee_id FK "NULL = company-wide"
+        int checkpoint_day "5..31"
+        string label "Till 5th ..."
+        numeric new_sales
+        numeric emi
+        numeric total_collection
+    }
 ```
+
+Other tables: `daily_targets` (see §4F), `notices`, `app_settings` (namespace/key/value store — namespaces include `kpi_rules`, `integrations`, `lead_categories`, `time_slots`, `general`), `crm_phone_index`.
 
 ---
 
-## 7. Major Frontend Routes & Modules
+## 8. Major Frontend Routes & Modules
 
 | Route | File Path | Access Level | Functionality |
 |---|---|---|---|
-| `/` | `app/page.tsx` | All Authenticated | Main KPI dashboard, hot lead alerts, reminders, target vs achievement gauges. |
-| `/calls` | `app/calls/page.tsx` | All / Supervisor | Daily calling spreadsheet across time slots, auto-calculated Not Reached (NR), and lead movement. |
-| `/meetings` | `app/meetings/page.tsx` | All / Supervisor | Outdoor visit and indoor meeting tracker with minute durations and client notes. |
-| `/sales` | `app/sales/page.tsx` | All / Supervisor | Daily cash transactions, future commitment pipeline, reschedule audit modal, 10%-100% percentage selector. |
-| `/reports` | `app/reports/page.tsx` | All / Supervisor | Paginated report history with horizontal filter pills, CSV export, and admin exclusion. |
-| `/reports/executive-collection` | `app/reports/executive-collection/page.tsx` | Admin / Supervisors | Executive-wise Collection Sheet grouped by Groups $\to$ C.O. Groups $\to$ Executives. |
-| `/reports/executive-collection/print` | `app/reports/executive-collection/print/page.tsx` | Admin / Supervisors | A4 Landscape print/PDF voucher for management meetings. |
-| `/reports/print` & `/[id]/print` | `app/reports/print/page.tsx` | All Authenticated | Summary print voucher and single daily report voucher. |
-| `/teams` | `app/teams/page.tsx` | Admin & Sub-Admin | **Group & Team Organizational Hierarchy**. Tree view, 1-click add/move/unassign for C.O., T.L., and Executives. |
-| `/leads` | `app/leads/page.tsx` | Admin & Sub-Admin | **CRM Leads Directory**. Live Somikoron CRM lead feed, search, project/status filters, detail modal & CSV export. |
-| `/employees` | `app/employees/page.tsx` | Admin & Sub-Admin | Staff directory, ID editing, password reset with eye toggle, quick assign, batch assign, and CSV import. |
-| `/settings` | `app/settings/page.tsx` | Admin & Sub-Admin | Benchmark KPI targets and global system configurations. |
-| `/notices` | `app/notices/page.tsx` | All Authenticated | Company announcements with PDF view/download. |
+| `/` | `app/page.tsx` | All Authenticated | KPI dashboard, date preset pills, target vs achievement, leaderboard, financial charts (admin), reminders. |
+| `/calls` | `app/calls/page.tsx` + `components/leads/lead-dialing-dashboard.tsx` | All | Tabs: **Calling** (lead-wise dialing, outcome modal, share/take back, onboard, WhatsApp), **Call Sheet** (slot spreadsheet, NR, WP package counter, Reference/Personal rows), **Onboarded**. |
+| `/meetings` | `app/meetings/page.tsx` | All | Live meeting timer, client vs fair visit flow, past meeting logger, meeting activity sheet. |
+| `/sales` | `app/sales/page.tsx` | All | Daily cash transactions, commitments pipeline, reschedule audit, 10–100% selector, payment method, joint customers. |
+| `/onboarded-leads` | `app/onboarded-leads/page.tsx` + `components/leads/onboarded-leads-view.tsx` | All | Onboarded leads list with webhook status, retry & bulk resend. |
+| `/reports` | `app/reports/page.tsx` | All | Paginated report history, search, filter pills, CSV export. |
+| `/reports/print` & `/reports/[id]/print` | | All | Multi-day summary (7/30-day, yearly) and single daily report vouchers. |
+| `/reports/performance-collection` (+ `/print`) | | Admin & Sub-Admin | Employee Performance & Collection Report, milestone session entry, customer ledger, Excel export. |
+| `/reports/executive-collection` (+ `/print`) | | Admin & Sub-Admin | Executive-wise Collection Sheet (Groups → C.O. groups → Executives), frozen columns, mobile cards, A4 landscape print. |
+| `/lead-pipeline` | `app/lead-pipeline/page.tsx` | Admin & Sub-Admin | CRM Lead Pipeline & Distribution command center. |
+| `/leads` | `app/leads/page.tsx` | Admin & Sub-Admin | CRM Leads Directory, full sync, phone index, CSV deduplication, lead transfer. |
+| `/teams` | `app/teams/page.tsx` | Admin & Sub-Admin | Group & Team hierarchy tree. |
+| `/employees` | `app/employees/page.tsx` | Admin & Sub-Admin | Staff directory, ID editing, password reset, quick/batch assign, bulk CSV import (smart upsert, preserves C.O./T.L. roles if Role column omitted). |
+| `/settings` | `app/settings/page.tsx` | Admin & Sub-Admin | Targets, call-credit (`kpi_rules`) settings, onboard webhook URL/API key. |
+| `/notices` | `app/notices/page.tsx` | All Authenticated | Notice board. |
+| `/profile` | `app/profile/page.tsx` | All Authenticated | My Profile & Change Password. |
+| `/login` | `app/login/page.tsx` | Public | Sign in (password eye toggle). |
+
+Shared frontend modules: `lib/api.ts` (API client), `lib/auth-context.tsx`, `lib/notice-context.tsx`, `lib/export-report-csv.ts`, `lib/export-performance-collection.ts`, `types/index.ts`, `components/ui/index.tsx`, `components/supervisor-bar.tsx`, `components/layout/*` (sidebar, topbar, bottom-nav, notification-bell).
 
 ---
 
-## 8. Development & Deployment Guide
+## 9. Backend API Map (`/api/v1`)
+
+| Prefix | File | Key endpoints |
+|---|---|---|
+| `/auth` | `auth.py` | `login`, `refresh`, `logout`, `me`, `change-password` |
+| `/reports` | `reports.py` | CRUD, `by-date/{date}`, `{id}/submit`, `{id}/reopen`, `{id}/summary`, `employee-performance-collection`, `executive-collection`, `customer-detail`, `milestone-checkpoints` (GET/POST/DELETE) |
+| `/reports/{id}/calls` | `calls.py` | GET/PUT entries, `carry-forward` |
+| `/reports/{id}/meetings`, `/meetings/*`, `/fair/*`, `/outdoor-logs` | `meetings.py` | meeting sheet, live meeting start/end, fair start/return, outdoor log CRUD |
+| `/reports/{id}/sales-collections`, `/sales-collections/*` | `sales_collections.py` | entries, commitments pipeline |
+| `/dashboard` | `dashboard.py` | `summary`, `call-trends`, `lead-breakdown`, `sales-collection`, `employee-performance`, `performance-leaderboard`, `financial-trend` |
+| `/employees` | `employees.py` | CRUD, `bulk-upload` |
+| `/settings`, `/targets` | `settings.py` | namespaced settings, targets CRUD |
+| `/reminders` | `reminders.py` | reminders feed |
+| `/notices` | `notices.py` | list, `text`, `pdf`, `{id}/review`, delete |
+| `/teams` | `teams.py` | CRUD, `{id}/assign` |
+| `/crm` | `crm.py` | see §5 |
+| `/leads-workflow` | `lead_workflow.py` | list/create, `summary`, `pipeline-summary`, `{id}/call-outcome`, `{id}/call-logs`, `delegate`/`revoke-delegation` (+ bulk), `shareable-colleagues`, `transfer-preview`, `transfer`, `transfer-history`, `{id}/onboard`, `{id}/resend-onboard`, `onboarded`, `onboarded/resend-all`, delete |
+
+Backend layering: `endpoints → services → repositories → models`, Pydantic schemas in `app/schemas/`.
+
+---
+
+## 10. Development & Deployment Guide
 
 ### Local Development Setup:
 ```powershell
@@ -296,13 +521,15 @@ cd backend
 py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000   # or dev.ps1 / dev.bat
 
 # 3. Frontend Setup (in a separate terminal)
 cd frontend
 npm install
 npm run dev
 ```
+
+Helper scripts: `backend/scripts/seed_dev.py`, `seed_demo_data.py`, `reset_data.py`. Tests: `pytest` in `backend/tests/` (covers auth, calls, commitments, dashboard, financials, permissions, reminders, reports — **no tests yet** for leads workflow, CRM, onboarding, outdoor visits, or call-target reduction).
 
 ### Production VPS Deployment (FastAPI + PostgreSQL Docker):
 ```bash
@@ -321,13 +548,40 @@ pm2 restart all
 
 ---
 
-## 9. Recent Key Commits Reference
+## 11. Known Caveats
 
-* `c356e6b`: Feature: Display employee ID beside names across all staff dropdowns, supervisor selectors, and hierarchy modals.
-* `6454082`: Fix: Exclude admin accounts from daily reports query and purge legacy empty admin draft reports.
-* `ac47c13`: Feature: Add auto-calculated Not Reached (NR) column, card badges, and KPI calculations to daily call activity.
-* `671e5bc`: Feature: Add commitment percentage (10%-100%) and EMI commitments across the full stack.
-* `a0b4607`: Fix: Exclude `ADMIN` & `SUB_ADMIN` accounts from Executive Collection Sheet.
-* `1363fb1`: Fix: Table frozen columns stacking context (`isolate`) preventing horizontal scroll bleed.
-* `dc3a0ff`: Feature: Native mobile card views with collapsible C.O. accordions.
-* `450d03d`: Feature: Dynamic Team Management CRUD & Executive Collection report service.
+1. **C.O./T.L. have no team-scoped data access** (see §3) — only admin/sub-admin can view other employees' reports.
+2. **CRM service state is in-memory** — keep a single uvicorn worker (see §5).
+3. **`SECRET_KEY`** default in `config.py` is a placeholder; production `.env` must override it.
+4. **Off-hours calls** in the lead-wise workflow are bucketed into Slot 1 (before 10 AM) or Slot 3 (after 5 PM, including after 7 PM).
+5. **Schema changes** must be added to `ensure_columns.py` (Alembic is unused).
+
+---
+
+## 12. Recent Key Commits Reference
+
+* `8a17b91`: Remove redundant Hot & Follow-Up Leads card/modal from Daily Call Activity.
+* `ef3f781`: Invalidate all active sessions and auto-logout on password change.
+* `56e3fd8`: My Profile page and self-service Change Password for all roles.
+* `773d877`: Reference & Personal rows on Call Sheet; auto-sync Total Leads from live lead inventory.
+* `0f19492`: Preserve HP/P/FUP lead stage when logging NR.
+* `de942f7`: WhatsApp dial tracking button and daily WhatsApp package text counter.
+* `d9ca835`: Cascade employee ID updates across all referencing FKs incl. `reporting_manager_id`.
+* `6355824`: 1-click retry sync and bulk resend for onboarded leads.
+* `1b2d783`: Time-wise and full-day fair duty call reduction with admin settings.
+* `3be83a9`: 1-tap live meeting tracker with auto-timer and past meeting logger.
+* `1da149c`: Permanent lead onboarding with external webhook dispatch.
+* `991c850`: Per-meeting/visit call quota deductions (30 indoor / 60 outdoor).
+* `4c19f14` / `071c10e`: Live CRM deduplication and phone index filter tool.
+* `4ff200b`: Outdoor sub-types (Client Visit vs Fair Visit) with departure/return flow.
+* `9607bfc` / `67de85a`: Full 53k CRM lead background sync; Lead Pipeline & Distribution command center.
+* `79b74a1`: Admin-only permanent lead transfer with audit trail.
+* `e91774d`: Temporary lead handover/delegation for absence coverage.
+* `f3829bb`: Mandatory call remarks except NR; historical remarks modal.
+* `6ac27e2`: Lead-wise dialing workflow with after-call status and auto-reporting.
+* `1a30959`: Somikoron CRM leads integration and admin `/leads` page.
+* `a2a6cd0`: Full PWA conversion.
+* `c356e6b`: Employee ID beside names across staff dropdowns.
+* `ac47c13`: Auto-calculated Not Reached (NR).
+* `671e5bc`: Commitment percentage (10%-100%) and EMI commitments.
+* `450d03d` / `a0edb9c`: Dynamic Team Management CRUD & Executive Collection report.

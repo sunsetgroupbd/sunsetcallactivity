@@ -43,6 +43,7 @@ export interface ExecutiveCollectionRow {
   is_manager: boolean;
   client: number;
   share: number;
+  new_mgt_given_target: number;
   mgt_given_target: number;
   achieved: number;
   achievement_pct: number;
@@ -51,7 +52,11 @@ export interface ExecutiveCollectionRow {
   sold_share: number;
   new_sales: number;
   emi: number;
+  other_collection: number;
   total_collection: number;
+  expected: number;
+  expected_achieved: number;
+  expected_dues: number;
 }
 
 export interface COGroup {
@@ -75,6 +80,11 @@ export interface ExecutiveCollectionReportResponse {
   date_display: string;
   month_display: string;
   date_range_label: string;
+  days_elapsed: number;
+  days_in_month: number;
+  expect_from?: string | null;
+  expect_to?: string | null;
+  expected_label: string;
   teams: TeamGroup[];
   grand_total: ExecutiveCollectionRow;
 }

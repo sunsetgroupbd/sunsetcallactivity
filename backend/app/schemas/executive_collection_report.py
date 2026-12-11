@@ -1,4 +1,12 @@
-"""Pydantic schemas for Executive Wise Collection Sheet Report."""
+"""Pydantic schemas for Executive Wise Collection Sheet Report.
+
+Mirrors the management Excel sheet "Executive Wise Collection Sheet":
+  * Month-to-date sheet (e.g. "08.12.26"): Client, Share, New Mgt Given Target,
+    Mgt Given Target, 01-DD Achieved, Achievement %, Dues, Token, Sold Share,
+    New Sales, EMI, Total Collection.
+  * Expectation sheet (e.g. "5-10"): Expected collection for a date window
+    (from commitments), Achieved in that window, Dues (Expected - Achieved).
+"""
 from __future__ import annotations
 
 from datetime import date
@@ -12,17 +20,30 @@ class ExecutiveCollectionRow(BaseModel):
     name: str
     position: str = ""
     is_manager: bool = False
+
+    # Portfolio counts (manual, from Employees page)
     client: int = 0
     share: int = 0
-    mgt_given_target: float = 0.0
-    achieved: float = 0.0
-    achievement_pct: float = 0.0
-    dues: float = 0.0
-    token: int = 0
-    sold_share: int = 0
-    new_sales: float = 0.0
-    emi: float = 0.0
-    total_collection: float = 0.0
+
+    # Targets (monthly BDT)
+    new_mgt_given_target: float = 0.0  # latest target in effect on report date
+    mgt_given_target: float = 0.0      # target in effect at the start of the month
+
+    # Month-to-date sheet
+    achieved: float = 0.0              # = New Sales month-to-date
+    achievement_pct: float = 0.0       # achieved / mgt_given_target
+    dues: float = 0.0                  # mgt_given_target / days_in_month * day - achieved (negative = ahead)
+    token: int = 0                     # tokens received (Token-to-Booking customers)
+    sold_share: int = 0                # shares sold (New Sales / booking customers)
+    new_sales: float = 0.0             # new_sales_collection + tb_collection
+    emi: float = 0.0                   # emi_collection
+    other_collection: float = 0.0      # other_collection
+    total_collection: float = 0.0      # new_sales + emi + other
+
+    # Expectation sheet (date window)
+    expected: float = 0.0              # commitments with expected_payment_date in window
+    expected_achieved: float = 0.0     # actual collections reported within window
+    expected_dues: float = 0.0         # expected - expected_achieved
 
 
 class COGroup(BaseModel):
@@ -46,5 +67,10 @@ class ExecutiveCollectionReportResponse(BaseModel):
     date_display: str
     month_display: str
     date_range_label: str
+    days_elapsed: int = 0
+    days_in_month: int = 30
+    expect_from: Optional[date] = None
+    expect_to: Optional[date] = None
+    expected_label: str = ""
     teams: List[TeamGroup]
     grand_total: ExecutiveCollectionRow

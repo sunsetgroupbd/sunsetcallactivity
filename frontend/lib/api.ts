@@ -453,10 +453,14 @@ export const api = {
     getExecutiveCollectionReport: async (params?: {
       date?: string;
       team_id?: number;
+      expect_from?: string;
+      expect_to?: string;
     }): Promise<ExecutiveCollectionReportResponse> => {
       const search = new URLSearchParams();
       if (params?.date) search.set("date", params.date);
       if (params?.team_id) search.set("team_id", String(params.team_id));
+      if (params?.expect_from) search.set("expect_from", params.expect_from);
+      if (params?.expect_to) search.set("expect_to", params.expect_to);
       const q = search.toString();
       return request<ExecutiveCollectionReportResponse>(
         `/reports/executive-collection${q ? `?${q}` : ""}`

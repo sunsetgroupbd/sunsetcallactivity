@@ -106,12 +106,16 @@ async def get_employee_performance_collection_report(
 async def get_executive_collection_report(
     date: Optional[date] = Query(None, description="Report target date (e.g. 2026-11-03)"),
     team_id: Optional[int] = Query(None, description="Optional team filter"),
+    expect_from: Optional[date] = Query(None, description="Expectation window start (commitments due)"),
+    expect_to: Optional[date] = Query(None, description="Expectation window end (commitments due)"),
     current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
     """Generate Executive Wise Collection Sheet matching the executive team layout."""
     svc = ExecutiveCollectionService(db)
-    return await svc.get_report_data(report_date=date, team_id=team_id)
+    return await svc.get_report_data(
+        report_date=date, team_id=team_id, expect_from=expect_from, expect_to=expect_to
+    )
 
 
 @router.get("/customer-detail", response_model=Optional[CustomerDetailResponse])

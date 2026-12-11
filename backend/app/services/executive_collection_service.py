@@ -1,11 +1,37 @@
-"""Executive Wise Collection Report Service."""
+"""Executive Wise Collection Report Service.
+
+Builds the management "Executive Wise Collection Sheet" in the same layout and
+with the same formulas as the paper / Excel sheet used by management:
+
+Month-to-date sheet (as of ``report_date``):
+    Mgt Given Target   = monthly New Sales target in effect on the 1st of the month
+                         (daily ``sales_target`` x 30, same convention as Settings)
+    New Mgt Given Target = monthly New Sales target in effect on ``report_date``
+                         (differs only if the target was revised mid-month)
+    New Sales          = new_sales_collection + tb_collection (token/booking money)
+    EMI                = emi_collection
+    Total Collection   = New Sales + EMI + other_collection
+    Achieved           = New Sales (month-to-date)
+    Achievement %      = Achieved / Mgt Given Target
+    Dues               = Mgt Given Target / days_in_month * day - Achieved
+                         (pro-rata shortfall till date; negative = ahead of pace)
+    Token              = distinct customers with tb_collection this month
+    Sold Share         = distinct customers with new_sales_collection this month
+
+Expectation sheet (``expect_from`` .. ``expect_to``):
+    Expected           = commitments whose expected_payment_date falls in the window
+    Achieved           = actual collections reported in the window
+    Dues               = Expected - Achieved
+"""
 from __future__ import annotations
 
 import calendar
-from datetime import date
-from typing import Dict, List, Optional, Tuple
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Dict, Iterable, List, Optional, Set, Tuple
+from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -20,6 +46,44 @@ from app.schemas.executive_collection_report import (
     ExecutiveCollectionRow,
     TeamGroup,
 )
+from app.services.sales_service import COMMITMENT_CATEGORIES
+
+DHAKA_TZ = ZoneInfo("Asia/Dhaka")
+DAYS_PER_MONTH_TARGET = Decimal("30")  # daily target -> monthly target (Settings convention)
+ZERO = Decimal("0")
+
+NEW_SALES_CATEGORIES = {"new_sales", "new_sales_collection"}
+TOKEN_CATEGORIES = {"tb_collection"}
+EMI_CATEGORIES = {"emi_collection"}
+OTHER_CATEGORIES = {"other_collection"}
+ACTUAL_CATEGORIES = NEW_SALES_CATEGORIES | TOKEN_CATEGORIES | EMI_CATEGORIES | OTHER_CATEGORIES
+
+
+def _dhaka_today() -> date:
+    return datetime.now(DHAKA_TZ).date()
+
+
+def _money(v: Decimal) -> float:
+    return float(v.quantize(Decimal("0.01")))
+
+
+def _customer_key(entry: SalesCollectionEntry) -> str:
+    """Identify a customer by phone, else name, else the entry itself."""
+    phone = "".join(ch for ch in (entry.customer_phone or "") if ch.isdigit())
+    if phone:
+        return f"p:{phone[-10:]}"
+    name = (entry.customer_name or "").strip().lower()
+    if name:
+        return f"n:{name}"
+    return f"e:{entry.id}"
+
+
+def _default_expect_window(d: date) -> Tuple[date, date]:
+    """5-day review block containing ``d`` (1-5, 6-10, ..., 26-end of month)."""
+    last_day = calendar.monthrange(d.year, d.month)[1]
+    start_day = min(((d.day - 1) // 5) * 5 + 1, 26)
+    end_day = last_day if start_day == 26 else start_day + 4
+    return date(d.year, d.month, start_day), date(d.year, d.month, end_day)
 
 
 class ExecutiveCollectionService:
@@ -30,28 +94,41 @@ class ExecutiveCollectionService:
         self,
         report_date: Optional[date] = None,
         team_id: Optional[int] = None,
+        expect_from: Optional[date] = None,
+        expect_to: Optional[date] = None,
     ) -> ExecutiveCollectionReportResponse:
-        target_date = report_date or date.today()
+        target_date = report_date or _dhaka_today()
         month_start = date(target_date.year, target_date.month, 1)
-        month_name = calendar.month_name[target_date.month]
-        month_display = f"{month_name} {target_date.year}"
+        days_in_month = calendar.monthrange(target_date.year, target_date.month)[1]
+        days_elapsed = target_date.day
+        month_display = f"{calendar.month_name[target_date.month]} {target_date.year}"
         date_display = target_date.strftime("%d.%m.%y")
-        date_range_label = f"01-{target_date.day:02d} {target_date.strftime('%b')}. Achived"
+        date_range_label = f"01-{target_date.day:02d} {target_date.strftime('%b')}. Achieved"
 
-        # 1. Fetch Teams
+        if expect_from is None and expect_to is None:
+            expect_from, expect_to = _default_expect_window(target_date)
+        elif expect_from is None:
+            expect_from = expect_to
+        elif expect_to is None:
+            expect_to = expect_from
+        assert expect_from is not None and expect_to is not None
+        if expect_from > expect_to:
+            expect_from, expect_to = expect_to, expect_from
+        if expect_from.month == expect_to.month and expect_from.year == expect_to.year:
+            expected_label = f"Expected {expect_from.day:02d}-{expect_to.strftime('%d.%m.%y')}"
+        else:
+            expected_label = f"Expected {expect_from.strftime('%d.%m.%y')}-{expect_to.strftime('%d.%m.%y')}"
+
+        # 1. Teams
         teams_stmt = select(Team).where(Team.is_active.is_(True)).order_by(Team.display_order.asc(), Team.name.asc())
         if team_id:
             teams_stmt = teams_stmt.where(Team.id == team_id)
-        teams_res = await self.db.execute(teams_stmt)
-        teams = list(teams_res.scalars().all())
+        teams = list((await self.db.execute(teams_stmt)).scalars().all())
 
-        # 2. Fetch Users (Exclude system Admin and Sub-Admin accounts)
+        # 2. Users (exclude system Admin and Sub-Admin accounts)
         users_stmt = (
             select(User)
-            .options(
-                selectinload(User.team),
-                selectinload(User.reporting_manager),
-            )
+            .options(selectinload(User.team), selectinload(User.reporting_manager))
             .where(
                 User.is_active.is_(True),
                 User.role.notin_([UserRole.ADMIN, UserRole.SUB_ADMIN]),
@@ -60,109 +137,117 @@ class ExecutiveCollectionService:
         )
         if team_id:
             users_stmt = users_stmt.where(User.team_id == team_id)
-        users_res = await self.db.execute(users_stmt)
-        all_users = list(users_res.scalars().all())
+        all_users = list((await self.db.execute(users_stmt)).scalars().all())
         user_map: Dict[int, User] = {u.id: u for u in all_users}
         emp_ids = [u.id for u in all_users]
 
-        # 3. Fetch Targets for active period
-        target_map: Dict[int, float] = {}
-        if emp_ids:
-            targets_stmt = (
-                select(DailyTargets)
-                .where(
-                    DailyTargets.employee_id.in_(emp_ids),
-                    DailyTargets.effective_from <= target_date,
-                )
-                .order_by(DailyTargets.effective_from.desc())
-            )
-            targets_res = await self.db.execute(targets_stmt)
-            for t in targets_res.scalars().all():
-                if t.employee_id is not None and t.employee_id not in target_map:
-                    s_tgt = float(t.sales_target or 0.0)
-                    e_tgt = float(t.emi_target or 0.0)
-                    target_map[t.employee_id] = s_tgt if s_tgt > 0.0 else (s_tgt + e_tgt)
+        # 3. Targets
+        start_targets, latest_targets = await self._resolve_monthly_targets(
+            emp_ids, month_start, target_date
+        )
 
-        # 4. Fetch Daily Reports and Sales Collection Entries for Month-to-Date
-        emp_new_sales: Dict[int, float] = {uid: 0.0 for uid in emp_ids}
-        emp_emi: Dict[int, float] = {uid: 0.0 for uid in emp_ids}
-        emp_token_count: Dict[int, int] = {uid: 0 for uid in emp_ids}
-        emp_sold_shares: Dict[int, int] = {uid: 0 for uid in emp_ids}
-        emp_customers: Dict[int, set[str]] = {uid: set() for uid in emp_ids}
+        # 4. Actual collections (month-to-date and expectation window)
+        new_sales: Dict[int, Decimal] = {uid: ZERO for uid in emp_ids}
+        emi: Dict[int, Decimal] = {uid: ZERO for uid in emp_ids}
+        other: Dict[int, Decimal] = {uid: ZERO for uid in emp_ids}
+        token_customers: Dict[int, Set[str]] = {uid: set() for uid in emp_ids}
+        sold_customers: Dict[int, Set[str]] = {uid: set() for uid in emp_ids}
+        window_achieved: Dict[int, Decimal] = {uid: ZERO for uid in emp_ids}
+        expected: Dict[int, Decimal] = {uid: ZERO for uid in emp_ids}
 
         if emp_ids:
-            rep_stmt = (
-                select(DailyActivityReport)
-                .options(selectinload(DailyActivityReport.sales_collection_entries))
+            coll_from = min(month_start, expect_from)
+            coll_to = max(target_date, expect_to)
+            coll_stmt = (
+                select(SalesCollectionEntry, DailyActivityReport.employee_id, DailyActivityReport.report_date)
+                .join(DailyActivityReport, SalesCollectionEntry.report_id == DailyActivityReport.id)
                 .where(
                     DailyActivityReport.employee_id.in_(emp_ids),
-                    DailyActivityReport.report_date >= month_start,
-                    DailyActivityReport.report_date <= target_date,
+                    DailyActivityReport.report_date >= coll_from,
+                    DailyActivityReport.report_date <= coll_to,
+                    SalesCollectionEntry.category.in_(ACTUAL_CATEGORIES),
                 )
             )
-            rep_res = await self.db.execute(rep_stmt)
-            for report in rep_res.scalars().all():
-                eid = report.employee_id
-                for se in report.sales_collection_entries:
-                    cat = (se.category or "").lower()
-                    amt = float(se.amount or 0.0)
-                    cname = (se.customer_name or "").strip()
-                    if cname:
-                        emp_customers.setdefault(eid, set()).add(cname)
+            for entry, eid, rdate in (await self.db.execute(coll_stmt)).all():
+                cat = (entry.category or "").lower()
+                amt = Decimal(str(entry.amount or 0))
 
-                    if "new_sales" in cat:
-                        if "commit" not in cat and "payment" not in cat:
-                            emp_new_sales[eid] = emp_new_sales.get(eid, 0.0) + amt
-                    elif "emi" in cat:
-                        emp_emi[eid] = emp_emi.get(eid, 0.0) + amt
-                    elif "tb" in cat or "token" in cat:
-                        emp_token_count[eid] = emp_token_count.get(eid, 0) + 1
+                if expect_from <= rdate <= expect_to:
+                    window_achieved[eid] += amt
 
-        # Build raw row for each user
+                if not (month_start <= rdate <= target_date):
+                    continue
+                if cat in NEW_SALES_CATEGORIES:
+                    new_sales[eid] += amt
+                    sold_customers[eid].add(_customer_key(entry))
+                elif cat in TOKEN_CATEGORIES:
+                    new_sales[eid] += amt
+                    token_customers[eid].add(_customer_key(entry))
+                elif cat in EMI_CATEGORIES:
+                    emi[eid] += amt
+                elif cat in OTHER_CATEGORIES:
+                    other[eid] += amt
+
+            # Commitments due within the expectation window
+            commit_stmt = (
+                select(SalesCollectionEntry.amount, DailyActivityReport.employee_id)
+                .join(DailyActivityReport, SalesCollectionEntry.report_id == DailyActivityReport.id)
+                .where(
+                    DailyActivityReport.employee_id.in_(emp_ids),
+                    SalesCollectionEntry.category.in_(COMMITMENT_CATEGORIES),
+                    SalesCollectionEntry.expected_payment_date >= expect_from,
+                    SalesCollectionEntry.expected_payment_date <= expect_to,
+                )
+            )
+            for amount, eid in (await self.db.execute(commit_stmt)).all():
+                expected[eid] += Decimal(str(amount or 0))
+
+        # 5. Build one row per user
         user_rows: Dict[int, ExecutiveCollectionRow] = {}
         for u in all_users:
-            new_s = round(emp_new_sales.get(u.id, 0.0), 2)
-            emi_s = round(emp_emi.get(u.id, 0.0), 2)
-            tot_coll = round(new_s + emi_s, 2)
-            tgt = round(target_map.get(u.id, 0.0), 2)
-            achieved = tot_coll  # In sheet, achieved = total collection in that period
-            ach_pct = round((achieved / tgt) * 100, 1) if tgt > 0.0 else 0.0
-            dues = round(tgt - achieved, 2) if tgt > achieved else 0.0
-            client_c = u.client_count if u.client_count > 0 else len(emp_customers.get(u.id, set()))
-
-            pos = u.designation or (u.role.value.replace("_", " ").title() if u.role else "")
+            tgt = start_targets.get(u.id, ZERO)
+            new_tgt = latest_targets.get(u.id, ZERO)
+            ns = new_sales[u.id]
+            em = emi[u.id]
+            ot = other[u.id]
+            achieved = ns
+            prorata = tgt / Decimal(days_in_month) * Decimal(days_elapsed)
+            exp = expected[u.id]
+            exp_ach = window_achieved[u.id]
 
             user_rows[u.id] = ExecutiveCollectionRow(
                 employee_id=u.id,
                 name=u.full_name,
-                position=pos,
-                is_manager=u.role in (UserRole.TL, UserRole.CO, UserRole.ADMIN, UserRole.SUB_ADMIN),
-                client=client_c,
-                share=u.client_share_count,
-                mgt_given_target=tgt,
-                achieved=achieved,
-                achievement_pct=ach_pct,
-                dues=dues,
-                token=emp_token_count.get(u.id, 0),
-                sold_share=emp_sold_shares.get(u.id, 0),
-                new_sales=new_s,
-                emi=emi_s,
-                total_collection=tot_coll,
+                position=u.designation or (u.role.value.replace("_", " ").title() if u.role else ""),
+                is_manager=u.role in (UserRole.TL, UserRole.CO),
+                client=u.client_count or 0,
+                share=u.client_share_count or 0,
+                new_mgt_given_target=_money(new_tgt),
+                mgt_given_target=_money(tgt),
+                achieved=_money(achieved),
+                achievement_pct=round(float(achieved / tgt * 100), 1) if tgt > 0 else 0.0,
+                dues=_money(prorata - achieved),
+                token=len(token_customers[u.id]),
+                sold_share=len(sold_customers[u.id]),
+                new_sales=_money(ns),
+                emi=_money(em),
+                other_collection=_money(ot),
+                total_collection=_money(ns + em + ot),
+                expected=_money(exp),
+                expected_achieved=_money(exp_ach),
+                expected_dues=_money(exp - exp_ach),
             )
 
-        # 5. Group into Teams and C.O.s
+        # 6. Group into Teams and C.O.s
         team_members_map: Dict[Optional[int], List[User]] = {}
         for u in all_users:
             team_members_map.setdefault(u.team_id, []).append(u)
 
         team_groups: List[TeamGroup] = []
-
-        # Process declared teams in order
         all_team_entries: List[Tuple[Optional[int], str, Optional[str]]] = [
             (t.id, t.name, t.director_name) for t in teams
         ]
-        # Include users without a team if any exist
-        if None in team_members_map and team_members_map[None]:
+        if team_members_map.get(None):
             all_team_entries.append((None, "Unassigned", None))
 
         for tid, tname, director in all_team_entries:
@@ -170,18 +255,11 @@ class ExecutiveCollectionService:
             if not members:
                 continue
 
-            # If this is Unassigned, do not create artificial C.O. groups.
-            # List all unassigned staff sequentially in one clean table.
+            # Unassigned staff: one flat list, no artificial C.O. groups.
             if tid is None:
-                unassigned_rows: List[ExecutiveCollectionRow] = []
-                for idx, m in enumerate(members, start=1):
-                    if m.id in user_rows:
-                        r = user_rows[m.id].model_copy()
-                        r.sl_no = idx
-                        unassigned_rows.append(r)
-
+                unassigned_rows = self._numbered(user_rows[m.id] for m in members if m.id in user_rows)
                 if unassigned_rows:
-                    group_total = self._sum_rows(unassigned_rows, label="Unassigned Total")
+                    group_total = self._sum_rows(unassigned_rows, "Unassigned Total", days_in_month, days_elapsed)
                     team_groups.append(
                         TeamGroup(
                             team_id=None,
@@ -201,45 +279,34 @@ class ExecutiveCollectionService:
                     )
                 continue
 
-            # For declared teams:
             # Group members by C.O. (reporting_manager_id)
             co_buckets: Dict[Optional[int], List[User]] = {}
             for m in members:
                 co_buckets.setdefault(m.reporting_manager_id, []).append(m)
 
-            # A C.O. is someone who actually has team members reporting to them,
-            # or has the explicit role TL or CO
-            co_manager_ids: List[int] = [
-                cid for cid, subs in co_buckets.items() if cid is not None and len(subs) > 0
-            ]
+            # A C.O. is someone with members reporting to them, or an explicit TL/CO role
+            co_manager_ids: List[int] = [cid for cid, subs in co_buckets.items() if cid is not None and subs]
             for m in members:
                 if m.role in (UserRole.TL, UserRole.CO) and m.id not in co_manager_ids:
                     co_manager_ids.append(m.id)
 
             co_groups: List[COGroup] = []
-            handled_user_ids = set()
+            handled_user_ids: Set[int] = set()
 
             for co_id in co_manager_ids:
                 co_user = user_map.get(co_id)
                 co_name = co_user.full_name if co_user else f"C.O. ID #{co_id}"
-                co_desig = (
-                    (co_user.designation or co_user.role.value.upper())
-                    if co_user
-                    else "Manager"
-                )
+                co_desig = (co_user.designation or co_user.role.value.upper()) if co_user else "Manager"
 
-                subordinates = co_buckets.get(co_id, [])
                 co_rows: List[ExecutiveCollectionRow] = []
-
-                # Put the C.O. as first row if they are in this team and not already handled
-                if co_user and co_user.id in user_rows and co_user.team_id == tid:
+                # The C.O. is the first row of their own group (as on the paper sheet)
+                if co_user and co_user.id in user_rows and co_user.team_id == tid and co_user.id not in handled_user_ids:
                     r = user_rows[co_user.id].model_copy()
                     r.is_manager = True
                     co_rows.append(r)
                     handled_user_ids.add(co_user.id)
 
-                # Add subordinates
-                for sub in subordinates:
+                for sub in co_buckets.get(co_id, []):
                     if sub.id != co_id and sub.id in user_rows and sub.id not in handled_user_ids:
                         co_rows.append(user_rows[sub.id].model_copy())
                         handled_user_ids.add(sub.id)
@@ -247,104 +314,165 @@ class ExecutiveCollectionService:
                 if co_rows:
                     for idx, row in enumerate(co_rows, start=1):
                         row.sl_no = idx
-
-                    co_total = self._sum_rows(co_rows, label="C.O Total")
                     co_groups.append(
                         COGroup(
                             co_id=co_id,
                             co_name=co_name,
                             co_designation=co_desig,
                             rows=co_rows,
-                            totals=co_total,
+                            totals=self._sum_rows(co_rows, "C.O Total", days_in_month, days_elapsed),
                         )
                     )
 
-            # Any remaining team members without an assigned C.O. in this team
+            # Remaining team members without a C.O.
             remaining = [m for m in members if m.id not in handled_user_ids]
-            if remaining:
-                other_rows: List[ExecutiveCollectionRow] = []
-                for idx, rem in enumerate(remaining, start=1):
-                    if rem.id in user_rows:
-                        r = user_rows[rem.id].model_copy()
-                        r.sl_no = idx
-                        other_rows.append(r)
-
-                if other_rows:
-                    grp_label = "Direct Members Total" if co_groups else f"{tname} Total"
-                    co_total = self._sum_rows(other_rows, label=grp_label)
-                    co_groups.append(
-                        COGroup(
-                            co_id=None,
-                            co_name=f"{tname} Direct Members" if co_groups else tname,
-                            co_designation="",
-                            rows=other_rows,
-                            totals=co_total,
-                        )
+            other_rows = self._numbered(user_rows[m.id] for m in remaining if m.id in user_rows)
+            if other_rows:
+                grp_label = "Direct Members Total" if co_groups else f"{tname} Total"
+                co_groups.append(
+                    COGroup(
+                        co_id=None,
+                        co_name=f"{tname} Direct Members" if co_groups else tname,
+                        co_designation="",
+                        rows=other_rows,
+                        totals=self._sum_rows(other_rows, grp_label, days_in_month, days_elapsed),
                     )
+                )
 
             if co_groups:
-                team_rows = [group.totals for group in co_groups]
-                team_total = self._sum_rows(team_rows, label=f"{tname} Total")
-
                 team_groups.append(
                     TeamGroup(
                         team_id=tid,
                         team_name=tname,
                         director_name=director,
                         co_groups=co_groups,
-                        totals=team_total,
+                        totals=self._sum_rows(
+                            [g.totals for g in co_groups], f"{tname} Total", days_in_month, days_elapsed
+                        ),
                     )
                 )
 
-        # 6. Compute Grand Total across all teams
-        all_team_totals = [tg.totals for tg in team_groups]
-        grand_total = self._sum_rows(all_team_totals, label="Grand Total")
+        grand_total = self._sum_rows(
+            [tg.totals for tg in team_groups], "Grand Total", days_in_month, days_elapsed
+        )
 
         return ExecutiveCollectionReportResponse(
             report_date=target_date,
             date_display=date_display,
             month_display=month_display,
             date_range_label=date_range_label,
+            days_elapsed=days_elapsed,
+            days_in_month=days_in_month,
+            expect_from=expect_from,
+            expect_to=expect_to,
+            expected_label=expected_label,
             teams=team_groups,
             grand_total=grand_total,
         )
 
-    @staticmethod
-    def _sum_rows(rows: List[ExecutiveCollectionRow], label: str) -> ExecutiveCollectionRow:
-        tot_client = sum(r.client for r in rows)
-        tot_share = sum(r.share for r in rows)
-        tot_target = round(sum(r.mgt_given_target for r in rows), 2)
-        tot_achieved = round(sum(r.achieved for r in rows), 2)
-        tot_token = sum(r.token for r in rows)
-        tot_sold_share = sum(r.sold_share for r in rows)
-        tot_new_sales = round(sum(r.new_sales for r in rows), 2)
-        tot_emi = round(sum(r.emi for r in rows), 2)
-        tot_collection = round(sum(r.total_collection for r in rows), 2)
+    async def _resolve_monthly_targets(
+        self, emp_ids: List[int], month_start: date, report_date: date
+    ) -> Tuple[Dict[int, Decimal], Dict[int, Decimal]]:
+        """
+        Return (mgt_given_target, new_mgt_given_target) per employee as monthly BDT.
 
-        ach_pct = (
-            round((tot_achieved / tot_target) * 100, 1)
-            if tot_target > 0.0
-            else 0.0
+        * new_mgt_given_target: latest New Sales target in effect on report_date.
+        * mgt_given_target: target in effect on the 1st of the month; if none existed
+          yet, the first target that became effective during the month.
+        Employee-specific targets win over the company-wide default (employee_id NULL),
+        and for equal effective dates the newest target id wins.
+        """
+        if not emp_ids:
+            return {}, {}
+
+        stmt = (
+            select(DailyTargets)
+            .where(
+                or_(DailyTargets.employee_id.in_(emp_ids), DailyTargets.employee_id.is_(None)),
+                DailyTargets.effective_from <= report_date,
+            )
+            .order_by(DailyTargets.effective_from.desc(), DailyTargets.id.desc())
         )
-        dues = (
-            round(tot_target - tot_achieved, 2)
-            if tot_target > tot_achieved
-            else 0.0
-        )
+        rows = list((await self.db.execute(stmt)).scalars().all())  # newest first
+
+        by_emp: Dict[Optional[int], List[DailyTargets]] = {}
+        for t in rows:
+            by_emp.setdefault(t.employee_id, []).append(t)
+
+        def monthly(t: Optional[DailyTargets]) -> Decimal:
+            if t is None or t.sales_target is None:
+                return ZERO
+            return Decimal(str(t.sales_target)) * DAYS_PER_MONTH_TARGET
+
+        def latest_on(targets: List[DailyTargets], cutoff: date) -> Optional[DailyTargets]:
+            return next((t for t in targets if t.effective_from <= cutoff), None)
+
+        def first_in_month(targets: List[DailyTargets]) -> Optional[DailyTargets]:
+            in_month = [t for t in targets if month_start <= t.effective_from <= report_date]
+            if not in_month:
+                return None
+            earliest = min(t.effective_from for t in in_month)
+            return next(t for t in in_month if t.effective_from == earliest)  # newest id first
+
+        global_targets = by_emp.get(None, [])
+        start_targets: Dict[int, Decimal] = {}
+        latest_targets: Dict[int, Decimal] = {}
+        for eid in emp_ids:
+            own = by_emp.get(eid, [])
+            latest = latest_on(own, report_date) or latest_on(global_targets, report_date)
+            start = (
+                latest_on(own, month_start)
+                or first_in_month(own)
+                or latest_on(global_targets, month_start)
+                or first_in_month(global_targets)
+            )
+            latest_targets[eid] = monthly(latest)
+            start_targets[eid] = monthly(start)
+        return start_targets, latest_targets
+
+    @staticmethod
+    def _numbered(rows: Iterable[ExecutiveCollectionRow]) -> List[ExecutiveCollectionRow]:
+        out: List[ExecutiveCollectionRow] = []
+        for idx, r in enumerate(rows, start=1):
+            c = r.model_copy()
+            c.sl_no = idx
+            out.append(c)
+        return out
+
+    @staticmethod
+    def _sum_rows(
+        rows: List[ExecutiveCollectionRow], label: str, days_in_month: int, days_elapsed: int
+    ) -> ExecutiveCollectionRow:
+        def dsum(attr: str) -> Decimal:
+            return sum((Decimal(str(getattr(r, attr))) for r in rows), ZERO)
+
+        tgt = dsum("mgt_given_target")
+        achieved = dsum("achieved")
+        new_sales = dsum("new_sales")
+        emi = dsum("emi")
+        other = dsum("other_collection")
+        exp = dsum("expected")
+        exp_ach = dsum("expected_achieved")
+        prorata = tgt / Decimal(days_in_month) * Decimal(days_elapsed)
 
         return ExecutiveCollectionRow(
             name=label,
             position="",
             is_manager=False,
-            client=tot_client,
-            share=tot_share,
-            mgt_given_target=tot_target,
-            achieved=tot_achieved,
-            achievement_pct=ach_pct,
-            dues=dues,
-            token=tot_token,
-            sold_share=tot_sold_share,
-            new_sales=tot_new_sales,
-            emi=tot_emi,
-            total_collection=tot_collection,
+            client=sum(r.client for r in rows),
+            share=sum(r.share for r in rows),
+            new_mgt_given_target=_money(dsum("new_mgt_given_target")),
+            mgt_given_target=_money(tgt),
+            achieved=_money(achieved),
+            achievement_pct=round(float(achieved / tgt * 100), 1) if tgt > 0 else 0.0,
+            dues=_money(prorata - achieved),
+            token=sum(r.token for r in rows),
+            sold_share=sum(r.sold_share for r in rows),
+            new_sales=_money(new_sales),
+            emi=_money(emi),
+            other_collection=_money(other),
+            total_collection=_money(new_sales + emi + other),
+            expected=_money(exp),
+            expected_achieved=_money(exp_ach),
+            expected_dues=_money(exp - exp_ach),
         )

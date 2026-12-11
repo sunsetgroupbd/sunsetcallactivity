@@ -245,7 +245,25 @@ Computed in `DashboardService` (report summary & KPIs). Configurable in `/settin
 * **Notice Board** (`/notices`): admin PDF direct publish, sub-admin text notices with approval workflow (`POST /notices/{id}/review`) and confidential review notes, corporate letterhead memo view, unread badge (pulsing dot) in sidebar + bell (`NoticeProvider` context).
 * **Reminders** (`GET /reminders`): commitments due today / overdue / tomorrow, follow-ups, report-submission reminders, slot nudges, executive supervisory alerts for admin; shown in the notification bell drawer.
 
-### L. Monthly Milestone Review Sessions
+### L. Executive Wise Collection Sheet (`/reports/executive-collection`)
+Mirrors the management Excel sheet. Layout: Group → C.O. group (C.O. as first row) → `C.O Total` → Group total → `Grand Total`. Logic in `executive_collection_service.py`; shared columns in `frontend/lib/executive-collection.ts` (page, print, CSV).
+
+**Month-to-date sheet** (as of report date):
+| Column | Formula / Source |
+|---|---|
+| Client, Share | `users.client_count`, `users.client_share_count` (Employees page) |
+| Mgt Given Target | daily `sales_target` × 30, target in effect on the 1st of the month (else first target set during the month); employee-specific before company default |
+| New Mgt Given Target | same, target in effect on the report date (differs only if revised mid-month) |
+| New Sales | `new_sales_collection` + `tb_collection` (booking + token money) |
+| Achieved | = New Sales month-to-date |
+| Achievement % | Achieved ÷ Mgt Given Target |
+| Dues | Mgt Given Target ÷ days-in-month × day − Achieved (negative = ahead of pace) |
+| Token / Sold Share | distinct customers (phone, else name) with `tb_collection` / `new_sales_collection` this month |
+| EMI / Total Collection | `emi_collection` / New Sales + EMI + `other_collection` |
+
+**Expectation sheet** (`expect_from`..`expect_to`, default = 5-day block 1-5, 6-10, …, 26-end): Expected = commitment entries whose `expected_payment_date` is in the window; Achieved = actual collections reported in the window; Dues = Expected − Achieved.
+
+### M. Monthly Milestone Review Sessions
 * `milestone_checkpoints` table: admin-entered snapshots per month (`YYYY-MM`) at checkpoints `Till 5th / 10th / 15th / 20th / 25th / 30th(31st)`; company-wide (`employee_id NULL`) or per-employee.
 * Metrics: new sales, EMI, total collection, total/fair/FB leads, HP/P/FUP, outdoor visits, indoor CX, total calls, sold (fair/FB/other), GL, hold, cancel, admin notes.
 * Used by the **Employee Performance & Collection Report** (Section 1 milestones + Section 2 customer ledger + 3-month history, Excel export, print view).

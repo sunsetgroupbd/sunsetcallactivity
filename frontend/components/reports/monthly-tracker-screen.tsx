@@ -87,12 +87,12 @@ function PortfolioBoxes({ p }: { p: TrackerPortfolio }) {
       title: "EMI",
       tone: "text-sky-800 bg-sky-50 border-sky-200",
       items: [
-        <Box key="c" label="EMI Client" help="emi_client" value={fmtNum(p.emi_client ?? 0)} auto={a("emi_client")} />,
-        <Box key="m" label="EMI Monthly" help="emi_monthly" value={fmtTaka(p.emi_monthly ?? 0)} />,
-        <Box key="col" label="EMI Collected" help="emi_collected" value={fmtTaka(p.emi_collected)} tone="text-sky-700" auto />,
-        <Box key="i" label="EMI Irregular" help="emi_irregular" value={fmtNum(p.emi_irregular ?? 0)} tone="text-amber-700" />,
-        <Box key="ia" label="Irregular Amount" help="emi_irregular_amount" value={fmtTaka(p.emi_irregular_amount ?? 0)} tone="text-amber-700" />,
-        <Box key="r" label="EMI Regular" help="emi_regular" value={fmtNum(p.emi_regular ?? 0)} tone="text-emerald-700" />,
+        <Box key="c" label="EMI Client" value={fmtNum(p.emi_client ?? 0)} auto={a("emi_client")} />,
+        <Box key="m" label="EMI Monthly" value={fmtTaka(p.emi_monthly ?? 0)} />,
+        <Box key="col" label="EMI Collected" value={fmtTaka(p.emi_collected)} tone="text-sky-700" auto />,
+        <Box key="i" label="EMI Irregular" value={fmtNum(p.emi_irregular ?? 0)} tone="text-amber-700" />,
+        <Box key="ia" label="Irregular Amount" value={fmtTaka(p.emi_irregular_amount ?? 0)} tone="text-amber-700" />,
+        <Box key="r" label="EMI Regular" value={fmtNum(p.emi_regular ?? 0)} tone="text-emerald-700" />,
       ],
     },
     {
@@ -132,8 +132,10 @@ function PortfolioBoxes({ p }: { p: TrackerPortfolio }) {
       {groups.map((g) => (
         <div key={g.title} className={`rounded-lg border p-1.5 ${g.tone}`}>
           <div
-            className="text-[10px] font-extrabold uppercase tracking-wider mb-1 px-0.5 cursor-help w-fit underline decoration-dotted underline-offset-2"
-            title={PERFORMANCE_HELP[g.title]}
+            className={`text-[10px] font-extrabold uppercase tracking-wider mb-1 px-0.5 w-fit ${
+              g.title !== "EMI" ? "cursor-help underline decoration-dotted underline-offset-2" : ""
+            }`}
+            title={g.title !== "EMI" ? PERFORMANCE_HELP[g.title] : undefined}
           >
             {g.title}
           </div>
@@ -466,20 +468,20 @@ export const MonthlyTrackerScreen = React.memo(function MonthlyTrackerScreen({
       <div className="p-3 space-y-3">
         {/* Row 2: header KPIs */}
         <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5 lg:grid-cols-9 text-[10px]">
-          <Box label="FB Lead" help="fb_lead" value={fmtNum(h.fb_lead)} tone="text-sky-700" />
-          <Box label="Fair Lead" help="fair_lead" value={fmtNum(h.fair_lead)} tone="text-emerald-700" />
-          <Box label="Other Lead" help="other_lead" value={fmtNum(h.other_lead)} tone="text-purple-700" />
-          <Box label="Total Lead" help="total_lead" value={fmtNum(h.total_lead)} />
-          <Box label="TWD" help="twd" value={fmtNum(h.twd)} />
+          <Box label="FB Lead" value={fmtNum(h.fb_lead)} tone="text-sky-700" />
+          <Box label="Fair Lead" value={fmtNum(h.fair_lead)} tone="text-emerald-700" />
+          <Box label="Other Lead" value={fmtNum(h.other_lead)} tone="text-purple-700" />
+          <Box label="Total Lead" value={fmtNum(h.total_lead)} />
+          <Box label="TWD" value={fmtNum(h.twd)} />
           <Box
-            label="Total Present" help="total_present"
+            label="Total Present"
             value={h.total_present !== null && h.total_present !== undefined ? fmtNum(h.total_present) : "Not set"}
             tone={h.total_present !== null && h.total_present !== undefined ? "text-slate-900" : "text-amber-600"}
           />
-          <Box label="Monthly Target" help="monthly_target" value={fmtTaka(h.monthly_target)} />
-          <Box label="Collected (NS+TB+EMI)" help="collected" value={fmtTaka(collected)} tone="text-emerald-700" />
+          <Box label="Monthly Target" value={fmtTaka(h.monthly_target)} />
+          <Box label="Collected (NS+TB+EMI)" value={fmtTaka(collected)} tone="text-emerald-700" />
           <Box
-            label="Achievement" help="achievement"
+            label="Achievement"
             value={`${achPct}%`}
             tone={achPct >= 100 ? "text-emerald-700" : achPct >= 50 ? "text-amber-700" : "text-rose-700"}
           />

@@ -41,6 +41,20 @@ import {
   formatEmployeeId,
 } from "@/lib/utils";
 
+/** Call Time with seconds: call-sheet minutes + dialer-recorded seconds. */
+function formatCallTime(summary?: { total_call_duration_minutes?: number; call_log_seconds?: number }): string {
+  const logSec = summary?.call_log_seconds ?? 0;
+  const sheetMin = Math.max(0, (summary?.total_call_duration_minutes ?? 0) - Math.round(logSec / 60));
+  const sec = sheetMin * 60 + logSec;
+  if (sec <= 0) return "0m";
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  if (h) return m ? `${h}h ${m}m` : `${h}h`;
+  if (m) return s ? `${m}m ${s}s` : `${m}m`;
+  return `${s}s`;
+}
+
 interface DetailedReportRow extends Report {
   summary?: {
     total_dialed?: number;
@@ -48,6 +62,8 @@ interface DetailedReportRow extends Report {
     total_connected?: number;
     total_calls_connected?: number;
     total_call_duration_minutes?: number;
+    /** dialer-recorded lead call time that day (already included, rounded, in total_call_duration_minutes) */
+    call_log_seconds?: number;
     total_meeting_duration_minutes?: number;
     total_meeting_time_minutes?: number;
     total_outdoor_visits?: number;
@@ -802,7 +818,6 @@ function ReportsContent() {
                 {filteredReports.map((report) => {
                   const dialed = report.summary?.total_calls_dialed ?? report.summary?.total_dialed ?? 0;
                   const connected = report.summary?.total_calls_connected ?? report.summary?.total_connected ?? 0;
-                  const callDur = report.summary?.total_call_duration_minutes ?? 0;
                   const outdoorVisits = report.summary?.total_outdoor_visits ?? 0;
                   const collection = report.summary?.actual_collection_bdt ?? report.summary?.total_actual_collection ?? 0;
                   const commitment = report.summary?.commitments_bdt ?? (
@@ -864,7 +879,7 @@ function ReportsContent() {
                         <div>
                           <p className="text-[10px] font-medium text-slate-500 uppercase tracking-tight">Call Time</p>
                           <p className="text-xs font-bold text-slate-900 mt-0.5">
-                            {formatMinutes(callDur)}
+                            {formatCallTime(report.summary)}
                           </p>
                         </div>
                         <div>
@@ -1044,7 +1059,7 @@ function ReportsContent() {
                         {report.summary?.total_calls_connected ?? report.summary?.total_connected ?? 0}
                       </td>
                       <td className="py-3 px-3 text-right text-slate-600">
-                        {formatMinutes(report.summary?.total_call_duration_minutes)}
+                        {formatCallTime(report.summary)}
                       </td>
                       <td className="py-3 px-3 text-right text-slate-600">
                         {formatMinutes(report.summary?.total_meeting_time_minutes ?? report.summary?.total_meeting_duration_minutes)}

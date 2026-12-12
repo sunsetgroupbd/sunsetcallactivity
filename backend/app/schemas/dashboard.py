@@ -98,7 +98,10 @@ class ReportSummary(BaseModel):
     total_dialed: int = 0
     total_connected: int = 0
     connection_rate_pct: Optional[Decimal] = None
+    # Call sheet minutes + dialer-recorded lead call time (rounded to minutes)
     total_call_duration_minutes: int = 0
+    # Dialer-recorded lead call time for the day, in seconds (see Call Logs page)
+    call_log_seconds: int = 0
 
     # Red flag indicator (total_dialed < 150 per day)
     is_red_flag: bool = False

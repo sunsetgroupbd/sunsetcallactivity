@@ -237,6 +237,27 @@ class DashboardService:
             "monthly_emi_target": emi_base * Decimal("30") if emi_base is not None else None,
         }
 
+    async def _call_log_seconds(self, employee_id: int, day: date) -> int:
+        """Sum of dialer-recorded call durations (lead call logs) for one employee on one Dhaka day."""
+        from datetime import datetime, time, timezone
+        from zoneinfo import ZoneInfo
+
+        from sqlalchemy import func
+
+        from app.models.lead import LeadCallLog
+
+        tz = ZoneInfo("Asia/Dhaka")
+        start = datetime.combine(day, time.min, tzinfo=tz).astimezone(timezone.utc)
+        end = datetime.combine(day + timedelta(days=1), time.min, tzinfo=tz).astimezone(timezone.utc)
+        total = (await self.db.execute(
+            select(func.coalesce(func.sum(LeadCallLog.call_duration_seconds), 0)).where(
+                LeadCallLog.caller_id == employee_id,
+                LeadCallLog.called_at >= start,
+                LeadCallLog.called_at < end,
+            )
+        )).scalar_one()
+        return int(total or 0)
+
     async def get_report_summary(
         self, report_id: int
     ) -> Optional[ReportSummary]:
@@ -265,6 +286,9 @@ class DashboardService:
         total_dialed = _sum_int(call_entries, "total_dialed")
         total_connected = _sum_int(call_entries, "total_connected")
         total_call_dur = _sum_int(call_entries, "total_duration_minutes")
+        # Plus the time recorded by the dialer for this employee's lead calls that day
+        call_log_seconds = await self._call_log_seconds(report.employee_id, report.report_date)
+        total_call_dur += (call_log_seconds + 30) // 60
         call_slot_10 = _sum_int(call_entries, "slot_10am_1pm")
         call_slot_2 = _sum_int(call_entries, "slot_2pm_5pm")
         call_slot_5 = _sum_int(call_entries, "slot_5pm_6pm")
@@ -453,6 +477,7 @@ class DashboardService:
             total_connected=total_connected,
             connection_rate_pct=connection_rate,
             total_call_duration_minutes=total_call_dur,
+            call_log_seconds=call_log_seconds,
             is_red_flag=is_red_flag,
             red_flag_reason=red_flag_reason,
             call_slots=SlotBreakdown(

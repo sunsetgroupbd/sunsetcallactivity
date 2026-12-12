@@ -51,3 +51,31 @@ async def test_call_logs_by_dhaka_day_and_employee(client, db, admin_user, emplo
 
     r = await client.get("/api/v1/call-logs?date_from=2026-12-11&date_to=2026-12-12", headers=ah)
     assert r.json()["summary"]["calls"] == 4
+
+
+@pytest.mark.asyncio
+async def test_report_summary_call_time_includes_dialer_time(client, db, admin_user, employee_user, no_commit):
+    from app.models.report import DailyActivityReport, ReportStatus
+    from tests.conftest import admin_headers
+
+    lead = Lead(name="CT Lead", phone="01700000098", source="fb_lead", status="p",
+                assigned_to_id=employee_user.id, lead_date=date(2026, 12, 12))
+    report = DailyActivityReport(employee_id=employee_user.id, report_date=date(2026, 12, 12),
+                                 status=ReportStatus.SUBMITTED)
+    db.add_all([lead, report])
+    await db.flush()
+    db.add_all([
+        LeadCallLog(lead_id=lead.id, caller_id=employee_user.id, to_status="p",
+                    called_at=datetime(2026, 12, 12, 4, 0, tzinfo=timezone.utc), call_duration_seconds=100),
+        LeadCallLog(lead_id=lead.id, caller_id=employee_user.id, to_status="hp",
+                    called_at=datetime(2026, 12, 12, 5, 0, tzinfo=timezone.utc), call_duration_seconds=50),
+        # next Dhaka day — not counted
+        LeadCallLog(lead_id=lead.id, caller_id=employee_user.id, to_status="nr",
+                    called_at=datetime(2026, 12, 12, 19, 0, tzinfo=timezone.utc), call_duration_seconds=600),
+    ])
+    await db.flush()
+
+    r = await client.get(f"/api/v1/reports/{report.id}/summary", headers=await admin_headers(client, admin_user))
+    assert r.status_code == 200, r.text
+    assert r.json()["call_log_seconds"] == 150
+    assert r.json()["total_call_duration_minutes"] == 3  # 150s rounds to 3 min

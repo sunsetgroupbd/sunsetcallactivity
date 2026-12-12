@@ -17,6 +17,7 @@ from app.api.v1.endpoints import (
     teams,
     crm,
     lead_workflow,
+    monthly_tracker,
 )
 
 api_router = APIRouter()
@@ -34,3 +35,4 @@ api_router.include_router(notices.router)
 api_router.include_router(teams.router)
 api_router.include_router(crm.router)
 api_router.include_router(lead_workflow.router, prefix="/leads-workflow")
+api_router.include_router(monthly_tracker.router)

@@ -314,7 +314,10 @@ export function LeadDialingDashboard({
   const pendingCallRef = useRef<{
     lead: WorkflowLead;
     startedAt: number;
+    channel: "phone" | "whatsapp";
   } | null>(null);
+  // Channel of the call whose outcome modal is open (WhatsApp calls count as WP Calls)
+  const activeCallChannelRef = useRef<"phone" | "whatsapp">("phone");
 
   // ─── 1. Fetch Summary Counts ───────────────────────────────────────────────
   const fetchSummary = useCallback(async () => {
@@ -398,6 +401,7 @@ export function LeadDialingDashboard({
         pendingCallRef.current = null;
 
         // Open After-Call Status Modal automatically
+        activeCallChannelRef.current = pending.channel;
         setActiveCallLead(pending.lead);
         setSelectedOutcomeStatus(pending.lead.status || "fup");
         setCallDurationSeconds(elapsed > 0 ? elapsed : undefined);
@@ -433,6 +437,7 @@ export function LeadDialingDashboard({
     pendingCallRef.current = {
       lead,
       startedAt: Date.now(),
+      channel: "phone",
     };
 
     // Open phone's native dialer
@@ -458,6 +463,7 @@ export function LeadDialingDashboard({
     pendingCallRef.current = {
       lead,
       startedAt: Date.now(),
+      channel: "whatsapp",
     };
 
     window.open(`https://wa.me/${waNumber}`, "_blank", "noopener,noreferrer");
@@ -480,6 +486,7 @@ export function LeadDialingDashboard({
 
   // Manual Trigger in case auto-return is missed
   const handleOpenOutcomeManually = (lead: WorkflowLead) => {
+    activeCallChannelRef.current = "phone";
     setActiveCallLead(lead);
     setSelectedOutcomeStatus(lead.status || "fup");
     setCallDurationSeconds(undefined);
@@ -503,6 +510,7 @@ export function LeadDialingDashboard({
         new_status: selectedOutcomeStatus,
         call_duration_seconds: callDurationSeconds,
         notes: callNotes.trim() || undefined,
+        channel: activeCallChannelRef.current,
       });
 
       // Show success toast

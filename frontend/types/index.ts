@@ -916,6 +916,8 @@ export interface LeadCallOutcomePayload {
   new_status: WorkflowLeadStatus;
   call_duration_seconds?: number;
   notes?: string;
+  /** "whatsapp" when dialed through WhatsApp — counted as WP Calls in the Monthly Tracker */
+  channel?: "phone" | "whatsapp";
 }
 
 export interface CreateLeadPayload {

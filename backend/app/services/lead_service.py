@@ -257,6 +257,7 @@ class LeadService:
             executive_id=current_user.id,
             lead_source=lead.source,
             new_status=new_status,
+            via_whatsapp=(outcome.channel or "").lower().strip() == "whatsapp",
         )
 
         await self.db.commit()
@@ -419,6 +420,7 @@ class LeadService:
         executive_id: int,
         lead_source: str,
         new_status: str,
+        via_whatsapp: bool = False,
     ) -> None:
         """
         Automatically increments dial counts, time slots, and status breakdown
@@ -438,6 +440,9 @@ class LeadService:
             )
             self.db.add(report)
             await self.db.flush()
+
+        if via_whatsapp:
+            report.whatsapp_call_count = (report.whatsapp_call_count or 0) + 1
 
         # 2. Map lead source to CallActivityEntry lead_category
         category_name = self._map_source_to_call_category(lead_source)

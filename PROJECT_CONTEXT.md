@@ -268,6 +268,23 @@ Mirrors the management Excel sheet. Layout: Group → C.O. group (C.O. as first 
 * Metrics: new sales, EMI, total collection, total/fair/FB leads, HP/P/FUP, outdoor visits, indoor CX, total calls, sold (fair/FB/other), GL, hold, cancel, admin notes.
 * Used by the **Employee Performance & Collection Report** (Section 1 milestones + Section 2 customer ledger + 3-month history, Excel export, print view).
 
+### N. Monthly Tracker / Scorecard (`/reports/monthly-tracker`, Admin & Sub-Admin)
+Replaces the Performance & Collection report in the sidebar (old route still reachable). Matches the paper template "Monthly Tracker | Sunset Group": one employee per A4 landscape page.
+* **Service**: `backend/app/services/monthly_tracker_service.py`; endpoints `backend/app/api/v1/endpoints/monthly_tracker.py` (`GET /monthly-tracker?month=YYYY-MM&employee_id=`, `GET|PUT /monthly-tracker/inputs`, `PUT /monthly-tracker/twd`).
+* **TWD** (total working days) is stored in `app_settings` namespace `scorecard`, key `twd:YYYY-MM`; default **26**.
+* **Admin-only inputs** (`/reports/monthly-tracker/inputs`), tables created by `ensure_columns` on startup:
+  * `scorecard_monthly_inputs`: Total Present, EMI Client/Monthly/Irregular/Irregular Amount, TB/IRTB/CTB codes. A blank value falls back to the auto value where one exists (EMI Client, TB-CL-QNTY, TB-SH-Col).
+  * `scorecard_checkpoint_inputs`: Sheet Score 0–10, Hold, Cancel per checkpoint day (5, 10, 15, 20, 25, month end).
+  * `scorecard_client_plan_inputs`: Project, Package, Unit, In/Out Plan, Date-1, Date-2 per customer (key `p:<last 10 phone digits>` or `n:<name>`).
+* **Auto from entries**: FB/Fair/Other/Total leads (owned workflow leads), monthly target (`DailyTargets` × 30), New Sales / TB / EMI, HP/P/Fup (live leads for the running month, otherwise the last call-sheet snapshot), total calls, WP calls (`daily_activity_reports.whatsapp_call_count`, counted when a lead is dialed via WhatsApp: `channel: "whatsapp"` on call-outcome), WP text, indoor/outdoor done, sold from Fair/FB/Other (phone match against lead source), EMI collected, collection plan rows (Paid = collections this month, Unpaid = commitments due this month).
+* **Scores** (each capped, total capped at 100):
+  * Sales 50 = (New Sales + TB + EMI) ÷ monthly target × 50.
+  * Call 20 = calls part 16 (target 220 × elapsed working days − 13.75 per Indoor − 27.5 per Outdoor) + WP part 4 (target 30 texts × elapsed working days). Working days skip Fridays and are capped at TWD.
+  * Indoor 10 = indoor ÷ TWD × 10. Outdoor 5 = outdoor ÷ TWD × 5. Attendance 5 = Total Present ÷ TWD × 5.
+  * Sheet 10 = average of the admin checkpoint scores given so far.
+* **Plan**: Expected = (Paid + Unpaid) × Prob% (Prob = commitment percentage of the earliest due commitment; 100% when only paid).
+* Frontend: `components/reports/monthly-tracker-sheet.tsx` (shared layout), `app/reports/monthly-tracker/{page,print/page,inputs/page}.tsx`, `types/monthly-tracker.ts`. Tests: `backend/tests/test_monthly_tracker.py`.
+
 ---
 
 ## 5. Somikoron CRM Integration (Admin & Sub-Admin only)
@@ -490,6 +507,7 @@ Other tables: `daily_targets` (see §4F), `notices`, `app_settings` (namespace/k
 | `/reports` | `app/reports/page.tsx` | All | Paginated report history, search, filter pills, CSV export. |
 | `/reports/print` & `/reports/[id]/print` | | All | Multi-day summary (7/30-day, yearly) and single daily report vouchers. |
 | `/reports/performance-collection` (+ `/print`) | | Admin & Sub-Admin | Employee Performance & Collection Report, milestone session entry, customer ledger, Excel export. |
+| `/reports/monthly-tracker` (+ `/print`, `/inputs`) | | Admin & Sub-Admin | Monthly Tracker scorecard (one A4 landscape page per employee) and the admin inputs page. See §4.N. |
 | `/reports/executive-collection` (+ `/print`) | | Admin & Sub-Admin | Executive-wise Collection Sheet (Groups → C.O. groups → Executives), frozen columns, mobile cards, A4 landscape print. |
 | `/lead-pipeline` | `app/lead-pipeline/page.tsx` | Admin & Sub-Admin | CRM Lead Pipeline & Distribution command center. |
 | `/leads` | `app/leads/page.tsx` | Admin & Sub-Admin | CRM Leads Directory, full sync, phone index, CSV deduplication, lead transfer. |
@@ -510,6 +528,7 @@ Shared frontend modules: `lib/api.ts` (API client), `lib/auth-context.tsx`, `lib
 |---|---|---|
 | `/auth` | `auth.py` | `login`, `refresh`, `logout`, `me`, `change-password` |
 | `/reports` | `reports.py` | CRUD, `by-date/{date}`, `{id}/submit`, `{id}/reopen`, `{id}/summary`, `employee-performance-collection`, `executive-collection`, `customer-detail`, `milestone-checkpoints` (GET/POST/DELETE) |
+| `/monthly-tracker` | `monthly_tracker.py` | report, `inputs` (GET/PUT), `twd` (PUT); admin only |
 | `/reports/{id}/calls` | `calls.py` | GET/PUT entries, `carry-forward` |
 | `/reports/{id}/meetings`, `/meetings/*`, `/fair/*`, `/outdoor-logs` | `meetings.py` | meeting sheet, live meeting start/end, fair start/return, outdoor log CRUD |
 | `/reports/{id}/sales-collections`, `/sales-collections/*` | `sales_collections.py` | entries, commitments pipeline |

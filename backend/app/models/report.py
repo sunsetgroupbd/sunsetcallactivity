@@ -46,6 +46,10 @@ class DailyActivityReport(Base):
     whatsapp_package_text_count: Mapped[int] = mapped_column(
         Integer, default=0, server_default="0", nullable=False
     )
+    # Lead calls placed through the WhatsApp button (also counted in total dialed)
+    whatsapp_call_count: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[ReportStatus] = mapped_column(
         Enum(ReportStatus, name="reportstatus"),

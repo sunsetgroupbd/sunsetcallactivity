@@ -10,6 +10,7 @@ class LeadCallOutcome(BaseModel):
     new_status: str = Field(..., description="Target status: hp, p, fup, ni, nr")
     call_duration_seconds: Optional[int] = Field(None, ge=0)
     notes: Optional[str] = None
+    channel: Optional[str] = Field(None, description="'phone' (default) or 'whatsapp'")
 
 
 class LeadCreate(BaseModel):

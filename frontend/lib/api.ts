@@ -52,6 +52,11 @@ import {
   MeetingEndPayload,
   OutdoorVisitCreatePayload,
 } from "@/types";
+import type {
+  MonthlyTrackerResponse,
+  TrackerInputsResponse,
+  TrackerInputsSave,
+} from "@/types/monthly-tracker";
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000/api/v1";
@@ -1393,6 +1398,34 @@ export const api = {
   },
   get leads() {
     return this.leadWorkflow;
+  },
+
+  // ─── Monthly Tracker (per-employee scorecard) ───────────────────────────────
+  monthlyTracker: {
+    get: async (month: string, employeeId?: number): Promise<MonthlyTrackerResponse> => {
+      const q = new URLSearchParams({ month });
+      if (employeeId) q.set("employee_id", String(employeeId));
+      return request<MonthlyTrackerResponse>(`/monthly-tracker?${q.toString()}`);
+    },
+    getInputs: async (month: string, employeeId: number): Promise<TrackerInputsResponse> => {
+      const q = new URLSearchParams({ month, employee_id: String(employeeId) });
+      return request<TrackerInputsResponse>(`/monthly-tracker/inputs?${q.toString()}`);
+    },
+    saveInputs: async (payload: TrackerInputsSave): Promise<TrackerInputsResponse> => {
+      return request<TrackerInputsResponse>(`/monthly-tracker/inputs`, {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+    },
+    saveTwd: async (
+      month: string,
+      twd: number | null
+    ): Promise<{ month: string; twd: number; twd_is_default: boolean }> => {
+      return request(`/monthly-tracker/twd`, {
+        method: "PUT",
+        body: JSON.stringify({ month, twd }),
+      });
+    },
   },
 };
 

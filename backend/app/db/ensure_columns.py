@@ -29,6 +29,20 @@ async def ensure_schema_updates(engine: AsyncEngine, is_sqlite: bool) -> None:
                         except Exception as e:
                             logger.warning("Error adding %s to sales_collection_entries: %s", col_name, e)
 
+                # Daily report counters (WhatsApp calls dialed)
+                result_reports = await conn.execute(text("PRAGMA table_info(daily_activity_reports)"))
+                report_cols = {row[1] for row in result_reports.fetchall()}
+                for col_name, col_type in [
+                    ("whatsapp_package_text_count", "INTEGER NOT NULL DEFAULT 0"),
+                    ("whatsapp_call_count", "INTEGER NOT NULL DEFAULT 0"),
+                ]:
+                    if report_cols and col_name not in report_cols:
+                        try:
+                            await conn.execute(text(f"ALTER TABLE daily_activity_reports ADD COLUMN {col_name} {col_type}"))
+                            logger.info("Added %s to daily_activity_reports", col_name)
+                        except Exception as e:
+                            logger.warning("Error adding %s to daily_activity_reports: %s", col_name, e)
+
                 # Ensure users.phone, users.designation, users.team_id, users.reporting_manager_id, users.client_share_count exist
                 result_users = await conn.execute(text("PRAGMA table_info(users)"))
                 user_cols = {row[1] for row in result_users.fetchall()}
@@ -258,6 +272,7 @@ async def ensure_schema_updates(engine: AsyncEngine, is_sqlite: bool) -> None:
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS client_share_count INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMPTZ",
             "ALTER TABLE daily_activity_reports ADD COLUMN IF NOT EXISTS whatsapp_package_text_count INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE daily_activity_reports ADD COLUMN IF NOT EXISTS whatsapp_call_count INTEGER NOT NULL DEFAULT 0",
             """
             DO $$
             DECLARE
@@ -616,3 +631,26 @@ async def ensure_schema_updates(engine: AsyncEngine, is_sqlite: bool) -> None:
                 await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_cpi_phone_norm ON crm_phone_index(phone_normalized);"))
     except Exception as e:
         logger.warning("Could not ensure leads tables: %s", e)
+
+    # Monthly Tracker (scorecard) admin-input tables — created from the ORM models
+    # so the same DDL works on SQLite and PostgreSQL.
+    try:
+        from app.models.scorecard import (
+            ScorecardCheckpointInput,
+            ScorecardClientPlanInput,
+            ScorecardMonthlyInput,
+        )
+
+        scorecard_tables = [
+            ScorecardMonthlyInput.__table__,
+            ScorecardCheckpointInput.__table__,
+            ScorecardClientPlanInput.__table__,
+        ]
+        async with engine.begin() as conn:
+            await conn.run_sync(
+                lambda sync_conn: ScorecardMonthlyInput.metadata.create_all(
+                    sync_conn, tables=scorecard_tables, checkfirst=True
+                )
+            )
+    except Exception as e:
+        logger.warning("Could not ensure scorecard tables: %s", e)

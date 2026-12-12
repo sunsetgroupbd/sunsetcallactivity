@@ -58,8 +58,14 @@ function KV({
   );
 }
 
+/** EMI / TB / IRTB / CTB boxes show 0 when nothing is entered, like the paper template. */
+function num0(v: number | null | undefined): string {
+  return num(v ?? 0);
+}
+
 function PortfolioRow({ p }: { p: TrackerPortfolio }) {
   const a = (f: string) => p.auto_fields.includes(f);
+  const num = num0;
   return (
     <table className="w-full border-collapse table-fixed">
       <tbody>

@@ -219,7 +219,7 @@ export default function PerformanceInputsPage() {
             className="h-9 rounded-md border border-slate-300 px-2 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-green-600"
           />
           <TrackerEmployeeSelect employees={employees} value={employeeId} onChange={setEmployeeId} />
-          <div className="ml-auto flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1">
+          <div className="w-full sm:w-auto sm:ml-auto flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1">
             <label className="text-[11px] font-bold text-slate-700">TWD ({month})</label>
             <input
               type="number"

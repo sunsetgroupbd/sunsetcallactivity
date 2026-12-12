@@ -507,6 +507,7 @@ Other tables: `daily_targets` (see §4F), `notices`, `app_settings` (namespace/k
 | `/onboarded-leads` | `app/onboarded-leads/page.tsx` + `components/leads/onboarded-leads-view.tsx` | All | Onboarded leads list with webhook status, retry & bulk resend. |
 | `/reports` | `app/reports/page.tsx` | All | Paginated report history, search, filter pills, CSV export. |
 | `/reports/print` & `/reports/[id]/print` | | All | Multi-day summary (7/30-day, yearly) and single daily report vouchers. |
+| `/call-logs` | `app/call-logs/page.tsx` | Admin & Sub-Admin | Every lead call (date range, employee, search) with the duration recorded at call time (`lead_call_logs.call_duration_seconds` = time from dial until the caller returned to the app), plus calls / total / average. Not used in any report. |
 | `/reports/performance` (+ `/print`, `/inputs`) | | Admin & Sub-Admin | Performance Report scorecard (one A4 landscape page per employee) and the admin inputs page. See §4.N. |
 | `/reports/executive-collection` (+ `/print`) | | Admin & Sub-Admin | Executive-wise Collection Sheet (Groups → C.O. groups → Executives), frozen columns, mobile cards, A4 landscape print. |
 | `/lead-pipeline` | `app/lead-pipeline/page.tsx` | Admin & Sub-Admin | CRM Lead Pipeline & Distribution command center. |
@@ -528,6 +529,7 @@ Shared frontend modules: `lib/api.ts` (API client), `lib/auth-context.tsx`, `lib
 |---|---|---|
 | `/auth` | `auth.py` | `login`, `refresh`, `logout`, `me`, `change-password` |
 | `/reports` | `reports.py` | CRUD, `by-date/{date}`, `{id}/submit`, `{id}/reopen`, `{id}/summary`, `employee-performance-collection`, `executive-collection`, `customer-detail`, `milestone-checkpoints` (GET/POST/DELETE) |
+| `/call-logs` | `call_logs.py` | `GET ?date_from&date_to&employee_id` (Dhaka days, newest first, max 2,000 rows); admin only |
 | `/monthly-tracker` | `monthly_tracker.py` | report, `inputs` (GET/PUT), `twd` (PUT); admin only |
 | `/reports/{id}/calls` | `calls.py` | GET/PUT entries, `carry-forward` |
 | `/reports/{id}/meetings`, `/meetings/*`, `/fair/*`, `/outdoor-logs` | `meetings.py` | meeting sheet, live meeting start/end, fair start/return, outdoor log CRUD |

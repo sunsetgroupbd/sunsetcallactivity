@@ -57,6 +57,7 @@ import type {
   TrackerInputsResponse,
   TrackerInputsSave,
 } from "@/types/monthly-tracker";
+import type { CallLogListResponse } from "@/types/call-logs";
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000/api/v1";
@@ -1401,6 +1402,15 @@ export const api = {
   },
 
   // ─── Monthly Tracker (per-employee scorecard) ───────────────────────────────
+  // ─── Call Logs (admin: every call with recorded duration) ───────────────────
+  callLogs: {
+    list: async (params: { date_from: string; date_to: string; employee_id?: number }): Promise<CallLogListResponse> => {
+      const q = new URLSearchParams({ date_from: params.date_from, date_to: params.date_to });
+      if (params.employee_id) q.set("employee_id", String(params.employee_id));
+      return request<CallLogListResponse>(`/call-logs?${q.toString()}`);
+    },
+  },
+
   monthlyTracker: {
     get: async (month: string, employeeId?: number): Promise<MonthlyTrackerResponse> => {
       const q = new URLSearchParams({ month });

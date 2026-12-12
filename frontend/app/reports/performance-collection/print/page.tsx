@@ -33,6 +33,8 @@ function PrintablePerformanceCollectionContent() {
   const monthParam = searchParams.get("month") || "";
   const employeeIdParam = searchParams.get("employee_id") || "";
   const leadStatusParam = searchParams.get("lead_status") || "";
+  const dateFromParam = searchParams.get("date_from") || "";
+  const dateToParam = searchParams.get("date_to") || "";
 
   const [selectedMonth, setSelectedMonth] = useState<string>(monthParam);
   const [report, setReport] = useState<PerformanceCollectionReportResponse | null>(null);
@@ -113,6 +115,8 @@ function PrintablePerformanceCollectionContent() {
         month: selectedMonth,
         employee_id: employeeIdParam ? Number(employeeIdParam) : undefined,
         lead_status: leadStatusParam || undefined,
+        date_from: dateFromParam || undefined,
+        date_to: dateToParam || undefined,
       });
       setReport(data);
     } catch (err: unknown) {
@@ -124,7 +128,7 @@ function PrintablePerformanceCollectionContent() {
     } finally {
       setLoading(false);
     }
-  }, [selectedMonth, employeeIdParam, leadStatusParam]);
+  }, [selectedMonth, employeeIdParam, leadStatusParam, dateFromParam, dateToParam]);
 
   useEffect(() => {
     if (!authLoading) {
@@ -360,8 +364,12 @@ function PrintablePerformanceCollectionContent() {
 
             <div className="text-left sm:text-right text-[11px] text-slate-600 space-y-0.5 print:text-[10px] print:text-right">
               <div>
-                <span className="font-semibold text-slate-700">Billing Month: </span>
-                <span className="font-bold text-slate-900 font-mono text-xs">{selectedMonth}</span>
+                <span className="font-semibold text-slate-700">
+                  {report.is_partial_period ? "Period: " : "Billing Month: "}
+                </span>
+                <span className="font-bold text-slate-900 font-mono text-xs">
+                  {report.is_partial_period ? report.month : selectedMonth}
+                </span>
               </div>
               <div>
                 <span className="font-semibold text-slate-700">Scope: </span>
@@ -394,7 +402,9 @@ function PrintablePerformanceCollectionContent() {
               <div className="text-base font-bold text-slate-900">
                 ৳{formatMoney(report.summary.total_target)}
               </div>
-              <div className="text-[10px] text-slate-500">Monthly Goal</div>
+              <div className="text-[10px] text-slate-500">
+                {report.is_partial_period ? `Goal for ${report.period_days} day(s)` : "Monthly Goal"}
+              </div>
             </div>
 
             {/* Box 2: New Sales */}

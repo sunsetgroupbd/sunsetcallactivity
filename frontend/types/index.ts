@@ -706,6 +706,9 @@ export interface PerformanceCollectionReportResponse {
   month: string;
   date_from: string;
   date_to: string;
+  /** true for a Daily / Date-range view: targets cover only period_days */
+  is_partial_period?: boolean;
+  period_days?: number;
   monthly_performances: EmployeeMonthlyPerformance[];
   customer_collections: CustomerCollectionItem[];
   company_intervals?: PerformanceIntervalSummary[];

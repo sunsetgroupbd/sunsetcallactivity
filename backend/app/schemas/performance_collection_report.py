@@ -152,6 +152,9 @@ class PerformanceCollectionReportResponse(BaseModel):
     month: str
     date_from: date
     date_to: date
+    # True for a daily / custom date-range view (targets are scaled to period_days)
+    is_partial_period: bool = False
+    period_days: int = 0
     monthly_performances: List[EmployeeMonthlyPerformance] = Field(default_factory=list)
     customer_collections: List[CustomerCollectionItem] = Field(default_factory=list)
     summary: PerformanceCollectionSummaryTotals

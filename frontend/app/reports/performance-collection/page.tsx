@@ -8,7 +8,7 @@ import { api } from "@/lib/api";
 import { exportPerformanceCollectionToCSV } from "@/lib/export-performance-collection";
 import { DashboardLayout } from "@/components/layout/dashboard-layout";
 import { TakaIcon } from "@/components/ui";
-import { formatEmployeeId } from "@/lib/utils";
+import { formatEmployeeId, getDhakaToday } from "@/lib/utils";
 import type {
   PerformanceCollectionReportResponse,
   EmployeeMonthlyPerformance,
@@ -64,6 +64,11 @@ function PerformanceCollectionReportContent() {
 
   // Filter States - deferred to avoid SSR prerender time instability
   const [selectedMonth, setSelectedMonth] = useState<string>("");
+  // Period: whole month, one day, or a date range inside one month
+  const [periodMode, setPeriodMode] = useState<"month" | "day" | "range">("month");
+  const [selectedDay, setSelectedDay] = useState<string>("");
+  const [rangeFrom, setRangeFrom] = useState<string>("");
+  const [rangeTo, setRangeTo] = useState<string>("");
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>("");
   const [selectedLeadStatus, setSelectedLeadStatus] = useState<string>("");
   const [searchQuery, setSearchQuery] = useState<string>("");
@@ -119,8 +124,17 @@ function PerformanceCollectionReportContent() {
   }, [empComboboxOpen]);
 
   useEffect(() => {
-    setSelectedMonth(new Date().toISOString().slice(0, 7));
+    const today = getDhakaToday();
+    setSelectedMonth(today.slice(0, 7));
+    setSelectedDay(today);
+    setRangeFrom(`${today.slice(0, 7)}-01`);
+    setRangeTo(today);
   }, []);
+
+  // Dates sent to the API (undefined = whole month)
+  const periodFrom = periodMode === "day" ? selectedDay : periodMode === "range" ? rangeFrom : "";
+  const periodTo = periodMode === "day" ? selectedDay : periodMode === "range" ? rangeTo : "";
+  const periodQuery = periodFrom && periodTo ? `&date_from=${periodFrom}&date_to=${periodTo}` : "";
 
   // Data & Loading States
   const [report, setReport] = useState<PerformanceCollectionReportResponse | null>(null);
@@ -494,6 +508,8 @@ function PerformanceCollectionReportContent() {
         month: selectedMonth,
         employee_id: selectedEmployeeId ? Number(selectedEmployeeId) : undefined,
         lead_status: selectedLeadStatus || undefined,
+        date_from: periodFrom || undefined,
+        date_to: periodTo || undefined,
       });
       setReport(data);
     } catch (err: unknown) {
@@ -513,7 +529,7 @@ function PerformanceCollectionReportContent() {
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authLoading, user, canAccess, selectedMonth, selectedEmployeeId, selectedLeadStatus]);
+  }, [authLoading, user, canAccess, selectedMonth, selectedEmployeeId, selectedLeadStatus, periodFrom, periodTo]);
 
   // Client-side search filtering on customer records
   const customerCollections = report?.customer_collections;
@@ -612,10 +628,18 @@ function PerformanceCollectionReportContent() {
             </div>
             <div>
               <h2 className="text-base sm:text-lg font-bold text-slate-900 leading-tight">
-                Monthly Performance & Ledger
+                {periodMode === "day" ? "Daily" : periodMode === "range" ? "Date-range" : "Monthly"} Performance & Ledger
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Active Cycle: <span className="font-semibold text-emerald-800">{selectedMonth || "Loading..."}</span>
+                {periodMode === "month" ? "Active Cycle" : "Period"}:{" "}
+                <span className="font-semibold text-emerald-800">
+                  {periodMode === "month" ? selectedMonth || "Loading..." : report?.month || "Loading..."}
+                </span>
+                {report?.is_partial_period && (
+                  <span className="ml-1 text-slate-500">
+                    • target for {report.period_days} day(s) • milestones shown in Monthly view only
+                  </span>
+                )}
               </p>
             </div>
           </div>
@@ -632,7 +656,7 @@ function PerformanceCollectionReportContent() {
             </button>
 
             <Link
-              href={`/reports/performance-collection/print?month=${selectedMonth}&employee_id=${selectedEmployeeId}&lead_status=${selectedLeadStatus}`}
+              href={`/reports/performance-collection/print?month=${selectedMonth}&employee_id=${selectedEmployeeId}&lead_status=${selectedLeadStatus}${periodQuery}`}
               target="_blank"
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 shadow-2xs transition"
               title="Print or Save as Official PDF Report"
@@ -662,15 +686,73 @@ function PerformanceCollectionReportContent() {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {/* Month Selector */}
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Select Month
-              </label>
-              <input
-                type="month"
-                value={selectedMonth}
-                onChange={(e) => setSelectedMonth(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 font-medium focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600 shadow-2xs"
-              />
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-semibold text-slate-700">Report Period</label>
+                <div className="inline-flex rounded-md border border-slate-300 bg-slate-100 p-0.5 text-[10px] font-bold">
+                  {(["month", "day", "range"] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => {
+                        setPeriodMode(m);
+                        if (m === "day" && selectedDay) setSelectedMonth(selectedDay.slice(0, 7));
+                        if (m === "range" && rangeFrom) setSelectedMonth(rangeFrom.slice(0, 7));
+                      }}
+                      className={`px-2 py-0.5 rounded ${
+                        periodMode === m ? "bg-white text-emerald-800 shadow-2xs" : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      {m === "month" ? "Monthly" : m === "day" ? "Daily" : "Range"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {periodMode === "month" && (
+                <input
+                  type="month"
+                  value={selectedMonth}
+                  onChange={(e) => setSelectedMonth(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 font-medium focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600 shadow-2xs"
+                />
+              )}
+              {periodMode === "day" && (
+                <input
+                  type="date"
+                  value={selectedDay}
+                  onChange={(e) => {
+                    if (!e.target.value) return;
+                    setSelectedDay(e.target.value);
+                    setSelectedMonth(e.target.value.slice(0, 7));
+                  }}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 font-medium focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600 shadow-2xs"
+                />
+              )}
+              {periodMode === "range" && (
+                <div className="flex items-center gap-1">
+                  <input
+                    type="date"
+                    value={rangeFrom}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      if (!v) return;
+                      setRangeFrom(v);
+                      setSelectedMonth(v.slice(0, 7));
+                      // keep the range inside one month
+                      if (!rangeTo || rangeTo.slice(0, 7) !== v.slice(0, 7) || rangeTo < v) setRangeTo(v);
+                    }}
+                    className="w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs text-slate-800 font-medium focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600 shadow-2xs"
+                  />
+                  <span className="text-xs text-slate-500">–</span>
+                  <input
+                    type="date"
+                    value={rangeTo}
+                    min={rangeFrom}
+                    max={rangeFrom ? `${rangeFrom.slice(0, 7)}-${String(new Date(Number(rangeFrom.slice(0, 4)), Number(rangeFrom.slice(5, 7)), 0).getDate()).padStart(2, "0")}` : undefined}
+                    onChange={(e) => e.target.value && setRangeTo(e.target.value)}
+                    className="w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs text-slate-800 font-medium focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600 shadow-2xs"
+                  />
+                </div>
+              )}
             </div>
 
             {/* Employee Filter */}
@@ -877,7 +959,7 @@ function PerformanceCollectionReportContent() {
               <div className="text-lg sm:text-xl font-bold text-slate-900">
                 ৳{formatMoney(report.summary.total_target)}
               </div>
-              <div className="text-[11px] text-slate-500 mt-1 font-medium">Monthly Goal</div>
+              <div className="text-[11px] text-slate-500 mt-1 font-medium">{report.is_partial_period ? `Goal for ${report.period_days} day(s)` : "Monthly Goal"}</div>
             </div>
 
             {/* New Sales */}

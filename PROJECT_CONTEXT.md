@@ -267,6 +267,7 @@ Mirrors the management Excel sheet. Layout: Group → C.O. group (C.O. as first 
 * `milestone_checkpoints` table: admin-entered snapshots per month (`YYYY-MM`) at checkpoints `Till 5th / 10th / 15th / 20th / 25th / 30th(31st)`; company-wide (`employee_id NULL`) or per-employee.
 * Metrics: new sales, EMI, total collection, total/fair/FB leads, HP/P/FUP, outdoor visits, indoor CX, total calls, sold (fair/FB/other), GL, hold, cancel, admin notes.
 * Used by the **Employee Performance & Collection Report** (Section 1 milestones + Section 2 customer ledger + 3-month history, Excel export, print view).
+* The report has a **Monthly / Daily / Range** period switch (`date_from`/`date_to`, kept inside one month). For a Daily or Range view the target is daily target × number of days, the ledger and figures cover only those days, the 2 history months keep full monthly targets, and milestones are hidden (`is_partial_period`, `period_days` in the response).
 
 ### N. Monthly Tracker / Scorecard (`/reports/monthly-tracker`, Admin & Sub-Admin)
 Replaces the Performance & Collection report in the sidebar (old route still reachable). Matches the paper template "Monthly Tracker | Sunset Group": one employee per A4 landscape page.

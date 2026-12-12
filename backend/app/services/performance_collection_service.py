@@ -287,7 +287,19 @@ class PerformanceCollectionService:
 
         active_start = date_from if date_from else calc_start
         active_end = date_to if date_to else calc_end
+        if active_start > active_end:
+            active_start, active_end = active_end, active_start
+        # A period never leaves its month (history & milestones are month based)
+        active_start = min(max(active_start, calc_start), calc_end)
+        active_end = min(max(active_end, calc_start), calc_end)
+        period_days = (active_end - active_start).days + 1
+        is_partial_period = not (active_start == calc_start and active_end == calc_end)
         month_display = f"{calendar.month_name[month]} {year}"
+        if is_partial_period:
+            if period_days == 1:
+                month_display = active_start.strftime("%d %b %Y")
+            else:
+                month_display = f"{active_start.strftime('%d %b')} – {active_end.strftime('%d %b %Y')}"
 
         # 2. Determine target employees
         is_admin_or_supervisor = current_user.role in [
@@ -316,6 +328,8 @@ class PerformanceCollectionService:
                 month=month_display,
                 date_from=active_start,
                 date_to=active_end,
+                is_partial_period=is_partial_period,
+                period_days=period_days,
                 monthly_performances=[],
                 customer_collections=[],
                 summary=PerformanceCollectionSummaryTotals(),
@@ -449,6 +463,14 @@ class PerformanceCollectionService:
                 else Decimal("300000.00")
             )
             target_coll = target_sales + target_tb + target_emi
+            # Daily / date-range view: target for the selected days only (daily target × days)
+            if is_partial_period:
+                period_factor = Decimal(period_days) / Decimal("30")
+                period_target_sales = (target_sales * period_factor).quantize(Decimal("0.01"))
+                period_target_coll = (target_coll * period_factor).quantize(Decimal("0.01"))
+            else:
+                period_target_sales = target_sales
+                period_target_coll = target_coll
 
             # Active month aggregated metrics
             curr_metrics = self._aggregate_reports_metrics(curr_reports)
@@ -608,9 +630,9 @@ class PerformanceCollectionService:
                     employee_id=emp.id,
                     employee_name=emp.full_name,
                     position=pos_title,
-                    month=curr_month_label,
-                    target_sales=target_sales,
-                    target_collection=target_coll,
+                    month=month_display if is_partial_period else curr_month_label,
+                    target_sales=period_target_sales,
+                    target_collection=period_target_coll,
                     actual_new_sales=curr_metrics["new_sales"],
                     actual_emi=curr_metrics["emi"],
                     actual_tb=curr_metrics["tb"],
@@ -640,13 +662,13 @@ class PerformanceCollectionService:
                     tb_share_count=getattr(emp, "client_share_count", 0),
                     tb_due_amount=curr_metrics["tb"] if curr_metrics["tb"] > 0 else Decimal("0"),
                     emi_due_monthly=curr_metrics["emi"] if curr_metrics["emi"] > 0 else Decimal("0"),
-                    intervals=intervals,
+                    intervals=[] if is_partial_period else intervals,
                     history_months=[m2_perf, m1_perf],
                 )
             )
 
             # Accumulate summary totals
-            summary_totals["total_target"] += target_sales
+            summary_totals["total_target"] += period_target_sales
             summary_totals["total_new_sales"] += curr_metrics["new_sales"]
             summary_totals["total_emi"] += curr_metrics["emi"]
             summary_totals["total_tb"] += curr_metrics["tb"]
@@ -999,10 +1021,13 @@ class PerformanceCollectionService:
             month=month_display,
             date_from=active_start,
             date_to=active_end,
+            is_partial_period=is_partial_period,
+            period_days=period_days,
             monthly_performances=monthly_performances,
             customer_collections=customer_collection_items,
             summary=summary_response,
-            company_intervals=company_intervals,
+            # Milestones (Till 5th …) only make sense for a full month
+            company_intervals=[] if is_partial_period else company_intervals,
         )
 
     async def save_milestone_checkpoints(

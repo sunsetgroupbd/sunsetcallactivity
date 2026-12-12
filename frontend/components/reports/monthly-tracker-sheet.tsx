@@ -31,10 +31,10 @@ function score(v: number): string {
   return Number.isInteger(v) ? String(v) : v.toFixed(1);
 }
 
-const cell = "border border-black px-1 py-[3px] align-middle";
-const head = `${cell} bg-gray-100 font-bold text-center leading-tight`;
+const cell = "border border-black px-1 py-[3px] align-middle text-black";
+const head = `${cell} bg-gray-200 font-bold text-center leading-tight`;
 const sectionTitle =
-  "border border-black bg-gray-200 px-2 py-1 font-extrabold uppercase tracking-wide text-[9px] text-left";
+  "border border-black bg-gray-300 px-2 py-1 font-extrabold text-black uppercase tracking-wide text-[9px] text-left";
 
 function KV({
   label,
@@ -49,10 +49,10 @@ function KV({
 }) {
   return (
     <td className={`${cell} text-center ${className}`}>
-      <div className="text-[7px] font-bold text-gray-700 leading-tight">{label}</div>
+      <div className="text-[7px] font-bold text-black leading-tight">{label}</div>
       <div className="font-mono font-bold text-[9px] leading-tight min-h-[11px]">
         {value}
-        {auto && <sup className="text-[6px] text-emerald-700 ml-0.5">auto</sup>}
+        {auto && <sup className="text-[6px] font-bold italic text-black ml-0.5">auto</sup>}
       </div>
     </td>
   );
@@ -106,7 +106,7 @@ function MetricCells({ r }: { r: TrackerMetricsRow }) {
     return (
       <>
         {METRIC_HEADERS.map((h) => (
-          <td key={h} className={`${cell} text-center font-mono text-gray-400`}>
+          <td key={h} className={`${cell} text-center font-mono text-black`}>
             {["HP", "P", "Fup", "Total Active Lead", "Hold", "Cancel"].includes(h) ? "" : "0"}
           </td>
         ))}
@@ -146,7 +146,7 @@ export function MonthlyTrackerSheet({
         <tbody>
           <tr>
             <td className={`${cell} text-left`} colSpan={2}>
-              <div className="text-[7px] font-bold text-gray-700">Name</div>
+              <div className="text-[7px] font-bold text-black">Name</div>
               <div className="font-extrabold text-[10px]">{h.name}</div>
               <div className="font-mono text-[7px]">Job ID: {h.job_id}</div>
             </td>
@@ -161,7 +161,7 @@ export function MonthlyTrackerSheet({
             <KV label="Total Present" value={num(h.total_present)} />
             <KV label="Monthly Target" value={num(h.monthly_target)} />
             <td className={`${cell} text-center`} colSpan={2}>
-              <div className="text-[7px] font-bold text-gray-700">Month Name</div>
+              <div className="text-[7px] font-bold text-black">Month Name</div>
               <div className="font-extrabold text-[10px]">{monthLabel}</div>
             </td>
           </tr>
@@ -181,7 +181,7 @@ export function MonthlyTrackerSheet({
             <KV label="Outdoor Score (5)" value={score(s.outdoor)} />
             <KV label="Sales Score (50)" value={score(s.sales)} />
             <KV label="Attendance Score (5)" value={score(s.attendance)} />
-            <KV label="Marking (Out of 100)" value={score(s.marking)} className="bg-gray-100" />
+            <KV label="Marking (Out of 100)" value={score(s.marking)} className="bg-gray-200" />
           </tr>
         </tbody>
       </table>
@@ -262,7 +262,7 @@ export function MonthlyTrackerSheet({
         <tbody>
           {plan_rows.length === 0 ? (
             <tr>
-              <td colSpan={19} className={`${cell} text-center text-gray-500 py-2`}>
+              <td colSpan={19} className={`${cell} text-center text-black py-2`}>
                 No collections or commitments due this month.
               </td>
             </tr>
@@ -292,7 +292,7 @@ export function MonthlyTrackerSheet({
               </tr>
             ))
           )}
-          <tr className="font-bold bg-gray-50">
+          <tr className="font-bold bg-gray-200">
             <td colSpan={4} className={`${cell} text-right uppercase`}>
               Totals ({plan_totals.count} entries)
             </td>
@@ -308,7 +308,7 @@ export function MonthlyTrackerSheet({
           </tr>
         </tbody>
       </table>
-      <p className="text-[6.5px] text-gray-500">
+      <p className="text-[7px] text-black">
         Expected = (Paid + Unpaid) × Prob% • Call score target: 220 calls × {s.elapsed_working_days} working
         days − 13.75/Indoor − 27.5/Outdoor = {num(s.call_target)} • WP target {num(s.wp_target)} texts •
         Sheet score = average of {s.sheet_scores_given} checkpoint score(s) • &quot;auto&quot; = from employee entries

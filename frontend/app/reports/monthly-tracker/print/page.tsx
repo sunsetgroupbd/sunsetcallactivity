@@ -30,6 +30,10 @@ const PRINT_CSS = `
     }
     .tracker-print-page:last-child { break-after: auto; page-break-after: auto; }
   }
+  /* Solid black grid + text so it reads the same on B&W and colour printers */
+  .tracker-sheet, .tracker-sheet * { color: #000 !important; }
+  .tracker-sheet table { border-collapse: collapse; border: 1.5px solid #000 !important; }
+  .tracker-sheet td, .tracker-sheet th { border: 1px solid #000 !important; }
 `;
 
 function PrintContent() {

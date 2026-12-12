@@ -3,6 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { CalendarCheck, Edit3, Wallet } from "lucide-react";
+import { PERFORMANCE_HELP } from "@/lib/performance-glossary";
 import type {
   EmployeeTracker,
   TrackerMetricsRow,
@@ -54,15 +55,23 @@ function Box({
   value,
   tone = "text-slate-900",
   auto,
+  help,
 }: {
   label: string;
   value: React.ReactNode;
   tone?: string;
   auto?: boolean;
+  /** Key in PERFORMANCE_HELP; shown as a hover tooltip */
+  help?: string;
 }) {
+  const tip = help ? PERFORMANCE_HELP[help] : undefined;
   return (
-    <div className="bg-white p-1.5 rounded border border-slate-200 text-center">
-      <span className="text-[9px] text-slate-500 font-semibold block leading-tight">
+    <div className={`bg-white p-1.5 rounded border border-slate-200 text-center ${tip ? "cursor-help" : ""}`} title={tip}>
+      <span
+        className={`text-[9px] text-slate-500 font-semibold block leading-tight ${
+          tip ? "underline decoration-dotted decoration-slate-400 underline-offset-2" : ""
+        }`}
+      >
         {label}
         {auto && <span className="ml-0.5 text-[8px] font-bold text-emerald-600">• auto</span>}
       </span>
@@ -78,43 +87,43 @@ function PortfolioBoxes({ p }: { p: TrackerPortfolio }) {
       title: "EMI",
       tone: "text-sky-800 bg-sky-50 border-sky-200",
       items: [
-        <Box key="c" label="EMI Client" value={fmtNum(p.emi_client ?? 0)} auto={a("emi_client")} />,
-        <Box key="m" label="EMI Monthly" value={fmtTaka(p.emi_monthly ?? 0)} />,
-        <Box key="col" label="EMI Collected" value={fmtTaka(p.emi_collected)} tone="text-sky-700" auto />,
-        <Box key="i" label="EMI Irregular" value={fmtNum(p.emi_irregular ?? 0)} tone="text-amber-700" />,
-        <Box key="ia" label="Irregular Amount" value={fmtTaka(p.emi_irregular_amount ?? 0)} tone="text-amber-700" />,
-        <Box key="r" label="EMI Regular" value={fmtNum(p.emi_regular ?? 0)} tone="text-emerald-700" />,
+        <Box key="c" label="EMI Client" help="emi_client" value={fmtNum(p.emi_client ?? 0)} auto={a("emi_client")} />,
+        <Box key="m" label="EMI Monthly" help="emi_monthly" value={fmtTaka(p.emi_monthly ?? 0)} />,
+        <Box key="col" label="EMI Collected" help="emi_collected" value={fmtTaka(p.emi_collected)} tone="text-sky-700" auto />,
+        <Box key="i" label="EMI Irregular" help="emi_irregular" value={fmtNum(p.emi_irregular ?? 0)} tone="text-amber-700" />,
+        <Box key="ia" label="Irregular Amount" help="emi_irregular_amount" value={fmtTaka(p.emi_irregular_amount ?? 0)} tone="text-amber-700" />,
+        <Box key="r" label="EMI Regular" help="emi_regular" value={fmtNum(p.emi_regular ?? 0)} tone="text-emerald-700" />,
       ],
     },
     {
       title: "TB",
       tone: "text-purple-800 bg-purple-50 border-purple-200",
       items: [
-        <Box key="q" label="TB-CL-Q" value={fmtNum(p.tb_cl_qnty ?? 0)} auto={a("tb_cl_qnty")} />,
-        <Box key="sq" label="TB-Sh-Q" value={fmtNum(p.tb_sh_qnty ?? 0)} />,
-        <Box key="p" label="TB-Sh-P" value={fmtTaka(p.tb_sh_price ?? 0)} />,
-        <Box key="c" label="TB-Sh-C" value={fmtTaka(p.tb_sh_col ?? 0)} tone="text-purple-700" auto={a("tb_sh_col")} />,
-        <Box key="d" label="TB-SH-D" value={fmtTaka(p.tb_sh_dues ?? 0)} tone="text-rose-700" />,
+        <Box key="q" label="TB-CL-Q" help="tb_cl_qnty" value={fmtNum(p.tb_cl_qnty ?? 0)} auto={a("tb_cl_qnty")} />,
+        <Box key="sq" label="TB-Sh-Q" help="tb_sh_qnty" value={fmtNum(p.tb_sh_qnty ?? 0)} />,
+        <Box key="p" label="TB-Sh-P" help="tb_sh_price" value={fmtTaka(p.tb_sh_price ?? 0)} />,
+        <Box key="c" label="TB-Sh-C" help="tb_sh_col" value={fmtTaka(p.tb_sh_col ?? 0)} tone="text-purple-700" auto={a("tb_sh_col")} />,
+        <Box key="d" label="TB-SH-D" help="tb_sh_dues" value={fmtTaka(p.tb_sh_dues ?? 0)} tone="text-rose-700" />,
       ],
     },
     {
       title: "IRTB",
       tone: "text-amber-800 bg-amber-50 border-amber-200",
       items: [
-        <Box key="q" label="IRTB-CL-Q" value={fmtNum(p.irtb_cl_qnty ?? 0)} />,
-        <Box key="p" label="IRTB-CL-SH-P" value={fmtTaka(p.irtb_cl_sh_price ?? 0)} />,
-        <Box key="c" label="IRTB-SH-C" value={fmtTaka(p.irtb_sh_col ?? 0)} tone="text-amber-700" />,
-        <Box key="d" label="IRTB-SH-D" value={fmtTaka(p.irtb_sh_dues ?? 0)} tone="text-rose-700" />,
+        <Box key="q" label="IRTB-CL-Q" help="irtb_cl_qnty" value={fmtNum(p.irtb_cl_qnty ?? 0)} />,
+        <Box key="p" label="IRTB-CL-SH-P" help="irtb_cl_sh_price" value={fmtTaka(p.irtb_cl_sh_price ?? 0)} />,
+        <Box key="c" label="IRTB-SH-C" help="irtb_sh_col" value={fmtTaka(p.irtb_sh_col ?? 0)} tone="text-amber-700" />,
+        <Box key="d" label="IRTB-SH-D" help="irtb_sh_dues" value={fmtTaka(p.irtb_sh_dues ?? 0)} tone="text-rose-700" />,
       ],
     },
     {
       title: "CTB",
       tone: "text-rose-800 bg-rose-50 border-rose-200",
       items: [
-        <Box key="q" label="CTB-CL-Q" value={fmtNum(p.ctb_cl_qnty ?? 0)} />,
-        <Box key="p" label="CTB-CL-SH-P" value={fmtTaka(p.ctb_cl_sh_price ?? 0)} />,
-        <Box key="c" label="CTB-SH-C" value={fmtTaka(p.ctb_sh_col ?? 0)} tone="text-rose-700" />,
-        <Box key="d" label="CTB-SH-D" value={fmtTaka(p.ctb_sh_dues ?? 0)} tone="text-rose-700" />,
+        <Box key="q" label="CTB-CL-Q" help="ctb_cl_qnty" value={fmtNum(p.ctb_cl_qnty ?? 0)} />,
+        <Box key="p" label="CTB-CL-SH-P" help="ctb_cl_sh_price" value={fmtTaka(p.ctb_cl_sh_price ?? 0)} />,
+        <Box key="c" label="CTB-SH-C" help="ctb_sh_col" value={fmtTaka(p.ctb_sh_col ?? 0)} tone="text-rose-700" />,
+        <Box key="d" label="CTB-SH-D" help="ctb_sh_dues" value={fmtTaka(p.ctb_sh_dues ?? 0)} tone="text-rose-700" />,
       ],
     },
   ];
@@ -122,7 +131,12 @@ function PortfolioBoxes({ p }: { p: TrackerPortfolio }) {
     <div className="grid gap-2 lg:grid-cols-[6fr_5fr_4fr_4fr]">
       {groups.map((g) => (
         <div key={g.title} className={`rounded-lg border p-1.5 ${g.tone}`}>
-          <div className="text-[10px] font-extrabold uppercase tracking-wider mb-1 px-0.5">{g.title}</div>
+          <div
+            className="text-[10px] font-extrabold uppercase tracking-wider mb-1 px-0.5 cursor-help w-fit underline decoration-dotted underline-offset-2"
+            title={PERFORMANCE_HELP[g.title]}
+          >
+            {g.title}
+          </div>
           <div
             className="grid gap-1 text-[10px]"
             style={{ gridTemplateColumns: `repeat(${g.items.length}, minmax(0, 1fr))` }}
@@ -452,20 +466,20 @@ export const MonthlyTrackerScreen = React.memo(function MonthlyTrackerScreen({
       <div className="p-3 space-y-3">
         {/* Row 2: header KPIs */}
         <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5 lg:grid-cols-9 text-[10px]">
-          <Box label="FB Lead" value={fmtNum(h.fb_lead)} tone="text-sky-700" />
-          <Box label="Fair Lead" value={fmtNum(h.fair_lead)} tone="text-emerald-700" />
-          <Box label="Other Lead" value={fmtNum(h.other_lead)} tone="text-purple-700" />
-          <Box label="Total Lead" value={fmtNum(h.total_lead)} />
-          <Box label="TWD" value={fmtNum(h.twd)} />
+          <Box label="FB Lead" help="fb_lead" value={fmtNum(h.fb_lead)} tone="text-sky-700" />
+          <Box label="Fair Lead" help="fair_lead" value={fmtNum(h.fair_lead)} tone="text-emerald-700" />
+          <Box label="Other Lead" help="other_lead" value={fmtNum(h.other_lead)} tone="text-purple-700" />
+          <Box label="Total Lead" help="total_lead" value={fmtNum(h.total_lead)} />
+          <Box label="TWD" help="twd" value={fmtNum(h.twd)} />
           <Box
-            label="Total Present"
+            label="Total Present" help="total_present"
             value={h.total_present !== null && h.total_present !== undefined ? fmtNum(h.total_present) : "Not set"}
             tone={h.total_present !== null && h.total_present !== undefined ? "text-slate-900" : "text-amber-600"}
           />
-          <Box label="Monthly Target" value={fmtTaka(h.monthly_target)} />
-          <Box label="Collected (NS+TB+EMI)" value={fmtTaka(collected)} tone="text-emerald-700" />
+          <Box label="Monthly Target" help="monthly_target" value={fmtTaka(h.monthly_target)} />
+          <Box label="Collected (NS+TB+EMI)" help="collected" value={fmtTaka(collected)} tone="text-emerald-700" />
           <Box
-            label="Achievement"
+            label="Achievement" help="achievement"
             value={`${achPct}%`}
             tone={achPct >= 100 ? "text-emerald-700" : achPct >= 50 ? "text-amber-700" : "text-rose-700"}
           />

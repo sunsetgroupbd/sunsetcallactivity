@@ -12,6 +12,7 @@ import {
 } from "@/components/reports/tracker-employee-select";
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { PERFORMANCE_HELP } from "@/lib/performance-glossary";
 import type {
   CheckpointInputValues,
   ClientPlanInputValues,
@@ -270,8 +271,14 @@ export default function PerformanceInputsPage() {
                     <h3 className="mb-2 text-[11px] font-extrabold uppercase tracking-wide text-slate-700">{g.title}</h3>
                     <div className="space-y-2">
                       {g.fields.map((f) => (
-                        <label key={f.key} className="block">
-                          <span className="text-[11px] font-semibold text-slate-600">{f.label}</span>
+                        <label key={f.key} className="block" title={PERFORMANCE_HELP[f.key]}>
+                          <span
+                            className={`text-[11px] font-semibold text-slate-600 ${
+                              PERFORMANCE_HELP[f.key] ? "cursor-help underline decoration-dotted decoration-slate-400 underline-offset-2" : ""
+                            }`}
+                          >
+                            {f.label}
+                          </span>
                           <input
                             type="number"
                             min={0}

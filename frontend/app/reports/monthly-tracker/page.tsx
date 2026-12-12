@@ -262,7 +262,10 @@ export default function MonthlyTrackerPage() {
             </div>
             <div className="p-3 sm:p-4 space-y-6">
               {data.trackers.map((t) => (
-                <MonthlyTrackerScreen key={t.header.employee_id} tracker={t} monthLabel={data.month_label} month={data.month} />
+                // Off-screen cards skip layout & paint until scrolled near (big win with "All employees")
+                <div key={t.header.employee_id} style={{ contentVisibility: "auto", containIntrinsicSize: "auto 1500px" }}>
+                  <MonthlyTrackerScreen tracker={t} monthLabel={data.month_label} month={data.month} />
+                </div>
               ))}
             </div>
           </div>

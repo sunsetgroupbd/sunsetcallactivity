@@ -257,7 +257,7 @@ function MetricsTable({
               const rowBg = r.is_future ? "bg-slate-50/60 text-slate-400" : current ? "bg-emerald-50/60" : "bg-white hover:bg-slate-50";
               const stickyBg = r.is_future ? "bg-slate-50" : current ? "bg-emerald-50" : "bg-white";
               return (
-                <tr key={r.label} className={`transition ${rowBg}`}>
+                <tr key={r.label} className={rowBg}>
                   <td className={`py-2 px-3 font-bold sticky left-0 z-10 border-r border-slate-200 whitespace-nowrap ${stickyBg} ${r.is_future ? "" : "text-slate-900"}`}>
                     {r.label}
                     {current && <span className="ml-1 text-[8px] font-extrabold text-emerald-700 bg-emerald-100 px-1 rounded">NOW</span>}
@@ -347,7 +347,7 @@ function PlanTable({ t }: { t: EmployeeTracker }) {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {t.plan_rows.map((r) => (
-                <tr key={r.customer_key} className="bg-white hover:bg-slate-50 transition">
+                <tr key={r.customer_key} className="bg-white hover:bg-slate-50">
                   <td className="py-2 px-3 sticky left-0 bg-white z-10 border-r border-slate-200">
                     <div className="font-bold text-slate-900 uppercase">{r.customer_name}</div>
                     {r.customer_phone && <div className="text-[10px] text-slate-500 font-mono">{r.customer_phone}</div>}
@@ -406,7 +406,7 @@ function PlanTable({ t }: { t: EmployeeTracker }) {
 
 /* ── Employee card ────────────────────────────────────────────────────── */
 
-export function MonthlyTrackerScreen({
+export const MonthlyTrackerScreen = React.memo(function MonthlyTrackerScreen({
   tracker,
   monthLabel,
   month,
@@ -416,10 +416,10 @@ export function MonthlyTrackerScreen({
   month: string;
 }) {
   const h = tracker.header;
-  const running = tracker.weekly_rows.find((r) => !r.is_future && tracker.weekly_rows[tracker.weekly_rows.indexOf(r) + 1]?.is_future);
-  const collected = (tracker.monthly_rows[tracker.monthly_rows.length - 1]?.new_sales ?? 0)
-    + (tracker.monthly_rows[tracker.monthly_rows.length - 1]?.tb ?? 0)
-    + (tracker.monthly_rows[tracker.monthly_rows.length - 1]?.emi ?? 0);
+  const wr = tracker.weekly_rows;
+  const running = wr.find((r, i) => !r.is_future && wr[i + 1]?.is_future);
+  const cur = tracker.monthly_rows[tracker.monthly_rows.length - 1];
+  const collected = (cur?.new_sales ?? 0) + (cur?.tb ?? 0) + (cur?.emi ?? 0);
   const achPct = h.monthly_target > 0 ? Math.round((collected / h.monthly_target) * 100) : 0;
 
   return (
@@ -501,4 +501,4 @@ export function MonthlyTrackerScreen({
       </div>
     </div>
   );
-}
+});

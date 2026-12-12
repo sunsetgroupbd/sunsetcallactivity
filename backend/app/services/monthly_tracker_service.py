@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import calendar
 from dataclasses import dataclass, field
+from functools import lru_cache
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Dict, Iterable, List, Optional, Set, Tuple
@@ -28,9 +29,10 @@ from zoneinfo import ZoneInfo
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
+from app.models.call_activity import CallActivityEntry
 from app.models.lead import Lead
+from app.models.meeting_activity import MeetingActivityEntry
 from app.models.report import DailyActivityReport
 from app.models.sales_collection import SalesCollectionEntry
 from app.models.scorecard import (
@@ -110,9 +112,51 @@ def checkpoint_days(month_end: date) -> List[int]:
     return [5, 10, 15, 20, 25, month_end.day]
 
 
+@lru_cache(maxsize=65536)
 def normalize_phone(phone: Optional[str]) -> str:
     digits = "".join(ch for ch in (phone or "") if ch.isdigit())
     return digits[-10:] if len(digits) >= 7 else ""
+
+
+@dataclass(slots=True)
+class LiteCall:
+    lead_category: Optional[str]
+    total_dialed: Optional[int]
+    till_today_status: Optional[int]
+    slot_10am_1pm: Optional[int]
+    slot_2pm_5pm: Optional[int]
+    slot_5pm_6pm: Optional[int]
+
+
+@dataclass(slots=True)
+class LiteMeeting:
+    activity_type: Optional[str]
+    total_count: Optional[int]
+    slot_10am_1pm: Optional[int]
+    slot_2pm_5pm: Optional[int]
+    slot_5pm_6pm: Optional[int]
+
+
+@dataclass(slots=True)
+class LiteSale:
+    id: int
+    category: Optional[str]
+    amount: Optional[Decimal]
+    customer_name: Optional[str]
+    customer_phone: Optional[str]
+
+
+@dataclass(slots=True)
+class LiteReport:
+    """Read-only report row with only the fields the tracker needs (much cheaper than ORM objects)."""
+    id: int
+    employee_id: int
+    report_date: date
+    whatsapp_call_count: int
+    whatsapp_package_text_count: int
+    call_entries: List[LiteCall] = field(default_factory=list)
+    meeting_entries: List[LiteMeeting] = field(default_factory=list)
+    sales_collection_entries: List[LiteSale] = field(default_factory=list)
 
 
 def customer_key(entry: SalesCollectionEntry) -> Optional[str]:
@@ -222,7 +266,7 @@ class MonthlyTrackerService:
         team_lookup = {t.id: t for t in (await self.db.execute(select(Team))).scalars().all()}
         perf_svc = PerformanceCollectionService(self.db)
 
-        reports_by_emp: Dict[int, List[DailyActivityReport]] = {}
+        reports_by_emp: Dict[int, List[LiteReport]] = {}
         for r in reports:
             reports_by_emp.setdefault(r.employee_id, []).append(r)
 
@@ -233,7 +277,16 @@ class MonthlyTrackerService:
             cps = checkpoint_inputs.get(emp.id, {})
             target = month_targets[2].get(emp.id, ZERO)
 
-            mtd = self._metrics(emp_reports, month_start, as_of, lead_by_phone)
+            # The same period (e.g. 1st → today) is needed by several blocks: compute once.
+            metrics_cache: Dict[Tuple[date, date], PeriodMetrics] = {}
+
+            def metrics(start: date, end: date, _reports=emp_reports, _cache=metrics_cache) -> PeriodMetrics:
+                k = (start, end)
+                if k not in _cache:
+                    _cache[k] = self._metrics(_reports, start, end, lead_by_phone)
+                return _cache[k]
+
+            mtd = metrics(month_start, as_of)
 
             # Header
             tl_name, co_name, team_name = perf_svc._resolve_hierarchy_names(emp, user_lookup, team_lookup)
@@ -264,7 +317,7 @@ class MonthlyTrackerService:
             monthly_rows: List[TrackerMetricsRow] = []
             for idx, (ms, me) in enumerate(zip(hist_months, hist_ends)):
                 end = min(me, as_of) if idx == 2 else me
-                m = self._metrics(emp_reports, ms, end, lead_by_phone) if end >= ms else PeriodMetrics()
+                m = metrics(ms, end) if end >= ms else PeriodMetrics()
                 month_cps = cps if idx == 2 else history_inputs.get((emp.id, hist_month_keys[idx]), {})
                 hold, cancel = self._latest_hold_cancel(month_cps)
                 inventory = self._lead_inventory(
@@ -289,7 +342,7 @@ class MonthlyTrackerService:
                     weekly_rows.append(TrackerMetricsRow(label=label, is_future=True))
                 else:
                     cp_end = min(date(month_start.year, month_start.month, day), as_of)
-                    m = self._metrics(emp_reports, month_start, cp_end, lead_by_phone)
+                    m = metrics(month_start, cp_end)
                     tg = target * Decimal(day) / Decimal(month_end.day)
                     row = self._row(
                         label, tg, m,
@@ -329,7 +382,7 @@ class MonthlyTrackerService:
     # ── Metrics ──────────────────────────────────────────────────────────────
     @staticmethod
     def _metrics(
-        reports: Iterable[DailyActivityReport],
+        reports: Iterable[LiteReport],
         start: date,
         end: date,
         lead_by_phone: Dict[str, LeadInfo],
@@ -405,7 +458,7 @@ class MonthlyTrackerService:
 
     @staticmethod
     def _lead_inventory(
-        reports: List[DailyActivityReport],
+        reports: List[LiteReport],
         start: date,
         end: date,
         live_leads: Optional[List[LeadInfo]],
@@ -558,7 +611,7 @@ class MonthlyTrackerService:
     @staticmethod
     def _plan(
         emp_id: int,
-        reports: List[DailyActivityReport],
+        reports: List[LiteReport],
         commitments: List[SalesCollectionEntry],
         month_start: date,
         month_end: date,
@@ -700,23 +753,46 @@ class MonthlyTrackerService:
             raise HTTPException(status_code=404, detail="Employee not found")
         return users
 
-    async def _load_reports(self, emp_ids: List[int], start: date, end: date) -> List[DailyActivityReport]:
+    async def _load_reports(self, emp_ids: List[int], start: date, end: date) -> List[LiteReport]:
+        """Reports in [start, end] with their call / meeting / sales rows, loaded as plain columns."""
         if not emp_ids:
             return []
-        stmt = (
-            select(DailyActivityReport)
-            .options(
-                selectinload(DailyActivityReport.call_entries),
-                selectinload(DailyActivityReport.meeting_entries),
-                selectinload(DailyActivityReport.sales_collection_entries),
-            )
-            .where(
-                DailyActivityReport.employee_id.in_(emp_ids),
-                DailyActivityReport.report_date >= start,
-                DailyActivityReport.report_date <= end,
-            )
-        )
-        return list((await self.db.execute(stmt)).scalars().all())
+        R = DailyActivityReport
+        in_scope = (R.employee_id.in_(emp_ids), R.report_date >= start, R.report_date <= end)
+        by_id: Dict[int, LiteReport] = {}
+        for rid, eid, rdate, wpc, wpt in (await self.db.execute(
+            select(R.id, R.employee_id, R.report_date, R.whatsapp_call_count, R.whatsapp_package_text_count)
+            .where(*in_scope)
+            .order_by(R.report_date)
+        )).all():
+            by_id[rid] = LiteReport(rid, eid, rdate, wpc or 0, wpt or 0)
+        if not by_id:
+            return []
+
+        C = CallActivityEntry
+        for row in (await self.db.execute(
+            select(C.report_id, C.lead_category, C.total_dialed, C.till_today_status,
+                   C.slot_10am_1pm, C.slot_2pm_5pm, C.slot_5pm_6pm)
+            .join(R, C.report_id == R.id).where(*in_scope)
+        )).all():
+            by_id[row[0]].call_entries.append(LiteCall(*row[1:]))
+
+        M = MeetingActivityEntry
+        for row in (await self.db.execute(
+            select(M.report_id, M.activity_type, M.total_count,
+                   M.slot_10am_1pm, M.slot_2pm_5pm, M.slot_5pm_6pm)
+            .join(R, M.report_id == R.id).where(*in_scope)
+        )).all():
+            by_id[row[0]].meeting_entries.append(LiteMeeting(*row[1:]))
+
+        SE = SalesCollectionEntry
+        for row in (await self.db.execute(
+            select(SE.report_id, SE.id, SE.category, SE.amount, SE.customer_name, SE.customer_phone)
+            .join(R, SE.report_id == R.id).where(*in_scope)
+        )).all():
+            by_id[row[0]].sales_collection_entries.append(LiteSale(*row[1:]))
+
+        return list(by_id.values())
 
     async def _load_commitments_due(
         self, emp_ids: List[int], start: date, end: date

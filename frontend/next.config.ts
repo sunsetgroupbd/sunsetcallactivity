@@ -9,6 +9,13 @@ const nextConfig: NextConfig = {
     agentFeedback: true,
   },
   cacheComponents: true,
+  // The scorecard report moved: keep old links & bookmarks working (query string is kept)
+  redirects() {
+    return [
+      { source: "/reports/monthly-tracker/:path*", destination: "/reports/performance/:path*", permanent: false },
+      { source: "/reports/performance-collection/:path*", destination: "/reports/performance/:path*", permanent: false },
+    ];
+  },
   partialPrefetching: true,
   turbopack: {
     rules: {

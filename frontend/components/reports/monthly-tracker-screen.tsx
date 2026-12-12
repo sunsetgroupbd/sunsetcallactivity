@@ -11,7 +11,7 @@ import type {
 } from "@/types/monthly-tracker";
 
 /**
- * On-screen view of one employee's Monthly Tracker, styled like the old
+ * On-screen view of one employee's Performance Report (scorecard), styled like the old
  * Performance & Collection report. Printing uses MonthlyTrackerSheet instead.
  */
 
@@ -440,7 +440,7 @@ export const MonthlyTrackerScreen = React.memo(function MonthlyTrackerScreen({
             <HeaderItem label="Month" value={monthLabel} />
           </div>
           <Link
-            href={`/reports/monthly-tracker/inputs?month=${month}&employee_id=${h.employee_id}`}
+            href={`/reports/performance/inputs?month=${month}&employee_id=${h.employee_id}`}
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-bold text-emerald-800 bg-white hover:bg-emerald-50 border border-emerald-300 shadow-2xs transition"
           >
             <Edit3 className="h-3 w-3 text-emerald-700" />

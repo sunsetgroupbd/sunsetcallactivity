@@ -59,8 +59,8 @@ export function Sidebar({
       ? [
           { name: "Lead Pipeline", href: "/lead-pipeline", icon: GitFork },
           { name: "CRM Leads", href: "/leads", icon: Database },
-          { name: "Monthly Tracker", href: "/reports/monthly-tracker", icon: Target },
-          { name: "Tracker Inputs", href: "/reports/monthly-tracker/inputs", icon: ClipboardEdit },
+          { name: "Performance Report", href: "/reports/performance", icon: Target },
+          { name: "Performance Inputs", href: "/reports/performance/inputs", icon: ClipboardEdit },
           { name: "Executive Collection", href: "/reports/executive-collection", icon: FileSpreadsheet },
           { name: "Employees", href: "/employees", icon: UserCheck },
           { name: "Group & Team Hierarchy", href: "/teams", icon: Network },

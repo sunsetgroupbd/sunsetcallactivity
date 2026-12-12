@@ -65,7 +65,7 @@ function PrintContent() {
         <button
           onClick={() =>
             safeBackOrNavigate(
-              `/reports/monthly-tracker?month=${month}${employeeId ? `&employee_id=${employeeId}` : ""}`,
+              `/reports/performance?month=${month}${employeeId ? `&employee_id=${employeeId}` : ""}`,
               router
             )
           }
@@ -86,7 +86,7 @@ function PrintContent() {
       </div>
 
       {loading ? (
-        <div className="py-20 text-center text-sm font-semibold text-gray-500">Loading Monthly Tracker...</div>
+        <div className="py-20 text-center text-sm font-semibold text-gray-500">Loading Performance Report...</div>
       ) : !data ? (
         <div className="py-20 text-center text-sm text-red-500">Failed to load report data.</div>
       ) : (
@@ -98,7 +98,7 @@ function PrintContent() {
             >
               <div className="text-center mb-1">
                 <span className="text-[11px] font-extrabold uppercase tracking-wider">
-                  Monthly Tracker | Sunset Group
+                  Performance Report | Sunset Group
                 </span>
               </div>
               <MonthlyTrackerSheet tracker={t} monthLabel={data.month_label} />
@@ -110,7 +110,7 @@ function PrintContent() {
   );
 }
 
-export default function MonthlyTrackerPrintPage() {
+export default function PerformanceReportPrintPage() {
   return (
     <Suspense fallback={<div className="p-8 text-center text-xs text-gray-500">Loading print view...</div>}>
       <PrintContent />

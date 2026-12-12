@@ -19,7 +19,7 @@ import type {
   TrackerInputsResponse,
 } from "@/types/monthly-tracker";
 
-const TITLE = "Monthly Tracker — Admin Inputs";
+const TITLE = "Performance Inputs";
 const SUBTITLE = "Values the system cannot calculate from employee entries";
 
 type MonthlyKey = keyof MonthlyInputValues;
@@ -76,7 +76,7 @@ function toNum(v: string): number | null {
 
 const nf = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
 
-export default function MonthlyTrackerInputsPage() {
+export default function PerformanceInputsPage() {
   const { user, loading: authLoading, isAdmin, isSubAdmin } = useAuth();
   const canAccess = Boolean(isAdmin || isSubAdmin);
   const employees = useTrackerEmployees();
@@ -195,7 +195,7 @@ export default function MonthlyTrackerInputsPage() {
         <div className="mx-auto max-w-md py-16 text-center">
           <ShieldAlert className="mx-auto h-10 w-10 text-rose-600 mb-3" />
           <h1 className="text-lg font-bold text-slate-900">Access Restricted</h1>
-          <p className="text-sm text-slate-600">Only Administrators and Sub-Administrators can edit tracker inputs.</p>
+          <p className="text-sm text-slate-600">Only Administrators and Sub-Administrators can edit performance inputs.</p>
         </div>
       </DashboardLayout>
     );
@@ -206,9 +206,9 @@ export default function MonthlyTrackerInputsPage() {
       <div className="space-y-4">
         {/* Controls */}
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-3 shadow-2xs">
-          <Link href={`/reports/monthly-tracker?month=${month}${employeeId ? `&employee_id=${employeeId}` : ""}`}>
+          <Link href={`/reports/performance?month=${month}${employeeId ? `&employee_id=${employeeId}` : ""}`}>
             <Button variant="outline" size="sm">
-              <ArrowLeft className="mr-1 h-3.5 w-3.5" /> Back to Tracker
+              <ArrowLeft className="mr-1 h-3.5 w-3.5" /> Back to Performance Report
             </Button>
           </Link>
           <input
@@ -250,7 +250,7 @@ export default function MonthlyTrackerInputsPage() {
 
         {!employeeId ? (
           <div className="rounded-lg border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-            Select an employee to enter their monthly tracker values.
+            Select an employee to enter their performance values.
           </div>
         ) : loading || !data ? (
           <Skeleton className="h-[500px] w-full" />

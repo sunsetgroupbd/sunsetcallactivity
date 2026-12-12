@@ -27,7 +27,7 @@ import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import type { MonthlyTrackerResponse } from "@/types/monthly-tracker";
 
-const TITLE = "Monthly Tracker";
+const TITLE = "Performance Report";
 const SUBTITLE = "Employee scorecard, weekly activities & probable collection plan";
 
 function KpiCard({
@@ -63,7 +63,7 @@ function KpiCard({
   );
 }
 
-export default function MonthlyTrackerPage() {
+export default function PerformanceReportPage() {
   const { user, loading: authLoading, isAdmin, isSubAdmin } = useAuth();
   const canAccess = Boolean(isAdmin || isSubAdmin);
 
@@ -88,7 +88,7 @@ export default function MonthlyTrackerPage() {
     try {
       setData(await api.monthlyTracker.get(month, employeeId ? Number(employeeId) : undefined));
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load the monthly tracker.");
+      setError(err instanceof ApiError ? err.message : "Failed to load the performance report.");
       setData(null);
     } finally {
       setLoading(false);
@@ -133,7 +133,7 @@ export default function MonthlyTrackerPage() {
           </div>
           <h1 className="text-xl font-bold text-slate-900 mb-2">Access Restricted</h1>
           <p className="text-sm text-slate-600">
-            The <strong>Monthly Tracker</strong> is restricted to Administrators and Sub-Administrators only.
+            The <strong>Performance Report</strong> is restricted to Administrators and Sub-Administrators only.
           </p>
         </div>
       </DashboardLayout>
@@ -154,7 +154,7 @@ export default function MonthlyTrackerPage() {
               <FileSpreadsheet className="h-6 w-6" />
             </div>
             <div>
-              <h2 className="text-base sm:text-lg font-bold text-slate-900 leading-tight">Monthly Tracker &amp; Scorecard</h2>
+              <h2 className="text-base sm:text-lg font-bold text-slate-900 leading-tight">Performance Report &amp; Scorecard</h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 Active Cycle: <span className="font-semibold text-emerald-800">{data?.month_label || month || "Loading..."}</span>
                 {data && (
@@ -178,14 +178,14 @@ export default function MonthlyTrackerPage() {
               <span>Refresh</span>
             </button>
             <Link
-              href={`/reports/monthly-tracker/inputs?${q}`}
+              href={`/reports/performance/inputs?${q}`}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-emerald-300 bg-white hover:bg-emerald-50 text-xs font-semibold text-emerald-800 shadow-2xs transition"
             >
               <ClipboardEdit className="h-3.5 w-3.5" />
-              <span>Tracker Inputs</span>
+              <span>Performance Inputs</span>
             </Link>
             <Link
-              href={`/reports/monthly-tracker/print?${q}`}
+              href={`/reports/performance/print?${q}`}
               target="_blank"
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-xs font-semibold text-white shadow-2xs transition"
               title="One employee per A4 landscape page"

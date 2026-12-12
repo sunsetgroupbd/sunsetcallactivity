@@ -270,7 +270,7 @@ Mirrors the management Excel sheet. Layout: Group → C.O. group (C.O. as first 
 * `employee-performance-collection` still accepts `date_from`/`date_to` (kept inside one month; target = daily target × days; `is_partial_period`, `period_days` in the response), but no page uses it now.
 
 ### N. Performance Report / Scorecard (formerly "Monthly Tracker") (`/reports/performance`, Admin & Sub-Admin)
-Replaces the old Performance & Collection report. On screen it uses the old report's dashboard design (`components/reports/performance-screen.tsx`); print uses the paper layout (`monthly-tracker-sheet.tsx`). Matches the paper template "Monthly Tracker | Sunset Group": one employee per A4 landscape page.
+Replaces the old Performance & Collection report. On screen it uses the old report's dashboard design (`components/reports/monthly-tracker-screen.tsx`); print uses the paper layout (`monthly-tracker-sheet.tsx`). Matches the paper template "Monthly Tracker | Sunset Group": one employee per A4 landscape page.
 * **Service**: `backend/app/services/monthly_tracker_service.py`; endpoints `backend/app/api/v1/endpoints/monthly_tracker.py` (`GET /monthly-tracker?month=YYYY-MM&employee_id=`, `GET|PUT /monthly-tracker/inputs`, `PUT /monthly-tracker/twd`).
 * **TWD** (total working days) is stored in `app_settings` namespace `scorecard`, key `twd:YYYY-MM`; default **26**.
 * **Admin-only inputs** (`/reports/performance/inputs`), tables created by `ensure_columns` on startup:
@@ -284,7 +284,7 @@ Replaces the old Performance & Collection report. On screen it uses the old repo
   * Indoor 10 = indoor ÷ TWD × 10. Outdoor 5 = outdoor ÷ TWD × 5. Attendance 5 = Total Present ÷ TWD × 5.
   * Sheet 10 = average of the admin checkpoint scores given so far.
 * **Plan**: Expected = (Paid + Unpaid) × Prob% (Prob = commitment percentage of the earliest due commitment; 100% when only paid).
-* Frontend: `components/reports/performance-sheet.tsx` (shared layout), `app/reports/performance/{page,print/page,inputs/page}.tsx` (sidebar: "Performance Report" + "Performance Inputs"; old URLs `/reports/monthly-tracker/*` and `/reports/performance-collection/*` redirect here via `next.config.ts`), `types/monthly-tracker.ts`. Tests: `backend/tests/test_monthly_tracker.py`.
+* Frontend: `components/reports/monthly-tracker-sheet.tsx` (shared layout), `app/reports/performance/{page,print/page,inputs/page}.tsx` (sidebar: "Performance Report" + "Performance Inputs"; old URLs `/reports/monthly-tracker/*` and `/reports/performance-collection/*` redirect here via `next.config.ts`), `types/monthly-tracker.ts`. Tests: `backend/tests/test_monthly_tracker.py`.
 
 ---
 
@@ -507,7 +507,7 @@ Other tables: `daily_targets` (see §4F), `notices`, `app_settings` (namespace/k
 | `/onboarded-leads` | `app/onboarded-leads/page.tsx` + `components/leads/onboarded-leads-view.tsx` | All | Onboarded leads list with webhook status, retry & bulk resend. |
 | `/reports` | `app/reports/page.tsx` | All | Paginated report history, search, filter pills, CSV export. |
 | `/reports/print` & `/reports/[id]/print` | | All | Multi-day summary (7/30-day, yearly) and single daily report vouchers. |
-| `/reports/performance` (+ `/print`, `/inputs`) | | Admin & Sub-Admin | Monthly Tracker scorecard (one A4 landscape page per employee) and the admin inputs page. See §4.N. |
+| `/reports/performance` (+ `/print`, `/inputs`) | | Admin & Sub-Admin | Performance Report scorecard (one A4 landscape page per employee) and the admin inputs page. See §4.N. |
 | `/reports/executive-collection` (+ `/print`) | | Admin & Sub-Admin | Executive-wise Collection Sheet (Groups → C.O. groups → Executives), frozen columns, mobile cards, A4 landscape print. |
 | `/lead-pipeline` | `app/lead-pipeline/page.tsx` | Admin & Sub-Admin | CRM Lead Pipeline & Distribution command center. |
 | `/leads` | `app/leads/page.tsx` | Admin & Sub-Admin | CRM Leads Directory, full sync, phone index, CSV deduplication, lead transfer. |

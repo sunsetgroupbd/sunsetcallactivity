@@ -79,6 +79,8 @@ export default function CallLogsPage() {
   const canAccess = Boolean(isAdmin || isSubAdmin);
   const employees = useTrackerEmployees();
 
+  // Today's date is read in an effect (not during render) so the page can be prerendered
+  const [today, setToday] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [employeeId, setEmployeeId] = useState("");
@@ -88,9 +90,10 @@ export default function CallLogsPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const today = getDhakaToday();
-    setFrom(today);
-    setTo(today);
+    const t = getDhakaToday();
+    setToday(t);
+    setFrom(t);
+    setTo(t);
   }, []);
 
   const load = useCallback(async () => {
@@ -140,14 +143,14 @@ export default function CallLogsPage() {
   const multiDay = from !== to;
 
   const quickRanges = useMemo(() => {
-    const today = getDhakaToday();
+    if (!today) return [];
     return [
       { label: "Today", from: today, to: today },
       { label: "Yesterday", from: shiftDay(today, -1), to: shiftDay(today, -1) },
       { label: "Last 7 days", from: shiftDay(today, -6), to: today },
       { label: "This month", from: `${today.slice(0, 7)}-01`, to: today },
     ];
-  }, []);
+  }, [today]);
 
   // Mobile list: calls grouped by Dhaka day (newest first, as returned)
   const groups = useMemo(() => {

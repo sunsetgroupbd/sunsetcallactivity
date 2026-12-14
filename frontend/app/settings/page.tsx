@@ -44,7 +44,7 @@ function SettingsContent() {
   // Target Form fields
   const [targetEmployeeId, setTargetEmployeeId] = useState<number | "global">("global");
   const [targetDate, setTargetDate] = useState<string>("");
-  const [dialedTarget, setDialedTarget] = useState<string>("200");
+  const [dialedTarget, setDialedTarget] = useState<string>("250");
   const [connectedTarget, setConnectedTarget] = useState<string>("100");
   const [callDurationTarget, setCallDurationTarget] = useState<string>("120");
   const [outdoorTarget, setOutdoorTarget] = useState<string>("3");
@@ -127,7 +127,7 @@ function SettingsContent() {
     setEditingTarget(null);
     setTargetEmployeeId("global");
     setTargetDate(today);
-    setDialedTarget("200");
+    setDialedTarget("250");
     setConnectedTarget("100");
     setCallDurationTarget("120");
     setOutdoorTarget("3");
@@ -998,7 +998,7 @@ function SettingsContent() {
                 <input
                   type="number"
                   min="0"
-                  placeholder={targetInputMode === "daily" ? "e.g. 200" : "e.g. 6000"}
+                  placeholder={targetInputMode === "daily" ? "e.g. 250" : "e.g. 7500"}
                   value={
                     targetInputMode === "daily"
                       ? dialedTarget

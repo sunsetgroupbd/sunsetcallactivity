@@ -748,7 +748,7 @@ class DashboardService:
         fair_hourly_credit = credits["fair_hourly_credit"]
         fair_full_day_hours = credits["fair_full_day_hours"]
 
-        daily_target = dialed_tgt // max(1, days_in_period) if dialed_tgt > 0 else 200
+        daily_target = dialed_tgt // max(1, days_in_period) if dialed_tgt > 0 else 250
 
         # Query all completed/active outdoor visit logs for this employee in date range
         stmt = (
@@ -845,7 +845,7 @@ class DashboardService:
             if date_from == date_to:
                 # Single day evaluation: include today's carry forward
                 target_info = await self.get_target_with_carry_forward(date_to, emp.id)
-                dialed_tgt = target_info["dialed_target"] or 200
+                dialed_tgt = target_info["dialed_target"] or 250
                 connected_tgt = target_info["connected_target"] or 100
                 outdoor_tgt = target_info["outdoor_target"] or 3
                 eff_financials = [
@@ -881,7 +881,7 @@ class DashboardService:
                 # Multi-day evaluation: calculate expected benchmark for the period
                 days_in_period = (date_to - date_from).days + 1
                 target = await self.targets_repo.get_effective_target(date_to, emp.id)
-                dialed_base = (target.dialed_calls_target if target and target.dialed_calls_target else 200)
+                dialed_base = (target.dialed_calls_target if target and target.dialed_calls_target else 250)
                 conn_base = (target.connected_calls_target if target and target.connected_calls_target else 100)
                 outdoor_base = (target.outdoor_visit_target if target and target.outdoor_visit_target else 3)
                 daily_financials = [

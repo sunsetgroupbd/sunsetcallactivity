@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.permissions import get_current_user, require_admin
 from app.db.session import get_db
 from app.models.team import Team
-from app.models.user import User
+from app.models.user import User, UserRole
 from app.schemas.team import TeamBulkAssign, TeamCreate, TeamRead, TeamUpdate
 
 router = APIRouter(prefix="/teams", tags=["Teams"])
@@ -166,13 +166,32 @@ async def delete_team(
 async def bulk_assign_team(
     team_id: int,
     payload: TeamBulkAssign,
-    _: User = Depends(require_admin),
+    current_admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
     """Bulk assign a list of employees to a team, with optional role and supervisor assignment."""
     team = await db.get(Team, team_id)
     if not team:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Team not found")
+
+    # Only a full Admin may grant the Admin / Sub Admin role or move management accounts
+    if current_admin.role == UserRole.SUB_ADMIN and payload.employee_ids:
+        management = (UserRole.ADMIN, UserRole.SUB_ADMIN)
+        if payload.role in management:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only an administrator can grant the Admin / Sub Admin role",
+            )
+        touches_management = (
+            await db.execute(
+                select(User.id).where(User.id.in_(payload.employee_ids), User.role.in_(management)).limit(1)
+            )
+        ).first()
+        if touches_management:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only an administrator can change an Admin or Sub Admin account",
+            )
 
     if payload.employee_ids:
         update_vals: dict[str, Any] = {"team_id": team_id}

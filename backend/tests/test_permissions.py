@@ -146,3 +146,39 @@ async def test_sub_admin_cannot_grant_management_roles(
     ah = await admin_headers(client, admin_user)
     assert (await client.post("/api/v1/employees", json=body("newsub", "sub_admin"), headers=ah)).status_code == 201
     assert (await client.put(f"/api/v1/employees/{sub.id}", json={"role": "admin"}, headers=ah)).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_sub_admin_bulk_team_assign_cannot_escalate(
+    client: AsyncClient, db, admin_user, employee_user, monkeypatch
+):
+    # The endpoint commits; keep everything inside this test's rollback
+    monkeypatch.setattr(db, "commit", db.flush)
+    from app.core.security import hash_password
+    from app.models.team import Team
+    from app.models.user import User, UserRole
+    from tests.conftest import get_token
+
+    sub = User(
+        full_name="Sub Two",
+        email="sub2@sunsetgroup.com",
+        username="subtwo",
+        password_hash=hash_password("SubPass123"),
+        role=UserRole.SUB_ADMIN,
+        is_active=True,
+    )
+    team = Team(name="Team Test")
+    db.add_all([sub, team])
+    await db.flush()
+    h = {"Authorization": f"Bearer {await get_token(client, 'subtwo', 'SubPass123')}"}
+    url = f"/api/v1/teams/{team.id}/assign"
+
+    def body(ids, role):
+        return {"team_id": team.id, "employee_ids": ids, "role": role}
+
+    assert (await client.post(url, json=body([sub.id], "admin"), headers=h)).status_code == 403
+    assert (await client.post(url, json=body([admin_user.id], "employee"), headers=h)).status_code == 403
+    ok = await client.post(url, json={**body([employee_user.id], "tl"), "reporting_manager_id": 0}, headers=h)
+    assert ok.status_code == 200, ok.text
+    await db.refresh(employee_user)
+    assert employee_user.team_id == team.id and employee_user.role == UserRole.TL

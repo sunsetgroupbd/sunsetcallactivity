@@ -23,11 +23,8 @@ import {
   Upload,
   FileSpreadsheet,
   CheckCircle,
-  Info,
   Layers,
   Save,
-  Users,
-  ChevronRight,
   ChevronDown,
   UserPlus,
   ArrowRight,
@@ -283,14 +280,10 @@ export default function EmployeesPage() {
   const [teamFormError, setTeamFormError] = useState<string | null>(null);
 
   // Quick Assign Staff states
-  const [quickAssignUserId, setQuickAssignUserId] = useState<number | "">("");
-  const [quickAssignRole, setQuickAssignRole] = useState<UserRole>("employee");
-  const [quickAssignTeamId, setQuickAssignTeamId] = useState<number | "">("");
-  const [quickAssignManagerId, setQuickAssignManagerId] = useState<number | "">("");
-  const [quickAssignLoading, setQuickAssignLoading] = useState(false);
   const [quickAssignSuccess, setQuickAssignSuccess] = useState<string | null>(null);
   const [quickAssignError, setQuickAssignError] = useState<string | null>(null);
-  const [quickAssignMode, setQuickAssignMode] = useState<"single" | "batch">("single");
+  const [assignSearch, setAssignSearch] = useState("");
+  const [assignShowAll, setAssignShowAll] = useState(false);
   const [selectedBatchIds, setSelectedBatchIds] = useState<number[]>([]);
   const [batchTargetTeamId, setBatchTargetTeamId] = useState<number | "">("");
   const [batchTargetRole, setBatchTargetRole] = useState<UserRole>("employee");
@@ -484,37 +477,6 @@ export default function EmployeesPage() {
     setIsCreateOpen(true);
   };
 
-  const handleQuickAssign = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!quickAssignUserId) return;
-    setQuickAssignLoading(true);
-    setQuickAssignError(null);
-    setQuickAssignSuccess(null);
-    try {
-      const updated = await api.employees.update(Number(quickAssignUserId), {
-        role: quickAssignRole,
-        team_id: quickAssignTeamId ? Number(quickAssignTeamId) : null,
-        reporting_manager_id: quickAssignManagerId ? Number(quickAssignManagerId) : null,
-      });
-      const normUpdated = { ...updated, role: normalizeRole(updated.role, updated.designation) };
-      setEmployees((prev) =>
-        prev.map((item) => (item.id === normUpdated.id ? normUpdated : item))
-      );
-      await loadEmployees();
-      await loadTeams();
-      setQuickAssignSuccess(`Hierarchy and role updated successfully for "${updated.full_name}"!`);
-      setTimeout(() => setQuickAssignSuccess(null), 3500);
-    } catch (err: unknown) {
-      if (err instanceof ApiError) {
-        setQuickAssignError(err.message);
-      } else {
-        setQuickAssignError("Failed to update team hierarchy assignment.");
-      }
-    } finally {
-      setQuickAssignLoading(false);
-    }
-  };
-
   const unassignedStaff = useMemo(() => {
     return employees.filter((e) => {
       const r = normalizeRole(e.role, e.designation);
@@ -522,7 +484,7 @@ export default function EmployeesPage() {
     });
   }, [employees]);
 
-  const handleBatchAssign = async () => {
+  const handleAssign = async () => {
     if (!batchTargetTeamId || selectedBatchIds.length === 0) return;
     setBatchLoading(true);
     setQuickAssignError(null);
@@ -532,7 +494,8 @@ export default function EmployeesPage() {
         Number(batchTargetTeamId),
         selectedBatchIds,
         batchTargetRole,
-        batchTargetManagerId ? Number(batchTargetManagerId) : null
+        // 0 clears the supervisor (e.g. "Nobody" or a C.O.)
+        batchTargetManagerId && batchTargetRole !== "co" ? Number(batchTargetManagerId) : 0
       );
       await loadEmployees();
       await loadTeams();
@@ -574,18 +537,37 @@ export default function EmployeesPage() {
     URL.revokeObjectURL(url);
   };
 
+  /** Fill team / role / supervisor from one person's current placement */
+  const prefillAssignFrom = (id: number) => {
+    const p = employees.find((u) => u.id === id);
+    if (!p) return;
+    const r = normalizeRole(p.role, p.designation);
+    if (p.team_id) setBatchTargetTeamId(p.team_id);
+    setBatchTargetRole(r === "tl" || r === "co" ? r : "employee");
+    setBatchTargetManagerId(p.reporting_manager_id ?? "");
+  };
+
   const toggleSelectBatchId = (id: number) => {
+    const wasEmpty = selectedBatchIds.length === 0;
     setSelectedBatchIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
     );
+    // First person picked into an empty form: start from where they are now
+    if (wasEmpty && !batchTargetTeamId) prefillAssignFrom(id);
   };
 
-  const selectAllUnassigned = () => {
-    if (selectedBatchIds.length === unassignedStaff.length) {
-      setSelectedBatchIds([]);
-    } else {
-      setSelectedBatchIds(unassignedStaff.map((u) => u.id));
-    }
+  /** Open the Quick Assign tab, optionally with people / team / role / supervisor chosen */
+  const openQuickAssign = (opts: { ids?: number[]; teamId?: number; role?: UserRole; managerId?: number } = {}) => {
+    const ids = opts.ids ?? [];
+    setSelectedBatchIds(ids);
+    setAssignSearch("");
+    setQuickAssignError(null);
+    setBatchTargetTeamId(opts.teamId ?? "");
+    setBatchTargetRole(opts.role ?? "employee");
+    setBatchTargetManagerId(opts.managerId ?? "");
+    if (ids.length === 1 && !opts.teamId) prefillAssignFrom(ids[0]);
+    setAssignShowAll(ids.some((id) => !!employees.find((u) => u.id === id)?.team_id));
+    setManageTeamsTab("quick_assign");
   };
 
   const openEditModal = (emp: User) => {
@@ -1192,9 +1174,7 @@ export default function EmployeesPage() {
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setQuickAssignUserId(emp.id);
-                                  setQuickAssignMode("single");
-                                  setManageTeamsTab("quick_assign");
+                                  openQuickAssign({ ids: [emp.id] });
                                   setIsManageTeamsOpen(true);
                                 }}
                                 className="text-[9.5px] font-bold px-1.5 py-0.2 rounded-full bg-rose-50 text-rose-700 border border-rose-200 inline-flex items-center gap-1 hover:bg-rose-100"
@@ -1389,9 +1369,7 @@ export default function EmployeesPage() {
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    setQuickAssignUserId(emp.id);
-                                    setQuickAssignMode("single");
-                                    setManageTeamsTab("quick_assign");
+                                    openQuickAssign({ ids: [emp.id] });
                                     setIsManageTeamsOpen(true);
                                   }}
                                   className="inline-flex items-center gap-1 text-[9.5px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 px-1.5 py-0.2 rounded-full transition"
@@ -1713,365 +1691,149 @@ export default function EmployeesPage() {
               )}
             </div>
 
-            {/* Team & Hierarchy Assignment */}
-            <div className="pt-3 border-t border-slate-200 space-y-3 bg-slate-50/90 p-3.5 rounded-xl border border-slate-200">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-                  <Layers className="w-3.5 h-3.5 text-indigo-600" />
-                  Team & Hierarchy Assignment
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsManageTeamsOpen(true);
-                  }}
-                  className="text-[11px] font-semibold text-indigo-700 hover:text-indigo-900 hover:underline flex items-center gap-1"
-                >
-                  <Users className="w-3 h-3" />
-                  Manage Teams
-                </button>
-              </div>
+            {/* Team & reporting (not needed for Admin / Sub Admin) */}
+            {role !== "admin" && role !== "sub_admin" && (() => {
+              const selectedTeam = teams.find((t) => t.id === Number(teamId));
+              const teamName = (id?: number | null) => teams.find((t) => t.id === id)?.name;
+              const mgr = reportingManagerId ? employees.find((u) => u.id === Number(reportingManagerId)) : null;
+              // Who this person can report to: an executive → T.L. / C.O. / staff; a T.L. → C.O.; a C.O. → nobody (team head)
+              const managerOptions =
+                role === "employee"
+                  ? [
+                      { label: "Team Leaders (T.L.)", people: availableTeamLeaders },
+                      { label: "Coordinators (C.O.)", people: availableCoordinators },
+                      { label: "Other staff", people: availableOtherStaff },
+                    ]
+                  : role === "tl"
+                  ? [
+                      { label: "Coordinators (C.O.)", people: availableCoordinators },
+                      { label: "Other staff", people: availableOtherStaff },
+                    ]
+                  : [];
+              const mgrOfMgr = mgr?.reporting_manager_id
+                ? employees.find((u) => u.id === mgr.reporting_manager_id)
+                : null;
+              const path = [
+                selectedTeam?.name,
+                mgrOfMgr?.full_name,
+                mgr?.full_name,
+                fullName.trim() || "New member",
+              ].filter(Boolean);
+              const fieldCls =
+                "w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold text-slate-800 focus:ring-1 focus:ring-green-600 focus:outline-none bg-white";
 
-              {/* Dynamic Hierarchy Selection by Role */}
-              {role === "employee" && (
-                <div className="space-y-3">
-                  <div className="p-2.5 bg-blue-50/70 border border-blue-200 rounded-lg text-[11px] text-blue-900 flex items-start gap-2">
-                    <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-                    <div>
-                      <strong>Team Hierarchy:</strong> Assign this Executive to a <strong>GL Team</strong> and select their <strong>Reporting Supervisor (T.L. or C.O.)</strong>.
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
-                        1. GL Team (Group Leader Team) *
-                      </label>
-                      <select
-                        value={teamId}
-                        onChange={(e) => {
-                          const val = e.target.value ? Number(e.target.value) : "";
-                          setTeamId(val);
-                        }}
-                        className="w-full border border-slate-300 rounded px-3 py-2 text-xs font-semibold text-slate-800 focus:ring-1 focus:ring-green-600 focus:outline-none bg-white"
-                      >
-                        <option value="">None (Unassigned GL Team)</option>
-                        {teams.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name} {t.director_name ? `(${t.director_name})` : ""}
-                          </option>
-                        ))}
-                      </select>
-                      <p className="text-[10px] text-slate-400 mt-0.5">Team Gazi Sir or Team Hasib Sir</p>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
-                        2. Reporting Supervisor (T.L., C.O., or Member)
-                      </label>
-                      <select
-                        value={reportingManagerId}
-                        onChange={(e) => {
-                          const val = e.target.value ? Number(e.target.value) : "";
-                          setReportingManagerId(val);
-                          if (val) {
-                            const chosen = employees.find((u) => u.id === val);
-                            if (chosen?.team_id) {
-                              setTeamId(chosen.team_id);
-                            }
-                          }
-                        }}
-                        className="w-full border border-slate-300 rounded px-3 py-2 text-xs font-semibold text-slate-800 focus:ring-1 focus:ring-green-600 focus:outline-none bg-white"
-                      >
-                        <option value="">None (Direct to GL Team / Director)</option>
-
-                        {availableTeamLeaders.length > 0 && (
-                          <optgroup label="Team Leaders (T.L.)">
-                            {availableTeamLeaders.map((tl) => {
-                              const tlTeam = teams.find((t) => t.id === tl.team_id);
-                              const tlCo = tl.reporting_manager_id
-                                ? employees.find((u) => u.id === tl.reporting_manager_id)
-                                : null;
-                              const isMatch = teamId && tl.team_id === Number(teamId);
-                              return (
-                                <option key={tl.id} value={tl.id}>
-                                  TL: {tl.full_name} (#{formatEmployeeId(tl.id)}) {tlTeam ? `[${tlTeam.name}]` : "[No Team]"} {tlCo ? `(C.O: ${tlCo.full_name})` : ""} {isMatch ? "✓" : ""}
-                                </option>
-                              );
-                            })}
-                          </optgroup>
-                        )}
-
-                        {availableCoordinators.length > 0 && (
-                          <optgroup label="Coordinators (C.O.)">
-                            {availableCoordinators.map((co) => {
-                              const coTeam = teams.find((t) => t.id === co.team_id);
-                              const isMatch = teamId && co.team_id === Number(teamId);
-                              return (
-                                <option key={co.id} value={co.id}>
-                                  CO: {co.full_name} (#{formatEmployeeId(co.id)}) {coTeam ? `[${coTeam.name}]` : "[No Team]"} {isMatch ? "✓" : ""}
-                                </option>
-                              );
-                            })}
-                          </optgroup>
-                        )}
-
-                        {availableOtherStaff.length > 0 && (
-                          <optgroup label="Other Staff / Team Members">
-                            {availableOtherStaff.map((st) => {
-                              const stTeam = teams.find((t) => t.id === st.team_id);
-                              return (
-                                <option key={st.id} value={st.id}>
-                                  Staff: {st.full_name} (#{formatEmployeeId(st.id)}) (@{st.username}) {stTeam ? `[${stTeam.name}]` : ""}
-                                </option>
-                              );
-                            })}
-                          </optgroup>
-                        )}
-                      </select>
-                      <p className="text-[10px] text-slate-400 mt-0.5">
-                        Selecting a supervisor auto-syncs their GL Team.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {role === "tl" && (
-                <div className="space-y-3">
-                  <div className="p-2.5 bg-amber-50/70 border border-amber-200 rounded-lg text-[11px] text-amber-900 flex items-start gap-2">
-                    <Star className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                    <div>
-                      <strong>Team Leader Hierarchy:</strong> Team Leaders report directly to a <strong>Coordinator (C.O.)</strong> in their GL Team or directly to the <strong>GL Director</strong>.
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
-                        1. GL Team (Group Leader Team) *
-                      </label>
-                      <select
-                        value={teamId}
-                        onChange={(e) => setTeamId(e.target.value ? Number(e.target.value) : "")}
-                        className="w-full border border-slate-300 rounded px-3 py-2 text-xs font-semibold text-slate-800 focus:ring-1 focus:ring-green-600 focus:outline-none bg-white"
-                      >
-                        <option value="">None (Unassigned GL Team)</option>
-                        {teams.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name} {t.director_name ? `(${t.director_name})` : ""}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
-                        2. Select Reporting Coordinator (C.O.)
-                      </label>
-                      <select
-                        value={reportingManagerId}
-                        onChange={(e) => {
-                          const val = e.target.value ? Number(e.target.value) : "";
-                          setReportingManagerId(val);
-                          if (val) {
-                            const chosenCo = employees.find((u) => u.id === val);
-                            if (chosenCo?.team_id) {
-                              setTeamId(chosenCo.team_id);
-                            }
-                          }
-                        }}
-                        className="w-full border border-slate-300 rounded px-3 py-2 text-xs font-semibold text-slate-800 focus:ring-1 focus:ring-green-600 focus:outline-none bg-white"
-                      >
-                        <option value="">Direct to GL Director (No C.O.)</option>
-                        <optgroup label="Coordinators (C.O.)">
-                          {availableCoordinators.map((co) => {
-                            const coTeam = teams.find((t) => t.id === co.team_id);
-                            const isMatch = teamId && co.team_id === Number(teamId);
-                            return (
-                              <option key={co.id} value={co.id}>
-                                CO: {co.full_name} (#{formatEmployeeId(co.id, co.created_at)}) {coTeam ? `[${coTeam.name}]` : "[No Team]"} {isMatch ? "✓" : ""}
-                              </option>
-                            );
-                          })}
-                        </optgroup>
-                        {availableOtherStaff.length > 0 && (
-                          <optgroup label="Other Staff">
-                            {availableOtherStaff.map((st) => (
-                              <option key={st.id} value={st.id}>
-                                {st.full_name} (#{formatEmployeeId(st.id, st.created_at)}) (@{st.username})
-                              </option>
-                            ))}
-                          </optgroup>
-                        )}
-                      </select>
-                      {availableCoordinators.length === 0 && (
-                        <p className="text-[10px] text-amber-700 mt-1">
-                          No C.O. accounts created yet. You can assign direct to GL Director or create a C.O.
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {role === "co" && (
-                <div className="space-y-3">
-                  <div className="p-2.5 bg-sky-50/70 border border-sky-200 rounded-lg text-[11px] text-sky-900 flex items-start gap-2">
-                    <Target className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
-                    <div>
-                      <strong>Coordinator Hierarchy:</strong> Coordinators report directly to the <strong>GL Director (Gazi Sir / Hasib Sir)</strong> of their assigned team.
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
-                      GL Team (Group Leader Team) *
-                    </label>
-                    <select
-                      value={teamId}
-                      onChange={(e) => {
-                        setTeamId(e.target.value ? Number(e.target.value) : "");
-                        setReportingManagerId(""); // CO reports to top GL
-                      }}
-                      className="w-full border border-slate-300 rounded px-3 py-2 text-xs font-semibold text-slate-800 focus:ring-1 focus:ring-green-600 focus:outline-none bg-white"
+              return (
+                <div className="pt-3 border-t border-slate-200 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">Team</span>
+                    <button
+                      type="button"
+                      onClick={() => setIsManageTeamsOpen(true)}
+                      className="text-[11px] font-semibold text-green-700 hover:text-green-900 hover:underline"
                     >
-                      <option value="">None (Unassigned GL Team)</option>
-                      {teams.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.name} {t.director_name ? `(${t.director_name})` : ""}
-                        </option>
-                      ))}
-                    </select>
+                      Manage teams
+                    </button>
                   </div>
-                </div>
-              )}
 
-              {(role === "admin" || role === "sub_admin") && (
-                <div className="p-2.5 bg-purple-50/70 border border-purple-200 rounded-lg text-[11px] text-purple-900">
-                  <div className="font-semibold flex items-center gap-1">
-                    <Shield className="w-3.5 h-3.5 text-purple-600" />
-                    Corporate Administration Account
-                  </div>
-                  <p className="text-[10px] text-purple-700 mt-0.5">
-                    Admins have organization-wide supervisory access across all teams. Team assignment is optional.
-                  </p>
-                </div>
-              )}
-
-              {/* Dynamic Live Breadcrumb Preview */}
-              {(() => {
-                const selectedTeam = teams.find((t) => t.id === Number(teamId));
-                const mgr = reportingManagerId
-                  ? employees.find((u) => u.id === Number(reportingManagerId))
-                  : null;
-                const mgrRole = mgr ? normalizeRole(mgr.role, mgr.designation) : null;
-                const currentRole = normalizeRole(role, designation);
-
-                const tl = currentRole === "employee" && mgrRole === "tl" ? mgr : null;
-                const co =
-                  currentRole === "co"
-                    ? null
-                    : currentRole === "tl"
-                    ? (mgrRole === "co" ? mgr : null)
-                    : tl?.reporting_manager_id
-                    ? employees.find((u) => u.id === tl.reporting_manager_id)
-                    : mgrRole === "co"
-                    ? mgr
-                    : null;
-
-                return (
-                  <div className="p-2.5 bg-white rounded-lg border border-slate-200 space-y-1">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
-                      Live Hierarchy Path Preview:
-                    </span>
-                    <div className="flex items-center gap-1.5 flex-wrap text-xs">
-                      {/* Level 1: GL Team */}
-                      <span className="inline-flex items-center gap-1 font-bold text-[11px] px-2 py-0.5 rounded bg-blue-50 text-blue-900 border border-blue-200">
-                        <Crown className="w-3 h-3 text-blue-700" />
-                        {selectedTeam ? selectedTeam.name : "No GL Team Selected"}
-                      </span>
-
-                      <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-
-                      {/* Level 2: C.O. */}
-                      {currentRole === "co" ? (
-                        <span className="inline-flex items-center gap-1 font-bold text-[11px] px-2 py-0.5 rounded bg-sky-50 text-sky-900 border border-sky-300">
-                          <Target className="w-3 h-3 text-sky-700" />
-                          {fullName.trim() || "New Coordinator"} (C.O.)
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 font-semibold text-[11px] px-2 py-0.5 rounded bg-sky-50 text-sky-900 border border-sky-200">
-                          <Target className="w-3 h-3 text-sky-700" />
-                          {co ? `C.O: ${co.full_name}` : "C.O. Pending"}
-                        </span>
-                      )}
-
-                      {/* Level 3: T.L. */}
-                      {currentRole !== "co" && (
-                        <>
-                          <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                          {currentRole === "tl" ? (
-                            <span className="inline-flex items-center gap-1 font-bold text-[11px] px-2 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-300">
-                              <Star className="w-3 h-3 text-amber-700" />
-                              {fullName.trim() || "New Team Leader"} (T.L.)
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 font-semibold text-[11px] px-2 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200">
-                              <Star className="w-3 h-3 text-amber-700" />
-                              {tl ? `T.L: ${tl.full_name}` : "T.L. Pending"}
-                            </span>
-                          )}
-                        </>
-                      )}
-
-                      {/* Level 4: Executive */}
-                      {currentRole === "employee" && (
-                        <>
-                          <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                          <span className="inline-flex items-center gap-1 font-bold text-[11px] px-2 py-0.5 rounded bg-emerald-50 text-emerald-900 border border-emerald-300">
-                            <UserIcon className="w-3 h-3 text-emerald-700" />
-                            {fullName.trim() || "New Executive"}
-                          </span>
-                        </>
-                      )}
+                  <div className={`grid grid-cols-1 gap-3 ${managerOptions.length ? "sm:grid-cols-2" : ""}`}>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Team</label>
+                      <select
+                        value={teamId}
+                        onChange={(e) => {
+                          setTeamId(e.target.value ? Number(e.target.value) : "");
+                          if (role === "co") setReportingManagerId(""); // C.O. heads the team
+                        }}
+                        className={fieldCls}
+                      >
+                        <option value="">No team</option>
+                        {teams.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                            {t.director_name ? ` (${t.director_name})` : ""}
+                          </option>
+                        ))}
+                      </select>
                     </div>
+
+                    {managerOptions.length > 0 && (
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Reports to</label>
+                        <select
+                          value={reportingManagerId}
+                          onChange={(e) => {
+                            const val = e.target.value ? Number(e.target.value) : "";
+                            setReportingManagerId(val);
+                            // Picking a supervisor puts this person in the supervisor's team
+                            const chosen = val ? employees.find((u) => u.id === val) : null;
+                            if (chosen?.team_id) setTeamId(chosen.team_id);
+                          }}
+                          className={fieldCls}
+                        >
+                          <option value="">Nobody (team head directly)</option>
+                          {managerOptions
+                            .filter((g) => g.people.length > 0)
+                            .map((g) => (
+                              <optgroup key={g.label} label={g.label}>
+                                {g.people.map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    {p.full_name}
+                                    {teamName(p.team_id) ? ` · ${teamName(p.team_id)}` : ""}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            ))}
+                        </select>
+                      </div>
+                    )}
                   </div>
-                );
-              })()}
 
-              <div className="grid grid-cols-2 gap-3 pt-1 border-t border-slate-200/60">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
-                    Client Count
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    placeholder="0"
-                    value={clientCount}
-                    onChange={(e) => setClientCount(Number(e.target.value) || 0)}
-                    className="w-full border border-slate-300 rounded px-3 py-2 text-xs font-semibold text-slate-800 focus:ring-1 focus:ring-green-600 focus:outline-none bg-white"
-                  />
-                  <p className="text-[10px] text-slate-400 mt-0.5">Base assigned clients (or auto from sales)</p>
-                </div>
+                  {selectedTeam && (
+                    <p className="text-[11px] text-slate-500">
+                      {path.join("  ›  ")}
+                    </p>
+                  )}
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
-                    Assigned Share Count
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    placeholder="0"
-                    value={clientShareCount}
-                    onChange={(e) => setClientShareCount(Number(e.target.value) || 0)}
-                    className="w-full border border-slate-300 rounded px-3 py-2 text-xs font-semibold text-slate-800 focus:ring-1 focus:ring-green-600 focus:outline-none bg-white"
-                  />
-                  <p className="text-[10px] text-slate-400 mt-0.5">Column 'Sahre' in executive report</p>
+                  <details className="group rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2">
+                    <summary className="cursor-pointer select-none text-[11px] font-semibold text-slate-600">
+                      Executive Collection numbers (optional)
+                      {(clientCount > 0 || clientShareCount > 0) && (
+                        <span className="ml-1 font-normal text-slate-400">
+                          · {clientCount} clients, {clientShareCount} shares
+                        </span>
+                      )}
+                    </summary>
+                    <div className="grid grid-cols-2 gap-3 pt-2">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Clients</label>
+                        <input
+                          type="number"
+                          min="0"
+                          placeholder="0"
+                          value={clientCount}
+                          onChange={(e) => setClientCount(Number(e.target.value) || 0)}
+                          className={fieldCls}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Shares</label>
+                        <input
+                          type="number"
+                          min="0"
+                          placeholder="0"
+                          value={clientShareCount}
+                          onChange={(e) => setClientShareCount(Number(e.target.value) || 0)}
+                          className={fieldCls}
+                        />
+                      </div>
+                    </div>
+                    <p className="text-[10px] text-slate-400 pt-1.5">
+                      Shown in the Client and Share columns of the Executive Collection report.
+                    </p>
+                  </details>
                 </div>
-              </div>
-            </div>
+              );
+            })()}
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
               <Button
@@ -2486,8 +2248,7 @@ export default function EmployeesPage() {
                     <button
                       type="button"
                       onClick={() => {
-                        setQuickAssignMode("batch");
-                        setManageTeamsTab("quick_assign");
+                        openQuickAssign();
                       }}
                       className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 underline self-start sm:self-auto"
                     >
@@ -2574,10 +2335,7 @@ export default function EmployeesPage() {
                             <button
                               type="button"
                               onClick={() => {
-                                setBatchTargetTeamId(t.id);
-                                setQuickAssignTeamId(t.id);
-                                setQuickAssignMode("batch");
-                                setManageTeamsTab("quick_assign");
+                                openQuickAssign({ teamId: t.id });
                               }}
                               className="px-2.5 py-1 text-xs font-semibold bg-white text-slate-700 hover:bg-slate-100 border border-slate-300 rounded-lg transition"
                             >
@@ -2605,10 +2363,7 @@ export default function EmployeesPage() {
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    setBatchTargetTeamId(t.id);
-                                    setQuickAssignTeamId(t.id);
-                                    setQuickAssignMode("batch");
-                                    setManageTeamsTab("quick_assign");
+                                    openQuickAssign({ teamId: t.id });
                                   }}
                                   className="px-2.5 py-1 text-xs font-semibold bg-indigo-50 text-indigo-800 hover:bg-indigo-100 border border-indigo-300 rounded-lg transition"
                                 >
@@ -2669,11 +2424,7 @@ export default function EmployeesPage() {
                                         <button
                                           type="button"
                                           onClick={() => {
-                                            setQuickAssignMode("single");
-                                            setQuickAssignRole("tl");
-                                            setQuickAssignTeamId(t.id);
-                                            setQuickAssignManagerId(co.id);
-                                            setManageTeamsTab("quick_assign");
+                                            openQuickAssign({ teamId: t.id, role: "tl", managerId: co.id });
                                           }}
                                           className="px-2 py-0.5 text-[11px] font-medium bg-white text-slate-700 hover:bg-slate-100 border border-slate-300 rounded"
                                           title="Assign an existing staff member as T.L. under this C.O."
@@ -2827,10 +2578,7 @@ export default function EmployeesPage() {
                                         key={u.id}
                                         type="button"
                                         onClick={() => {
-                                          setQuickAssignUserId(u.id);
-                                          setQuickAssignTeamId(t.id);
-                                          setQuickAssignMode("single");
-                                          setManageTeamsTab("quick_assign");
+                                          openQuickAssign({ ids: [u.id] });
                                         }}
                                         className="px-2 py-0.5 rounded bg-white border border-slate-300 text-[11px] text-slate-800 hover:border-indigo-400 transition"
                                       >
@@ -2850,492 +2598,224 @@ export default function EmployeesPage() {
               </div>
             )}
 
-            {/* ── TAB 2: Quick Assign Staff ────────────────────────────────────── */}
-            {manageTeamsTab === "quick_assign" && (
-              <div className="space-y-3 max-h-[68vh] overflow-y-auto pr-1">
-                {/* Sub-tabs: Batch Assign vs Single Assign */}
-                <div className="flex items-center justify-between border-b border-slate-200 pb-2 flex-wrap gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setQuickAssignMode("batch")}
-                      className={`px-3 py-1 text-xs font-semibold rounded-md transition ${
-                        quickAssignMode === "batch"
-                          ? "bg-indigo-600 text-white"
-                          : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                      }`}
-                    >
-                      Batch Assign ({unassignedStaff.length} unassigned)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setQuickAssignMode("single")}
-                      className={`px-3 py-1 text-xs font-semibold rounded-md transition ${
-                        quickAssignMode === "single"
-                          ? "bg-indigo-600 text-white"
-                          : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                      }`}
-                    >
-                      Single Assign
-                    </button>
-                  </div>
-                </div>
+            {/* ── TAB 2: Quick Assign (pick people → choose team, role, supervisor) ── */}
+            {manageTeamsTab === "quick_assign" && (() => {
+              const q = assignSearch.trim().toLowerCase();
+              const pool = employees.filter((u) => {
+                const r = normalizeRole(u.role, u.designation);
+                if (r === "admin" || r === "sub_admin") return false;
+                if (!assignShowAll && u.team_id && !selectedBatchIds.includes(u.id)) return false;
+                if (!q) return true;
+                return (
+                  u.full_name.toLowerCase().includes(q) ||
+                  (u.username || "").toLowerCase().includes(q) ||
+                  String(u.id).includes(q)
+                );
+              });
+              const allShownSelected = pool.length > 0 && pool.every((u) => selectedBatchIds.includes(u.id));
+              const managerGroups =
+                batchTargetRole === "employee"
+                  ? [
+                      { label: "Team Leaders (T.L.)", people: availableTeamLeaders },
+                      { label: "Coordinators (C.O.)", people: availableCoordinators },
+                      { label: "Other staff", people: availableOtherStaff },
+                    ]
+                  : batchTargetRole === "tl"
+                  ? [
+                      { label: "Coordinators (C.O.)", people: availableCoordinators },
+                      { label: "Other staff", people: availableOtherStaff },
+                    ]
+                  : [];
+              const teamName = (id?: number | null) => teams.find((t) => t.id === id)?.name;
+              const roleShort: Record<string, string> = { employee: "Executive", tl: "T.L.", co: "C.O." };
+              const fieldCls =
+                "w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs font-semibold text-slate-800 bg-white focus:outline-none focus:ring-1 focus:ring-green-600";
+              const n = selectedBatchIds.length;
 
-                {quickAssignSuccess && (
-                  <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg text-xs font-medium text-emerald-800 flex items-center gap-1.5">
-                    <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span>{quickAssignSuccess}</span>
-                  </div>
-                )}
-                {quickAssignError && (
-                  <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-800">
-                    {quickAssignError}
-                  </div>
-                )}
+              return (
+                <div className="space-y-3 max-h-[68vh] overflow-y-auto pr-1">
+                  {quickAssignSuccess && (
+                    <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg text-xs font-medium text-emerald-800 flex items-center gap-1.5">
+                      <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>{quickAssignSuccess}</span>
+                    </div>
+                  )}
+                  {quickAssignError && (
+                    <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-800">
+                      {quickAssignError}
+                    </div>
+                  )}
 
-                {/* Sub-tab 1: Batch Assign Mode */}
-                {quickAssignMode === "batch" ? (
-                  <div className="space-y-3 bg-slate-50/70 p-3 sm:p-4 rounded-xl border border-slate-200">
-                    <div className="space-y-2.5">
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            1. Target GL Team *
-                          </label>
-                          <select
-                            value={batchTargetTeamId}
-                            onChange={(e) =>
-                              setBatchTargetTeamId(e.target.value ? Number(e.target.value) : "")
-                            }
-                            className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs font-semibold text-slate-800 bg-white focus:outline-none focus:ring-1 focus:ring-indigo-600"
-                          >
-                            <option value="">-- Choose Team --</option>
-                            {teams.map((t) => (
-                              <option key={t.id} value={t.id}>
-                                {t.name} {t.director_name ? `(${t.director_name})` : ""}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            2. Assign Role *
-                          </label>
-                          <select
-                            value={batchTargetRole}
-                            onChange={(e) => {
-                              const r = e.target.value as UserRole;
-                              setBatchTargetRole(r);
-                              if (r === "co") setBatchTargetManagerId("");
-                            }}
-                            className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs font-semibold text-slate-800 bg-white focus:outline-none focus:ring-1 focus:ring-indigo-600"
-                          >
-                            <option value="employee">Sales Executive</option>
-                            <option value="tl">Team Leader (T.L.)</option>
-                            <option value="co">Coordinator (C.O.)</option>
-                          </select>
-                        </div>
-
-                        {batchTargetRole === "tl" && (
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-700 mb-1">
-                              3. Reporting Coordinator (C.O.)
-                            </label>
-                            <select
-                              value={batchTargetManagerId}
-                              onChange={(e) =>
-                                setBatchTargetManagerId(e.target.value ? Number(e.target.value) : "")
-                              }
-                              className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs font-semibold text-slate-800 bg-white focus:outline-none focus:ring-1 focus:ring-indigo-600"
-                            >
-                              <option value="">Direct to GL (No C.O.)</option>
-                              <optgroup label="Coordinators (C.O.)">
-                                {availableCoordinators.map((co) => (
-                                  <option key={co.id} value={co.id}>
-                                    CO: {co.full_name} (#{formatEmployeeId(co.id, co.created_at)}) ({co.team_name || "Team"})
-                                  </option>
-                                ))}
-                              </optgroup>
-                              {availableOtherStaff.length > 0 && (
-                                <optgroup label="Other Staff">
-                                  {availableOtherStaff.map((st) => (
-                                    <option key={st.id} value={st.id}>
-                                      Staff: {st.full_name} (#{formatEmployeeId(st.id, st.created_at)}) (@{st.username})
-                                    </option>
-                                  ))}
-                                </optgroup>
-                              )}
-                            </select>
-                          </div>
-                        )}
-
-                        {batchTargetRole === "employee" && (
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-700 mb-1">
-                              3. Supervisor (Optional)
-                            </label>
-                            <select
-                              value={batchTargetManagerId}
-                              onChange={(e) =>
-                                setBatchTargetManagerId(e.target.value ? Number(e.target.value) : "")
-                              }
-                              className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs font-semibold text-slate-800 bg-white focus:outline-none focus:ring-1 focus:ring-indigo-600"
-                            >
-                              <option value="">Direct to Team / GL (No Supervisor)</option>
-                              {availableTeamLeaders.length > 0 && (
-                                <optgroup label="Team Leaders (T.L.)">
-                                  {availableTeamLeaders.map((tl) => (
-                                    <option key={tl.id} value={tl.id}>
-                                      TL: {tl.full_name} (#{formatEmployeeId(tl.id, tl.created_at)}) ({tl.team_name || "Team"})
-                                    </option>
-                                  ))}
-                                </optgroup>
-                              )}
-                              {availableCoordinators.length > 0 && (
-                                <optgroup label="Coordinators (C.O.)">
-                                  {availableCoordinators.map((co) => (
-                                    <option key={co.id} value={co.id}>
-                                      CO: {co.full_name} (#{formatEmployeeId(co.id, co.created_at)}) ({co.team_name || "Team"})
-                                    </option>
-                                  ))}
-                                </optgroup>
-                              )}
-                              {availableOtherStaff.length > 0 && (
-                                <optgroup label="Other Staff">
-                                  {availableOtherStaff.map((st) => (
-                                    <option key={st.id} value={st.id}>
-                                      Staff: {st.full_name} (#{formatEmployeeId(st.id, st.created_at)}) (@{st.username})
-                                    </option>
-                                  ))}
-                                </optgroup>
-                              )}
-                            </select>
-                          </div>
-                        )}
-
-                        {batchTargetRole === "co" && (
-                          <div className="flex items-center text-xs text-sky-800 bg-sky-50 p-2 rounded border border-sky-200">
-                            Coordinators report directly to the GL Director.
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="flex items-center justify-end pt-1">
-                        <Button
+                  {/* Step 1: people */}
+                  <div className="rounded-xl border border-slate-200 bg-white">
+                    <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 p-2.5">
+                      <span className="text-xs font-bold text-slate-800">1. Choose people</span>
+                      <div className="ml-auto inline-flex rounded-md border border-slate-300 bg-slate-100 p-0.5 text-[11px] font-bold">
+                        <button
                           type="button"
-                          variant="primary"
-                          size="sm"
-                          disabled={!batchTargetTeamId || selectedBatchIds.length === 0 || batchLoading}
-                          loading={batchLoading}
-                          onClick={handleBatchAssign}
-                          className="bg-indigo-600 hover:bg-indigo-700"
+                          onClick={() => setAssignShowAll(false)}
+                          className={`px-2 py-0.5 rounded ${!assignShowAll ? "bg-white text-green-800 shadow-2xs" : "text-slate-600"}`}
                         >
-                          Assign {selectedBatchIds.length} Staff as{" "}
-                          {batchTargetRole === "tl"
-                            ? "Team Leaders"
-                            : batchTargetRole === "co"
-                            ? "Coordinators"
-                            : "Executives"}{" "}
-                          to Team
-                        </Button>
+                          No team ({unassignedStaff.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAssignShowAll(true)}
+                          className={`px-2 py-0.5 rounded ${assignShowAll ? "bg-white text-green-800 shadow-2xs" : "text-slate-600"}`}
+                        >
+                          Everyone
+                        </button>
                       </div>
+                      <input
+                        type="search"
+                        value={assignSearch}
+                        onChange={(e) => setAssignSearch(e.target.value)}
+                        placeholder="Search name, username or ID"
+                        className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-green-600"
+                      />
                     </div>
 
-                    <div className="flex items-center justify-between text-xs pt-1 text-slate-600 border-t border-slate-200">
-                      <button
-                        type="button"
-                        onClick={selectAllUnassigned}
-                        className="font-semibold text-indigo-600 hover:underline"
-                      >
-                        {selectedBatchIds.length === unassignedStaff.length
-                          ? "Deselect All"
-                          : `Select All Unassigned (${unassignedStaff.length})`}
-                      </button>
-                      <span>
-                        {selectedBatchIds.length} of {unassignedStaff.length} selected
-                      </span>
-                    </div>
-
-                    {unassignedStaff.length === 0 ? (
+                    {pool.length === 0 ? (
                       <div className="py-6 text-center text-xs text-slate-400">
-                        All staff members are currently assigned to a team.
+                        {assignShowAll || q ? "Nobody matches." : "Everyone already has a team. Switch to “Everyone” to move someone."}
                       </div>
                     ) : (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-60 overflow-y-auto pr-1">
-                        {unassignedStaff.map((u) => {
-                          const isSelected = selectedBatchIds.includes(u.id);
+                      <ul className="max-h-56 overflow-y-auto divide-y divide-slate-100">
+                        {pool.map((u) => {
+                          const on = selectedBatchIds.includes(u.id);
+                          const r = normalizeRole(u.role, u.designation);
                           return (
-                            <label
-                              key={u.id}
-                              onClick={() => toggleSelectBatchId(u.id)}
-                              className={`flex items-center gap-2.5 p-2 rounded-lg border text-xs cursor-pointer transition select-none ${
-                                isSelected
-                                  ? "bg-indigo-50 border-indigo-300 text-indigo-950 font-medium"
-                                  : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
-                              }`}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={isSelected}
-                                onChange={() => {}}
-                                className="rounded text-indigo-600 shrink-0"
-                              />
-                              <div className="min-w-0 flex-1">
-                                <div className="truncate font-semibold">{u.full_name}</div>
-                                <div className="text-[11px] text-slate-500 truncate">
-                                  @{u.username} • {u.role.toUpperCase()} {u.phone ? `• ${u.phone}` : ""}
-                                </div>
-                              </div>
-                            </label>
+                            <li key={u.id}>
+                              <label
+                                className={`flex cursor-pointer select-none items-center gap-2.5 px-2.5 py-2 text-xs ${on ? "bg-green-50" : "hover:bg-slate-50"}`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={on}
+                                  onChange={() => toggleSelectBatchId(u.id)}
+                                  className="rounded text-green-600 shrink-0"
+                                />
+                                <span className="min-w-0 flex-1 truncate font-semibold text-slate-800">{u.full_name}</span>
+                                <span className="shrink-0 text-[11px] text-slate-500">
+                                  {roleShort[r] || r}
+                                  {teamName(u.team_id) ? ` · ${teamName(u.team_id)}` : ""}
+                                </span>
+                              </label>
+                            </li>
                           );
                         })}
-                      </div>
+                      </ul>
                     )}
+
+                    <div className="flex items-center justify-between border-t border-slate-100 px-2.5 py-1.5 text-[11px] text-slate-600">
+                      <button
+                        type="button"
+                        disabled={pool.length === 0}
+                        onClick={() =>
+                          setSelectedBatchIds((prev) =>
+                            allShownSelected
+                              ? prev.filter((id) => !pool.some((u) => u.id === id))
+                              : Array.from(new Set([...prev, ...pool.map((u) => u.id)]))
+                          )
+                        }
+                        className="font-semibold text-green-700 hover:underline disabled:text-slate-300"
+                      >
+                        {allShownSelected ? "Clear shown" : "Select all shown"}
+                      </button>
+                      <span>{n} selected</span>
+                    </div>
                   </div>
-                ) : (
-                  /* Sub-tab 2: Single Assign Mode */
-                  <form
-                    onSubmit={handleQuickAssign}
-                    className="space-y-3 bg-slate-50/70 p-3 sm:p-4 rounded-xl border border-slate-200"
-                  >
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Staff Account *
-                      </label>
-                      <select
-                        value={quickAssignUserId}
-                        required
-                        onChange={(e) => {
-                          const idVal = e.target.value ? Number(e.target.value) : "";
-                          setQuickAssignUserId(idVal);
-                          if (idVal) {
-                            const sel = employees.find((u) => u.id === idVal);
-                            const selRole = normalizeRole(sel?.role, sel?.designation);
-                            if (!quickAssignTeamId && sel?.team_id) {
-                              setQuickAssignTeamId(sel.team_id);
-                            }
-                            if (quickAssignRole === "employee" && selRole !== "employee") {
-                              setQuickAssignRole(selRole);
-                            }
-                            if (!quickAssignManagerId && sel?.reporting_manager_id) {
-                              setQuickAssignManagerId(sel.reporting_manager_id);
-                            }
-                          }
-                        }}
-                        className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs font-semibold text-slate-800 bg-white focus:outline-none focus:ring-1 focus:ring-indigo-600"
-                      >
-                        <option value="">-- Choose Employee --</option>
-                        <optgroup label="Unassigned Staff">
-                          {employees
-                            .filter((u) => {
-                              const r = normalizeRole(u.role, u.designation);
-                              return !u.team_id && r !== "admin" && r !== "sub_admin";
-                            })
-                            .map((u) => (
-                              <option key={u.id} value={u.id}>
-                                {u.full_name} (#{formatEmployeeId(u.id, u.created_at)}) (@{u.username}) — {normalizeRole(u.role, u.designation).toUpperCase()}
-                              </option>
-                            ))}
-                        </optgroup>
-                        <optgroup label="Currently Assigned Staff">
-                          {employees
-                            .filter((u) => {
-                              const r = normalizeRole(u.role, u.designation);
-                              return !!u.team_id && r !== "admin" && r !== "sub_admin";
-                            })
-                            .map((u) => (
-                              <option key={u.id} value={u.id}>
-                                {u.full_name} (#{formatEmployeeId(u.id, u.created_at)}) (@{u.username}) — {u.team_name || "Assigned"} ({normalizeRole(u.role, u.designation).toUpperCase()})
-                              </option>
-                            ))}
-                        </optgroup>
-                      </select>
-                    </div>
 
-                    {quickAssignUserId && (
-                      <div className="space-y-3 pt-2 border-t border-slate-200">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-700 mb-1">
-                              Role Assignment *
-                            </label>
-                            <select
-                              value={quickAssignRole}
-                              onChange={(e) => {
-                                const newR = e.target.value as UserRole;
-                                setQuickAssignRole(newR);
-                                if (newR === "co") setQuickAssignManagerId("");
-                              }}
-                              className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs font-semibold text-slate-800 bg-white focus:outline-none focus:ring-1 focus:ring-indigo-600"
-                            >
-                              <option value="employee">Sales Executive</option>
-                              <option value="tl">Team Leader (T.L.)</option>
-                              <option value="co">Coordinator (C.O.)</option>
-                            </select>
-                          </div>
-
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-700 mb-1">
-                              GL Team *
-                            </label>
-                            <select
-                              value={quickAssignTeamId}
-                              required
-                              onChange={(e) => {
-                                const val = e.target.value ? Number(e.target.value) : "";
-                                setQuickAssignTeamId(val);
-                              }}
-                              className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs font-semibold text-slate-800 bg-white focus:outline-none focus:ring-1 focus:ring-indigo-600"
-                            >
-                              <option value="">-- Select Team --</option>
-                              {teams.map((t) => (
-                                <option key={t.id} value={t.id}>
-                                  {t.name} {t.director_name ? `(${t.director_name})` : ""}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        </div>
-
-                        {quickAssignRole === "tl" && (
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-700 mb-1">
-                              Reporting Coordinator (C.O.)
-                            </label>
-                            <select
-                              value={quickAssignManagerId}
-                              onChange={(e) => {
-                                const val = e.target.value ? Number(e.target.value) : "";
-                                setQuickAssignManagerId(val);
-                                if (val) {
-                                  const co = employees.find((u) => u.id === val);
-                                  if (co?.team_id) setQuickAssignTeamId(co.team_id);
-                                }
-                              }}
-                              className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs font-semibold text-slate-800 bg-white focus:outline-none focus:ring-1 focus:ring-indigo-600"
-                            >
-                              <option value="">Direct to GL Director (No C.O.)</option>
-                              <optgroup label="Coordinators (C.O.)">
-                                {availableCoordinators
-                                  .filter((co) => co.id !== quickAssignUserId)
-                                  .map((co) => {
-                                    const coTeam = teams.find((t) => t.id === co.team_id);
-                                    return (
-                                      <option key={co.id} value={co.id}>
-                                        CO: {co.full_name} (#{formatEmployeeId(co.id, co.created_at)}) {coTeam ? `[${coTeam.name}]` : "[No Team]"}
-                                      </option>
-                                    );
-                                  })}
-                              </optgroup>
-                              {availableOtherStaff.length > 0 && (
-                                <optgroup label="Other Staff">
-                                  {availableOtherStaff
-                                    .filter((st) => st.id !== quickAssignUserId)
-                                    .map((st) => (
-                                      <option key={st.id} value={st.id}>
-                                        {st.full_name} (#{formatEmployeeId(st.id, st.created_at)}) (@{st.username})
-                                      </option>
-                                    ))}
-                                </optgroup>
-                              )}
-                            </select>
-                            {availableCoordinators.length === 0 && (
-                              <p className="text-[10px] text-amber-700 mt-1">
-                                No Coordinators exist yet. This T.L. will report directly to the GL Director.
-                              </p>
-                            )}
-                          </div>
-                        )}
-
-                        {quickAssignRole === "employee" && (
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-700 mb-1">
-                              Supervisor (T.L., C.O., or Staff)
-                            </label>
-                            <select
-                              value={quickAssignManagerId}
-                              onChange={(e) => {
-                                const val = e.target.value ? Number(e.target.value) : "";
-                                setQuickAssignManagerId(val);
-                                if (val) {
-                                  const s = employees.find((u) => u.id === val);
-                                  if (s?.team_id) setQuickAssignTeamId(s.team_id);
-                                }
-                              }}
-                              className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs font-semibold text-slate-800 bg-white focus:outline-none focus:ring-1 focus:ring-indigo-600"
-                            >
-                              <option value="">None (Reports directly to Team / GL)</option>
-                              {availableTeamLeaders.length > 0 && (
-                                <optgroup label="Team Leaders (T.L.)">
-                                  {availableTeamLeaders
-                                    .filter((tl) => tl.id !== quickAssignUserId)
-                                    .map((tl) => {
-                                      const tlTeam = teams.find((t) => t.id === tl.team_id);
-                                      return (
-                                        <option key={tl.id} value={tl.id}>
-                                          TL: {tl.full_name} (#{formatEmployeeId(tl.id, tl.created_at)}) {tlTeam ? `[${tlTeam.name}]` : "[No Team]"}
-                                        </option>
-                                      );
-                                    })}
-                                </optgroup>
-                              )}
-                              {availableCoordinators.length > 0 && (
-                                <optgroup label="Coordinators (C.O.)">
-                                  {availableCoordinators
-                                    .filter((co) => co.id !== quickAssignUserId)
-                                    .map((co) => {
-                                      const coTeam = teams.find((t) => t.id === co.team_id);
-                                      return (
-                                        <option key={co.id} value={co.id}>
-                                          CO: {co.full_name} (#{formatEmployeeId(co.id, co.created_at)}) {coTeam ? `[${coTeam.name}]` : "[No Team]"}
-                                        </option>
-                                      );
-                                    })}
-                                </optgroup>
-                              )}
-                              {availableOtherStaff.length > 0 && (
-                                <optgroup label="Other Staff">
-                                  {availableOtherStaff
-                                    .filter((st) => st.id !== quickAssignUserId)
-                                    .map((st) => {
-                                      const stTeam = teams.find((t) => t.id === st.team_id);
-                                      return (
-                                        <option key={st.id} value={st.id}>
-                                          Staff: {st.full_name} (#{formatEmployeeId(st.id, st.created_at)}) (@{st.username}) {stTeam ? `[${stTeam.name}]` : ""}
-                                        </option>
-                                      );
-                                    })}
-                                </optgroup>
-                              )}
-                            </select>
-                          </div>
-                        )}
-
-                        {quickAssignRole === "co" && (
-                          <div className="p-2 bg-sky-50 border border-sky-200 rounded text-xs text-sky-800">
-                            Coordinators report directly to the GL Director of their team.
-                          </div>
-                        )}
+                  {/* Step 2: where */}
+                  <div className="rounded-xl border border-slate-200 bg-white p-2.5 space-y-2.5">
+                    <span className="text-xs font-bold text-slate-800">2. Team and role</span>
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">Team</label>
+                        <select
+                          value={batchTargetTeamId}
+                          onChange={(e) => setBatchTargetTeamId(e.target.value ? Number(e.target.value) : "")}
+                          className={fieldCls}
+                        >
+                          <option value="">Choose team</option>
+                          {teams.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.name}
+                              {t.director_name ? ` (${t.director_name})` : ""}
+                            </option>
+                          ))}
+                        </select>
                       </div>
-                    )}
-
-                    <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
-                      <Button
-                        type="submit"
-                        variant="primary"
-                        size="sm"
-                        loading={quickAssignLoading}
-                        disabled={quickAssignLoading || !quickAssignUserId}
-                        className="bg-indigo-600 hover:bg-indigo-700"
-                      >
-                        Save Assignment
-                      </Button>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">Role</label>
+                        <select
+                          value={batchTargetRole}
+                          onChange={(e) => {
+                            const r = e.target.value as UserRole;
+                            setBatchTargetRole(r);
+                            if (r === "co") setBatchTargetManagerId("");
+                          }}
+                          className={fieldCls}
+                        >
+                          <option value="employee">Sales Executive</option>
+                          <option value="tl">Team Leader (T.L.)</option>
+                          <option value="co">Coordinator (C.O.)</option>
+                        </select>
+                      </div>
+                      {managerGroups.length > 0 ? (
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">Reports to</label>
+                          <select
+                            value={batchTargetManagerId}
+                            onChange={(e) => {
+                              const val = e.target.value ? Number(e.target.value) : "";
+                              setBatchTargetManagerId(val);
+                              const s = val ? employees.find((u) => u.id === val) : null;
+                              if (s?.team_id) setBatchTargetTeamId(s.team_id);
+                            }}
+                            className={fieldCls}
+                          >
+                            <option value="">Nobody (team head directly)</option>
+                            {managerGroups.map((g) => {
+                              const people = g.people.filter((p) => !selectedBatchIds.includes(p.id));
+                              return people.length ? (
+                                <optgroup key={g.label} label={g.label}>
+                                  {people.map((p) => (
+                                    <option key={p.id} value={p.id}>
+                                      {p.full_name}
+                                      {teamName(p.team_id) ? ` · ${teamName(p.team_id)}` : ""}
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              ) : null;
+                            })}
+                          </select>
+                        </div>
+                      ) : (
+                        <p className="self-end pb-2 text-[11px] text-slate-500">A C.O. heads the team directly.</p>
+                      )}
                     </div>
-                  </form>
-                )}
-              </div>
-            )}
+                  </div>
+
+                  <div className="flex justify-end">
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      disabled={!batchTargetTeamId || n === 0 || batchLoading}
+                      loading={batchLoading}
+                      onClick={handleAssign}
+                    >
+                      {n === 0
+                        ? "Choose people first"
+                        : !batchTargetTeamId
+                        ? "Choose a team"
+                        : `Assign ${n} ${n === 1 ? "person" : "people"} to ${teamName(Number(batchTargetTeamId)) || "team"}`}
+                    </Button>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* ── TAB 3: Team Settings ────────────────────────────────────────── */}
             {manageTeamsTab === "settings" && (

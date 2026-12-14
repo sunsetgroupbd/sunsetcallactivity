@@ -14,7 +14,7 @@ import {
   PhoneForwarded,
   Users,
   Banknote,
-  Receipt,
+  ClipboardList,
   FileSpreadsheet,
   AlertCircle,
   TrendingUp,
@@ -761,7 +761,7 @@ function PrintablePeriodSummaryContent() {
           <div className="mb-8 break-inside-avoid">
             <h2 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-2 flex items-center justify-between border-b border-slate-200 pb-1">
               <span className="flex items-center gap-1.5">
-                <Receipt className="w-3.5 h-3.5 text-emerald-700" />
+                <ClipboardList className="w-3.5 h-3.5 text-emerald-700" />
                 Submitted Daily Reports in Period ({reportsList.length})
               </span>
               <span className="text-[10px] text-slate-500 font-normal">

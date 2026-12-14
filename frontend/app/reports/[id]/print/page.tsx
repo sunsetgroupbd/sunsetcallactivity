@@ -14,7 +14,6 @@ import {
   PhoneForwarded,
   Users,
   Banknote,
-  Receipt,
   Trash2,
   AlertCircle,
   FileSpreadsheet,
@@ -530,7 +529,7 @@ function PrintableReportContent() {
         {/* Section 3: Financial Collections & Commitments */}
         <div className="mb-8">
           <h2 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-            <Receipt className="w-3.5 h-3.5 text-green-700" />
+            <Banknote className="w-3.5 h-3.5 text-green-700" />
             3. Financial Transactions & Revenue Collection
           </h2>
           <div className="border border-slate-300 rounded overflow-hidden">

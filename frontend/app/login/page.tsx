@@ -59,12 +59,9 @@ export default function LoginPage() {
             className="h-24 w-auto object-contain mx-auto mb-2 drop-shadow-xs"
             priority
           />
-          <h1 className="font-extrabold text-2xl text-slate-900 tracking-tight block">
-            SUNSET GROUP
-          </h1>
-          <span className="text-xs text-green-700 font-bold uppercase tracking-widest block mt-0.5">
+          <h1 className="text-xs text-green-700 font-bold uppercase tracking-widest block mt-0.5">
             Daily Call Activity Dashboard
-          </span>
+          </h1>
         </div>
         <h2 className="mt-4 text-center text-xl font-bold tracking-tight text-slate-900">
           Sign in to your account

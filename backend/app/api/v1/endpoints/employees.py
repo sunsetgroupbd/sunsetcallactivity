@@ -21,6 +21,14 @@ from app.schemas.user import UserCreate, UserRead, UserUpdate
 
 router = APIRouter(prefix="/employees", tags=["Employees"])
 
+# Only a full Admin may create management accounts (Admin / Sub Admin),
+# change anyone into or out of those roles, or edit another management account.
+MANAGEMENT_ROLES = (UserRole.ADMIN, UserRole.SUB_ADMIN)
+
+
+def _is_sub_admin(user: User) -> bool:
+    return user.role == UserRole.SUB_ADMIN
+
 
 @router.get("", response_model=list[UserRead])
 async def list_employees(
@@ -47,9 +55,14 @@ async def list_employees(
 @router.post("", response_model=UserRead, status_code=201)
 async def create_employee(
     data: UserCreate,
-    _: User = Depends(require_admin),
+    current_admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
+    if _is_sub_admin(current_admin) and data.role in MANAGEMENT_ROLES:
+        raise HTTPException(
+            status_code=403,
+            detail="Only an administrator can create Admin or Sub Admin accounts",
+        )
     repo = UserRepository(db)
     if data.id is not None:
         existing_id = await repo.get_by_id(data.id)
@@ -96,7 +109,7 @@ async def bulk_upload_employees(
     target_team_id: Optional[int] = Form(None),
     target_manager_id: Optional[int] = Form(None),
     reset_existing_passwords: bool = Form(False),
-    _: User = Depends(require_admin),
+    current_admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     """Bulk register or update employees from a CSV file.
@@ -291,6 +304,16 @@ async def bulk_upload_employees(
         if not existing_user and email:
             existing_user = await repo.get_by_email(email)
 
+        if _is_sub_admin(current_admin):
+            if explicit_role_detected and assigned_role in MANAGEMENT_ROLES:
+                errors.append(f"Row {row_num}: Only an administrator can assign the Admin / Sub Admin role, skipped.")
+                skipped_count += 1
+                continue
+            if existing_user and existing_user.role in MANAGEMENT_ROLES:
+                errors.append(f"Row {row_num}: Only an administrator can modify an Admin / Sub Admin account, skipped.")
+                skipped_count += 1
+                continue
+
         if existing_user:
             # UPDATE existing user
             existing_user.full_name = name
@@ -395,9 +418,21 @@ async def update_employee(
     user = await repo.get_by_id(user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    if current_admin.role == UserRole.SUB_ADMIN and user.role == UserRole.ADMIN and current_admin.id != user.id:
-        raise HTTPException(status_code=403, detail="Sub-admin cannot modify an administrator account")
     update_data = data.model_dump(exclude_unset=True)
+    if _is_sub_admin(current_admin):
+        if user.role in MANAGEMENT_ROLES and current_admin.id != user.id:
+            raise HTTPException(
+                status_code=403,
+                detail="Sub-admin cannot modify an Admin or Sub Admin account",
+            )
+        new_role = update_data.get("role")
+        if new_role is not None and new_role != user.role and (
+            new_role in MANAGEMENT_ROLES or user.role in MANAGEMENT_ROLES
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="Only an administrator can grant or change the Admin / Sub Admin role",
+            )
 
     # Check if custom Employee ID is changing
     new_id = update_data.pop("id", None)
@@ -432,8 +467,8 @@ async def delete_employee(
     user = await repo.get_by_id(user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    if current_admin.role == UserRole.SUB_ADMIN and user.role == UserRole.ADMIN:
-        raise HTTPException(status_code=403, detail="Sub-admin cannot delete an administrator account")
+    if _is_sub_admin(current_admin) and user.role in MANAGEMENT_ROLES:
+        raise HTTPException(status_code=403, detail="Sub-admin cannot delete an Admin or Sub Admin account")
 
     # Safety Guard: Ensure employee has no active leads before deleting
     lead_count_stmt = select(func.count(Lead.id)).where(Lead.assigned_to_id == user_id, Lead.is_active == True)

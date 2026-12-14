@@ -91,3 +91,58 @@ async def test_employee_performance_requires_admin(client: AsyncClient, employee
     headers = await emp_headers(client, employee_user)
     resp = await client.get("/api/v1/dashboard/employee-performance", headers=headers)
     assert resp.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_sub_admin_cannot_grant_management_roles(
+    client: AsyncClient, db, admin_user, employee_user
+):
+    from app.core.security import hash_password
+    from app.models.user import User, UserRole
+    from tests.conftest import get_token
+
+    sub = User(
+        full_name="Sub Admin",
+        email="sub@sunsetgroup.com",
+        username="subadmin",
+        password_hash=hash_password("SubPass123"),
+        role=UserRole.SUB_ADMIN,
+        is_active=True,
+    )
+    db.add(sub)
+    await db.flush()
+    await db.refresh(sub)
+    h = {"Authorization": f"Bearer {await get_token(client, 'subadmin', 'SubPass123')}"}
+
+    def body(username: str, role: str) -> dict:
+        return {
+            "full_name": username,
+            "email": f"{username}@sunsetgroup.com",
+            "username": username,
+            "password": "SecurePass99",
+            "role": role,
+        }
+
+    # Sub admin may create ordinary staff, not Admin / Sub Admin
+    assert (await client.post("/api/v1/employees", json=body("staff1", "tl"), headers=h)).status_code == 201
+    for role in ("admin", "sub_admin"):
+        r = await client.post("/api/v1/employees", json=body(f"x{role}", role), headers=h)
+        assert r.status_code == 403, r.text
+
+    # Cannot promote itself or an employee
+    assert (await client.put(f"/api/v1/employees/{sub.id}", json={"role": "admin"}, headers=h)).status_code == 403
+    assert (
+        await client.put(f"/api/v1/employees/{employee_user.id}", json={"role": "sub_admin"}, headers=h)
+    ).status_code == 403
+    # Can still edit its own details and ordinary staff
+    assert (await client.put(f"/api/v1/employees/{sub.id}", json={"phone": "01700000000"}, headers=h)).status_code == 200
+    assert (await client.put(f"/api/v1/employees/{employee_user.id}", json={"role": "co"}, headers=h)).status_code == 200
+    # Cannot touch the admin account
+    assert (
+        await client.put(f"/api/v1/employees/{admin_user.id}", json={"phone": "1"}, headers=h)
+    ).status_code == 403
+
+    # Admin keeps full control
+    ah = await admin_headers(client, admin_user)
+    assert (await client.post("/api/v1/employees", json=body("newsub", "sub_admin"), headers=ah)).status_code == 201
+    assert (await client.put(f"/api/v1/employees/{sub.id}", json={"role": "admin"}, headers=ah)).status_code == 200

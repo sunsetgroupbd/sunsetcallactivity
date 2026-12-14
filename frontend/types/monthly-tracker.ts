@@ -121,6 +121,8 @@ export interface EmployeeTracker {
   weekly_rows: TrackerMetricsRow[];
   plan_rows: TrackerPlanRow[];
   plan_totals: TrackerPlanTotals;
+  /** Daily / range view: totals for the selected period */
+  period_row?: TrackerMetricsRow | null;
 }
 
 export interface MonthlyTrackerResponse {
@@ -129,6 +131,11 @@ export interface MonthlyTrackerResponse {
   as_of: string;
   twd: number;
   twd_is_default: boolean;
+  date_from?: string | null;
+  date_to?: string | null;
+  is_partial_period?: boolean;
+  period_days?: number;
+  period_label?: string;
   trackers: EmployeeTracker[];
 }
 

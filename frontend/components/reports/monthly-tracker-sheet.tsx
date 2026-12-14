@@ -142,7 +142,9 @@ export function MonthlyTrackerSheet({
   tracker: EmployeeTracker;
   monthLabel: string;
 }) {
-  const { header: h, portfolio, scores: s, monthly_rows, weekly_rows, plan_rows, plan_totals } = tracker;
+  const { header: h, portfolio, scores: s, weekly_rows, plan_rows, plan_totals } = tracker;
+  const pr = tracker.period_row ?? null; // Daily / Range view
+  const monthly_rows = pr ? [pr, ...tracker.monthly_rows] : tracker.monthly_rows;
   const upperMonth = monthLabel.toUpperCase();
 
   return (
@@ -164,8 +166,8 @@ export function MonthlyTrackerSheet({
             <KV label="Other Lead" value={num(h.other_lead)} auto />
             <KV label="Total Lead" value={num(h.total_lead)} auto />
             <KV label="TWD" value={num(h.twd)} />
-            <KV label="Total Present" value={num(h.total_present)} />
-            <KV label="Monthly Target" value={num(h.monthly_target)} />
+            <KV label={pr ? "Present (report days)" : "Total Present"} value={num(h.total_present)} />
+            <KV label={pr ? "Period Target" : "Monthly Target"} value={num(pr ? pr.tg : h.monthly_target)} />
             <td className={`${cell} text-center`} colSpan={2}>
               <div className="text-[7px] font-bold text-black">Month Name</div>
               <div className="font-extrabold text-[10px]">{monthLabel}</div>

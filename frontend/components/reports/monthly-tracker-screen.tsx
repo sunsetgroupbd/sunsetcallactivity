@@ -434,9 +434,11 @@ export const MonthlyTrackerScreen = React.memo(function MonthlyTrackerScreen({
   const h = tracker.header;
   const wr = tracker.weekly_rows;
   const running = wr.find((r, i) => !r.is_future && wr[i + 1]?.is_future);
-  const cur = tracker.monthly_rows[tracker.monthly_rows.length - 1];
+  const pr = tracker.period_row ?? null; // Daily / Range view
+  const cur = pr ?? tracker.monthly_rows[tracker.monthly_rows.length - 1];
   const collected = (cur?.new_sales ?? 0) + (cur?.tb ?? 0) + (cur?.emi ?? 0);
-  const achPct = h.monthly_target > 0 ? Math.round((collected / h.monthly_target) * 100) : 0;
+  const goal = pr ? pr.tg : h.monthly_target;
+  const achPct = goal > 0 ? Math.round((collected / goal) * 100) : 0;
 
   return (
     <div className="rounded-xl border border-slate-300 bg-white shadow-xs overflow-hidden">
@@ -453,7 +455,7 @@ export const MonthlyTrackerScreen = React.memo(function MonthlyTrackerScreen({
             <HeaderItem label="CO" value={h.co_name || "-"} />
             <HeaderItem label="Position" value={h.position} />
             {h.team_name && <HeaderItem label="Group" value={h.team_name} />}
-            <HeaderItem label="Month" value={monthLabel} />
+            <HeaderItem label={pr ? "Period" : "Month"} value={monthLabel} />
           </div>
           <Link
             href={`/reports/performance/inputs?month=${month}&employee_id=${h.employee_id}`}
@@ -474,11 +476,15 @@ export const MonthlyTrackerScreen = React.memo(function MonthlyTrackerScreen({
           <Box label="Total Lead" value={fmtNum(h.total_lead)} />
           <Box label="TWD" value={fmtNum(h.twd)} />
           <Box
-            label="Total Present"
+            label={pr ? "Present (report days)" : "Total Present"}
             value={h.total_present !== null && h.total_present !== undefined ? fmtNum(h.total_present) : "Not set"}
             tone={h.total_present !== null && h.total_present !== undefined ? "text-slate-900" : "text-amber-600"}
           />
-          <Box label="Monthly Target" value={fmtTaka(h.monthly_target)} />
+          {pr ? (
+            <Box label="Period Target" value={fmtTaka(pr.tg)} />
+          ) : (
+            <Box label="Monthly Target" value={fmtTaka(h.monthly_target)} />
+          )}
           <Box label="Collected (NS+TB+EMI)" value={fmtTaka(collected)} tone="text-emerald-700" />
           <Box
             label="Achievement"
@@ -496,17 +502,19 @@ export const MonthlyTrackerScreen = React.memo(function MonthlyTrackerScreen({
         {/* Row 5: tables */}
         <MetricsTable
           title="Monthly Performance & Activity Tracking (last 3 months)"
-          rows={tracker.monthly_rows}
-          firstCol="Month"
-          highlightLabel={tracker.monthly_rows[tracker.monthly_rows.length - 1]?.label}
+          rows={pr ? [pr, ...tracker.monthly_rows] : tracker.monthly_rows}
+          firstCol={pr ? "Period / Month" : "Month"}
+          highlightLabel={pr ? pr.label : tracker.monthly_rows[tracker.monthly_rows.length - 1]?.label}
         />
-        <MetricsTable
-          title={`Weekly Activities — ${monthLabel}`}
-          rows={tracker.weekly_rows}
-          firstCol="Checkpoint"
-          withSheet
-          highlightLabel={running?.label}
-        />
+        {tracker.weekly_rows.length > 0 && (
+          <MetricsTable
+            title={`Weekly Activities — ${monthLabel}`}
+            rows={tracker.weekly_rows}
+            firstCol="Checkpoint"
+            withSheet
+            highlightLabel={running?.label}
+          />
+        )}
         <PlanTable t={tracker} />
 
         <p className="flex items-center gap-1.5 text-[10px] text-slate-500">

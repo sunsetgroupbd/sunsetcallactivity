@@ -197,3 +197,45 @@ async def test_monthly_tracker_endpoints_admin_only(client, admin_user, employee
     r = await client.get(f"/api/v1/monthly-tracker?month=2026-12&employee_id={employee_user.id}", headers=ah)
     assert r.status_code == 200, r.text
     assert r.json()["twd"] == 25 and len(r.json()["trackers"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_tracker_daily_and_range_view(db, admin_user, no_commit):
+    emp = await _user(db, "MT Range")
+    db.add(DailyTargets(employee_id=emp.id, effective_from=date(2026, 11, 1), sales_target=10000))  # 3,00,000 / month
+    await _report(db, emp.id, date(2026, 12, 3), sales=[
+        {"category": "new_sales_collection", "amount": Decimal("31000"), "customer_name": "R1", "customer_phone": "01711999001"},
+    ], calls=[("new", 100, None)], meetings=[("indoor_cx_count", 1)], wp_text=30)
+    await _report(db, emp.id, date(2026, 12, 9), sales=[
+        {"category": "emi_collection", "amount": Decimal("5000"), "customer_name": "R2", "customer_phone": "01711999002"},
+    ], calls=[("new", 50, None)])
+    await _report(db, emp.id, date(2026, 12, 12), calls=[("new", 70, None)])
+
+    with patch.object(mts, "dhaka_today", return_value=TODAY):
+        svc = MonthlyTrackerService(db)
+        full = await svc.get_report("2026-12", emp.id)
+        day = await svc.get_report("2026-12", emp.id, date(2026, 12, 3), date(2026, 12, 3))
+        rng = await svc.get_report("2026-12", emp.id, date(2026, 12, 1), date(2026, 12, 10))
+
+    assert full.is_partial_period is False and full.trackers[0].period_row is None
+
+    # Single day: only the 3rd
+    assert day.is_partial_period and day.period_days == 1 and day.period_label == "03 Dec 2026"
+    t = day.trackers[0]
+    assert t.period_row.new_sales == 31000 and t.period_row.emi == 0 and t.period_row.total_calls == 100
+    assert t.period_row.tg == 10000  # daily target × 1 day
+    assert t.scores.sales == 50  # 31,000 of a 10,000 one-day target, capped
+    assert t.header.total_present == 1  # a daily report that day
+    assert t.scores.attendance == 5  # 1 of 1 working day
+    assert t.weekly_rows == []  # no checkpoint on the 3rd
+
+    # 1–10 Dec: 3rd + 9th, 9 working days (4th Friday excluded) — 12th not included
+    t = rng.trackers[0]
+    assert rng.period_label == "01 Dec – 10 Dec 2026"
+    assert t.period_row.total_calls == 150 and t.period_row.emi == 5000
+    assert t.header.total_present == 2
+    assert t.scores.attendance == round(2 / 9 * 5, 1)
+    assert [r.label for r in t.weekly_rows] == ["Till 5th", "Till 10th"]
+    assert t.weekly_rows[1].total_calls == 150
+    # monthly 3-month table is unchanged by the range
+    assert t.monthly_rows[-1].total_calls == 220

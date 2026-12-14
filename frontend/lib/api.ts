@@ -1412,9 +1412,15 @@ export const api = {
   },
 
   monthlyTracker: {
-    get: async (month: string, employeeId?: number): Promise<MonthlyTrackerResponse> => {
+    get: async (
+      month: string,
+      employeeId?: number,
+      period?: { date_from?: string; date_to?: string }
+    ): Promise<MonthlyTrackerResponse> => {
       const q = new URLSearchParams({ month });
       if (employeeId) q.set("employee_id", String(employeeId));
+      if (period?.date_from) q.set("date_from", period.date_from);
+      if (period?.date_to) q.set("date_to", period.date_to);
       return request<MonthlyTrackerResponse>(`/monthly-tracker?${q.toString()}`);
     },
     getInputs: async (month: string, employeeId: number): Promise<TrackerInputsResponse> => {

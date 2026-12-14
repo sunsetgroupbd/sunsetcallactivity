@@ -271,7 +271,7 @@ Mirrors the management Excel sheet. Layout: Group → C.O. group (C.O. as first 
 
 ### N. Performance Report / Scorecard (formerly "Monthly Tracker") (`/reports/performance`, Admin & Sub-Admin)
 Replaces the old Performance & Collection report. On screen it uses the old report's dashboard design (`components/reports/monthly-tracker-screen.tsx`); print uses the paper layout (`monthly-tracker-sheet.tsx`). Matches the paper template "Monthly Tracker | Sunset Group": one employee per A4 landscape page.
-* **Service**: `backend/app/services/monthly_tracker_service.py`; endpoints `backend/app/api/v1/endpoints/monthly_tracker.py` (`GET /monthly-tracker?month=YYYY-MM&employee_id=`, `GET|PUT /monthly-tracker/inputs`, `PUT /monthly-tracker/twd`).
+* **Service**: `backend/app/services/monthly_tracker_service.py`; endpoints `backend/app/api/v1/endpoints/monthly_tracker.py` (`GET /monthly-tracker?month=YYYY-MM&employee_id=&date_from=&date_to=`, `GET|PUT /monthly-tracker/inputs`, `PUT /monthly-tracker/twd`).
 * **TWD** (total working days) is stored in `app_settings` namespace `scorecard`, key `twd:YYYY-MM`; default **26**.
 * **Admin-only inputs** (`/reports/performance/inputs`), tables created by `ensure_columns` on startup:
   * `scorecard_monthly_inputs`: Total Present, EMI Client/Monthly/Irregular/Irregular Amount, TB/IRTB/CTB codes. A blank value falls back to the auto value where one exists (EMI Client, TB-CL-QNTY, TB-SH-Col).
@@ -284,6 +284,7 @@ Replaces the old Performance & Collection report. On screen it uses the old repo
   * Indoor 10 = indoor ÷ TWD × 10. Outdoor 5 = outdoor ÷ TWD × 5. Attendance 5 = Total Present ÷ TWD × 5.
   * Sheet 10 = average of the admin checkpoint scores given so far.
 * **Plan**: Expected = (Paid + Unpaid) × Prob% (Prob = commitment percentage of the earliest due commitment; 100% when only paid).
+* **Daily / Range view**: optional `date_from`/`date_to` (clamped to the one month). The response gets `is_partial_period`, `period_label`, `period_days` and each tracker a `period_row` (totals for just those days; target = daily target × days, capped at the monthly target). Scores use the period only: attendance = days with a submitted daily report ÷ working days (no Fridays) in the period × 5; `header.total_present` becomes those report days. Weekly rows keep only checkpoints inside the range, counted from `date_from`. Monthly rows stay whole-month. UI: Monthly / Daily / Range toggle on the page; the print link carries the dates so past days can be downloaded.
 * Frontend: `components/reports/monthly-tracker-sheet.tsx` (shared layout), `app/reports/performance/{page,print/page,inputs/page}.tsx` (sidebar: "Performance Report" + "Performance Inputs"; old URLs `/reports/monthly-tracker/*` and `/reports/performance-collection/*` redirect here via `next.config.ts`), `types/monthly-tracker.ts`. Tests: `backend/tests/test_monthly_tracker.py`.
 
 ---

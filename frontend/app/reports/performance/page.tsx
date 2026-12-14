@@ -25,9 +25,20 @@ import {
 } from "@/components/reports/tracker-employee-select";
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { getDhakaToday } from "@/lib/utils";
 import type { MonthlyTrackerResponse } from "@/types/monthly-tracker";
 
 const TITLE = "Performance Report";
+
+const periodInputCls =
+  "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 font-medium focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600 shadow-2xs";
+
+/** Last day (YYYY-MM-DD) of the month that contains d */
+function monthEnd(d: string): string {
+  const y = Number(d.slice(0, 4));
+  const m = Number(d.slice(5, 7));
+  return `${d.slice(0, 7)}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0")}`;
+}
 const SUBTITLE = "Employee scorecard, weekly activities & probable collection plan";
 
 function KpiCard({
@@ -69,6 +80,11 @@ export default function PerformanceReportPage() {
 
   const employees = useTrackerEmployees();
   const [month, setMonth] = useState("");
+  // Period: whole month, one day, or a date range inside one month
+  const [mode, setMode] = useState<"month" | "day" | "range">("month");
+  const [day, setDay] = useState("");
+  const [rangeFrom, setRangeFrom] = useState("");
+  const [rangeTo, setRangeTo] = useState("");
   const [employeeId, setEmployeeId] = useState("");
   const [data, setData] = useState<MonthlyTrackerResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -77,23 +93,53 @@ export default function PerformanceReportPage() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const m = params.get("month");
-    setMonth(m && /^\d{4}-\d{2}$/.test(m) ? m : currentDhakaMonth());
+    const mm = m && /^\d{4}-\d{2}$/.test(m) ? m : currentDhakaMonth();
+    setMonth(mm);
     setEmployeeId(params.get("employee_id") || "");
+    const today = getDhakaToday();
+    const df = params.get("date_from");
+    const dt = params.get("date_to");
+    const isDate = (v: string | null) => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v);
+    if (isDate(df) && isDate(dt)) {
+      if (df === dt) {
+        setMode("day");
+        setDay(df as string);
+      } else {
+        setMode("range");
+      }
+      setRangeFrom(df as string);
+      setRangeTo(dt as string);
+      if (df !== dt) setDay(today);
+    } else {
+      setDay(today);
+      setRangeFrom(`${today.slice(0, 7)}-01`);
+      setRangeTo(today);
+    }
   }, []);
+
+  // Dates sent to the API (none = whole month)
+  const periodFrom = mode === "day" ? day : mode === "range" ? rangeFrom : "";
+  const periodTo = mode === "day" ? day : mode === "range" ? rangeTo : "";
+  const periodQuery = periodFrom && periodTo ? `&date_from=${periodFrom}&date_to=${periodTo}` : "";
 
   const load = useCallback(async () => {
     if (!month) return;
     setLoading(true);
     setError(null);
     try {
-      setData(await api.monthlyTracker.get(month, employeeId ? Number(employeeId) : undefined));
+      setData(
+        await api.monthlyTracker.get(month, employeeId ? Number(employeeId) : undefined, {
+          date_from: periodFrom || undefined,
+          date_to: periodTo || undefined,
+        })
+      );
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to load the performance report.");
       setData(null);
     } finally {
       setLoading(false);
     }
-  }, [month, employeeId]);
+  }, [month, employeeId, periodFrom, periodTo]);
 
   useEffect(() => {
     if (canAccess) load();
@@ -103,8 +149,8 @@ export default function PerformanceReportPage() {
     const z = { target: 0, ns: 0, tb: 0, emi: 0, expected: 0, unpaid: 0, marking: 0 };
     if (!data || data.trackers.length === 0) return z;
     for (const t of data.trackers) {
-      const cur = t.monthly_rows[t.monthly_rows.length - 1];
-      z.target += t.header.monthly_target;
+      const cur = t.period_row ?? t.monthly_rows[t.monthly_rows.length - 1];
+      z.target += t.period_row ? t.period_row.tg : t.header.monthly_target;
       z.ns += cur?.new_sales ?? 0;
       z.tb += cur?.tb ?? 0;
       z.emi += cur?.emi ?? 0;
@@ -156,7 +202,10 @@ export default function PerformanceReportPage() {
             <div>
               <h2 className="text-base sm:text-lg font-bold text-slate-900 leading-tight">Performance Report &amp; Scorecard</h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Active Cycle: <span className="font-semibold text-emerald-800">{data?.month_label || month || "Loading..."}</span>
+                {data?.is_partial_period ? "Period" : "Active Cycle"}:{" "}
+                <span className="font-semibold text-emerald-800">
+                  {(data?.is_partial_period ? data.period_label : data?.month_label) || month || "Loading..."}
+                </span>
                 {data && (
                   <span className="ml-1">
                     • as of <span className="font-semibold text-slate-700">{data.as_of}</span> • TWD{" "}
@@ -185,7 +234,7 @@ export default function PerformanceReportPage() {
               <span>Performance Inputs</span>
             </Link>
             <Link
-              href={`/reports/performance/print?${q}`}
+              href={`/reports/performance/print?${q}${periodQuery}`}
               target="_blank"
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-xs font-semibold text-white shadow-2xs transition"
               title="One employee per A4 landscape page"
@@ -203,14 +252,76 @@ export default function PerformanceReportPage() {
             <span>Filters</span>
           </div>
           <div className="flex flex-wrap items-end gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Select Month</label>
-              <input
-                type="month"
-                value={month}
-                onChange={(e) => e.target.value && setMonth(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 font-medium focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600 shadow-2xs"
-              />
+            <div className="w-full sm:w-auto">
+              <div className="flex items-center justify-between gap-3 mb-1.5">
+                <label className="block text-xs font-semibold text-slate-700">Report Period</label>
+                <div className="inline-flex rounded-md border border-slate-300 bg-slate-100 p-0.5 text-[11px] font-bold">
+                  {(["month", "day", "range"] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => {
+                        setMode(m);
+                        if (m === "day" && day) setMonth(day.slice(0, 7));
+                        if (m === "range" && rangeFrom) setMonth(rangeFrom.slice(0, 7));
+                      }}
+                      className={`px-2.5 py-0.5 rounded ${
+                        mode === m ? "bg-white text-emerald-800 shadow-2xs" : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      {m === "month" ? "Monthly" : m === "day" ? "Daily" : "Range"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {mode === "month" && (
+                <input
+                  type="month"
+                  value={month}
+                  onChange={(e) => e.target.value && setMonth(e.target.value)}
+                  className={periodInputCls}
+                />
+              )}
+              {mode === "day" && (
+                <input
+                  type="date"
+                  value={day}
+                  onChange={(e) => {
+                    if (!e.target.value) return;
+                    setDay(e.target.value);
+                    setMonth(e.target.value.slice(0, 7));
+                  }}
+                  className={periodInputCls}
+                />
+              )}
+              {mode === "range" && (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="date"
+                    value={rangeFrom}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      if (!v) return;
+                      setRangeFrom(v);
+                      setMonth(v.slice(0, 7));
+                      // keep the range inside one month
+                      if (!rangeTo || rangeTo.slice(0, 7) !== v.slice(0, 7) || rangeTo < v) setRangeTo(v);
+                    }}
+                    className={`${periodInputCls} min-w-0 flex-1`}
+                    aria-label="From date"
+                  />
+                  <span className="text-xs text-slate-400">to</span>
+                  <input
+                    type="date"
+                    value={rangeTo}
+                    min={rangeFrom}
+                    max={rangeFrom ? monthEnd(rangeFrom) : undefined}
+                    onChange={(e) => e.target.value && setRangeTo(e.target.value)}
+                    className={`${periodInputCls} min-w-0 flex-1`}
+                    aria-label="To date"
+                  />
+                </div>
+              )}
             </div>
             <div className="w-full sm:w-auto">
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">Filter by Employee</label>
@@ -264,7 +375,11 @@ export default function PerformanceReportPage() {
               {data.trackers.map((t) => (
                 // Off-screen cards skip layout & paint until scrolled near (big win with "All employees")
                 <div key={t.header.employee_id} style={{ contentVisibility: "auto", containIntrinsicSize: "auto 1500px" }}>
-                  <MonthlyTrackerScreen tracker={t} monthLabel={data.month_label} month={data.month} />
+                  <MonthlyTrackerScreen
+                    tracker={t}
+                    monthLabel={data.is_partial_period ? data.period_label || data.month_label : data.month_label}
+                    month={data.month}
+                  />
                 </div>
               ))}
             </div>

@@ -21,7 +21,7 @@ from __future__ import annotations
 import calendar
 from dataclasses import dataclass, field
 from functools import lru_cache
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 from zoneinfo import ZoneInfo
@@ -177,6 +177,13 @@ def working_days_elapsed(month_start: date, month_end: date, as_of: date, twd: i
     return min(days, twd)
 
 
+def working_days_between(start: date, end: date) -> int:
+    """Working days (Fridays excluded) in [start, end]."""
+    if end < start:
+        return 0
+    return sum(1 for i in range((end - start).days + 1) if (start + timedelta(days=i)).weekday() != 4)
+
+
 def cap(value: Decimal, maximum: int) -> float:
     v = max(ZERO, min(Decimal(maximum), value))
     return float(round(v, 1))
@@ -232,11 +239,35 @@ class MonthlyTrackerService:
         return await self.get_twd(month)
 
     # ── Report ───────────────────────────────────────────────────────────────
-    async def get_report(self, month: str, employee_id: Optional[int] = None) -> MonthlyTrackerResponse:
+    async def get_report(
+        self,
+        month: str,
+        employee_id: Optional[int] = None,
+        date_from: Optional[date] = None,
+        date_to: Optional[date] = None,
+    ) -> MonthlyTrackerResponse:
         month_start, month_end = parse_month(month)
         today = dhaka_today()
         as_of = min(today, month_end)
         twd, twd_default = await self.get_twd(month)
+
+        # Daily / date-range view: a period inside the month (default = whole month)
+        p_start, p_end = month_start, month_end
+        if date_from or date_to:
+            a, b = date_from or date_to, date_to or date_from
+            if a > b:
+                a, b = b, a
+            p_start = min(max(a, month_start), month_end)
+            p_end = min(max(b, month_start), month_end)
+        partial = not (p_start == month_start and p_end == month_end)
+        p_data_end = min(p_end, as_of)  # no data after today
+        period_days = (p_end - p_start).days + 1
+        if not partial:
+            period_label = f"{calendar.month_name[month_start.month]} {month_start.year}"
+        elif p_start == p_end:
+            period_label = p_start.strftime("%d %b %Y")
+        else:
+            period_label = f"{p_start.strftime('%d %b')} – {p_end.strftime('%d %b %Y')}"
 
         employees = await self._load_employees(employee_id)
         emp_ids = [e.id for e in employees]
@@ -286,7 +317,13 @@ class MonthlyTrackerService:
                     _cache[k] = self._metrics(_reports, start, end, lead_by_phone)
                 return _cache[k]
 
-            mtd = metrics(month_start, as_of)
+            if partial:
+                mtd = metrics(p_start, p_data_end) if p_data_end >= p_start else PeriodMetrics()
+                # Monthly target = daily target × 30, so a period's target = daily target × its days
+                period_target = min(target, target * Decimal(period_days) / Decimal(30))
+            else:
+                mtd = metrics(month_start, as_of)
+                period_target = target
 
             # Header
             tl_name, co_name, team_name = perf_svc._resolve_hierarchy_names(emp, user_lookup, team_lookup)
@@ -311,7 +348,16 @@ class MonthlyTrackerService:
             )
 
             portfolio = self._portfolio(mi, mtd)
-            scores = self._scores(mtd, target, twd, month_start, month_end, as_of, header.total_present, cps)
+            if partial:
+                # Range: present = days with a daily report; denominators = working days in the range
+                wd = working_days_between(p_start, p_data_end)
+                present_days = len({r.report_date for r in emp_reports if p_start <= r.report_date <= p_data_end})
+                header.total_present = present_days
+                range_cps = {d: c for d, c in cps.items() if p_start.day <= d <= p_end.day}
+                scores = self._score_parts(mtd, period_target, wd, wd, present_days, range_cps)
+            else:
+                ewd = working_days_elapsed(month_start, month_end, as_of, twd)
+                scores = self._score_parts(mtd, target, ewd, twd, header.total_present, cps)
 
             # Monthly Performance (3 months)
             monthly_rows: List[TrackerMetricsRow] = []
@@ -333,7 +379,9 @@ class MonthlyTrackerService:
             # Weekly checkpoints (cumulative from the 1st)
             weekly_rows: List[TrackerMetricsRow] = []
             days = checkpoint_days(month_end)
-            prev_day = 0
+            if partial:  # only checkpoints inside the range, counted from the range start
+                days = [d for d in days if p_start.day <= d <= p_end.day]
+            prev_day = p_start.day - 1 if partial else 0
             for day in days:
                 label = f"Till {ordinal(day)}"
                 cp = cps.get(day)
@@ -342,8 +390,8 @@ class MonthlyTrackerService:
                     weekly_rows.append(TrackerMetricsRow(label=label, is_future=True))
                 else:
                     cp_end = min(date(month_start.year, month_start.month, day), as_of)
-                    m = metrics(month_start, cp_end)
-                    tg = target * Decimal(day) / Decimal(month_end.day)
+                    m = metrics(p_start, cp_end)
+                    tg = target * Decimal(day - p_start.day + 1) / Decimal(month_end.day)
                     row = self._row(
                         label, tg, m,
                         hold=cp.hold if cp else None,
@@ -353,10 +401,22 @@ class MonthlyTrackerService:
                     weekly_rows.append(row)
                 prev_day = day
 
+            emp_commitments = commitments.get(emp.id, [])
+            if partial:
+                emp_commitments = [
+                    c for c in emp_commitments
+                    if c.expected_payment_date and p_start <= c.expected_payment_date <= p_end
+                ]
             plan_rows, plan_totals = self._plan(
-                emp.id, emp_reports, commitments.get(emp.id, []), month_start, month_end, today,
+                emp.id, emp_reports, emp_commitments, p_start, p_end, today,
                 lead_by_phone, plan_inputs.get(emp.id, {}),
             )
+
+            period_row = None
+            if partial:
+                inventory = self._lead_inventory(emp_reports, p_start, p_data_end, None)
+                hold, cancel = self._latest_hold_cancel(range_cps)
+                period_row = self._row(period_label, period_target, mtd, hold=hold, cancel=cancel, inventory=inventory)
 
             trackers.append(
                 EmployeeTracker(
@@ -367,6 +427,7 @@ class MonthlyTrackerService:
                     weekly_rows=weekly_rows,
                     plan_rows=plan_rows,
                     plan_totals=plan_totals,
+                    period_row=period_row,
                 )
             )
 
@@ -376,6 +437,11 @@ class MonthlyTrackerService:
             as_of=as_of,
             twd=twd,
             twd_is_default=twd_default,
+            date_from=p_start,
+            date_to=p_end,
+            is_partial_period=partial,
+            period_days=period_days,
+            period_label=period_label,
             trackers=trackers,
         )
 
@@ -544,18 +610,16 @@ class MonthlyTrackerService:
 
     # ── Scores ───────────────────────────────────────────────────────────────
     @staticmethod
-    def _scores(
+    def _score_parts(
         mtd: PeriodMetrics,
         target: Decimal,
-        twd: int,
-        month_start: date,
-        month_end: date,
-        as_of: date,
+        ewd: int,
+        denom_days: int,
         present: Optional[int],
         cps: Dict[int, ScorecardCheckpointInput],
     ) -> TrackerScores:
-        twd_d = Decimal(twd)
-        ewd = working_days_elapsed(month_start, month_end, as_of, twd)
+        """ewd = working days for the call / WP quota; denom_days = TWD (month) or range working days."""
+        twd_d = Decimal(denom_days) if denom_days > 0 else Decimal(1)
 
         sales = mtd.collection / target * 50 if target > 0 else ZERO
 

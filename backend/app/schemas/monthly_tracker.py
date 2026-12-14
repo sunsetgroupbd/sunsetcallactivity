@@ -135,6 +135,8 @@ class EmployeeTracker(BaseModel):
     weekly_rows: List[TrackerMetricsRow]
     plan_rows: List[TrackerPlanRow]
     plan_totals: TrackerPlanTotals
+    # Daily / range view only: totals for the selected period (target scaled to its days)
+    period_row: Optional[TrackerMetricsRow] = None
 
 
 class MonthlyTrackerResponse(BaseModel):
@@ -143,6 +145,12 @@ class MonthlyTrackerResponse(BaseModel):
     as_of: date
     twd: int
     twd_is_default: bool
+    # Period shown (whole month unless a Daily / Range view was asked for)
+    date_from: Optional[date] = None
+    date_to: Optional[date] = None
+    is_partial_period: bool = False
+    period_days: int = 0
+    period_label: str = ""
     trackers: List[EmployeeTracker]
 
 

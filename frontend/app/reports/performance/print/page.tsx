@@ -41,6 +41,8 @@ function PrintContent() {
   const router = useRouter();
   const month = searchParams.get("month") || currentDhakaMonth();
   const employeeId = searchParams.get("employee_id");
+  const dateFrom = searchParams.get("date_from") || undefined;
+  const dateTo = searchParams.get("date_to") || undefined;
 
   const [data, setData] = useState<MonthlyTrackerResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -48,14 +50,14 @@ function PrintContent() {
   useEffect(() => {
     setLoading(true);
     api.monthlyTracker
-      .get(month, employeeId ? Number(employeeId) : undefined)
+      .get(month, employeeId ? Number(employeeId) : undefined, { date_from: dateFrom, date_to: dateTo })
       .then(setData)
       .catch((err) => {
         console.error("Monthly tracker print load error", err);
         setData(null);
       })
       .finally(() => setLoading(false));
-  }, [month, employeeId]);
+  }, [month, employeeId, dateFrom, dateTo]);
 
   return (
     <div className="bg-white min-h-screen text-black p-4 print:p-0">
@@ -101,7 +103,7 @@ function PrintContent() {
                   Performance Report | Sunset Group
                 </span>
               </div>
-              <MonthlyTrackerSheet tracker={t} monthLabel={data.month_label} />
+              <MonthlyTrackerSheet tracker={t} monthLabel={data.is_partial_period ? data.period_label || data.month_label : data.month_label} />
             </div>
           ))}
         </div>

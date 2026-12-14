@@ -1,6 +1,7 @@
 """Monthly Tracker (per-employee scorecard) endpoints — Admin & Sub-Admin only."""
 from __future__ import annotations
 
+from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
@@ -24,10 +25,12 @@ router = APIRouter(prefix="/monthly-tracker", tags=["Monthly Tracker"])
 async def get_monthly_tracker(
     month: str = Query(..., pattern=r"^\d{4}-\d{2}$", description="YYYY-MM"),
     employee_id: Optional[int] = Query(None, description="One employee; omit for all"),
+    date_from: Optional[date] = Query(None, description="Daily / range view start (inside the month)"),
+    date_to: Optional[date] = Query(None, description="Daily / range view end (inside the month)"),
     current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    return await MonthlyTrackerService(db).get_report(month, employee_id)
+    return await MonthlyTrackerService(db).get_report(month, employee_id, date_from, date_to)
 
 
 @router.get("/inputs", response_model=TrackerInputsResponse)

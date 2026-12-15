@@ -114,7 +114,8 @@ async def test_usage_sync_replaces_and_splits_office_time(client: AsyncClient, a
         "intervals": [[at(9, 30), at(10, 30)], [at(10, 0), at(10, 30)], [at(18, 30), at(19, 0)]],
     }
     fb = {"package": "com.facebook.katana", "name": "Facebook", "foreground_sec": 600}
-    body = _device(days=[{"date": d.isoformat(), "apps": [yt, fb]}])
+    wa = {"package": "com.whatsapp", "name": "WhatsApp", "foreground_sec": 5000}  # work app: ignored
+    body = _device(days=[{"date": d.isoformat(), "apps": [yt, fb, wa]}])
     r = await client.post("/api/v1/app-activity/usage/sync", json=body, headers=KEY)
     assert r.status_code == 200, r.text
     assert r.json()["apps_saved"] == 2
@@ -128,6 +129,7 @@ async def test_usage_sync_replaces_and_splits_office_time(client: AsyncClient, a
     u = rep["rows"][0]["usage"]
     assert u["total_sec"] == 4600
     assert u["by_group"]["YouTube"] == 4000 and u["by_group"]["Facebook"] == 600
+    assert "WhatsApp" not in u["by_group"] and u["by_group"]["Other"] == 0
     # Facebook came without intervals → split unavailable for this employee
     assert u["office_sec"] is None and u["outside_sec"] is None
 

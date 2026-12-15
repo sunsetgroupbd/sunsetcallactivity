@@ -49,13 +49,14 @@ APP_GROUPS: dict[str, str] = {
     "com.facebook.lite": "Facebook",
     "com.facebook.orca": "Messenger",
     "com.facebook.mlite": "Messenger",
-    "com.whatsapp": "WhatsApp",
-    "com.whatsapp.w4b": "WhatsApp",
     "com.zhiliaoapp.musically": "TikTok",
     "com.ss.android.ugc.trill": "TikTok",
     "com.zhiliaoapp.musically.go": "TikTok",
 }
-GROUPS = ["YouTube", "Facebook", "Messenger", "WhatsApp", "TikTok", "Other"]
+GROUPS = ["YouTube", "Facebook", "Messenger", "TikTok", "Other"]
+
+# Work apps (staff call clients on WhatsApp): never stored or counted as app usage
+EXCLUDED_PACKAGES = {"com.whatsapp", "com.whatsapp.w4b"}
 
 
 def normalize_sim(number: Optional[str]) -> str:
@@ -273,6 +274,8 @@ class AppActivityService:
                 ).scalars().all()
             }
             for a in day.apps:
+                if a.package in EXCLUDED_PACKAGES:
+                    continue
                 intervals = None
                 if a.intervals is not None:
                     pairs = []
@@ -340,7 +343,11 @@ class AppActivityService:
                 select(
                     AppUsageDaily.sim_number, AppUsageDaily.usage_date, AppUsageDaily.package,
                     AppUsageDaily.foreground_sec, AppUsageDaily.intervals,
-                ).where(AppUsageDaily.usage_date >= date_from, AppUsageDaily.usage_date <= date_to)
+                ).where(
+                    AppUsageDaily.usage_date >= date_from,
+                    AppUsageDaily.usage_date <= date_to,
+                    AppUsageDaily.package.notin_(EXCLUDED_PACKAGES),
+                )
             )
         ).all():
             u = usage[sim]
@@ -456,6 +463,7 @@ class AppActivityService:
                     AppUsageDaily.sim_number == sim,
                     AppUsageDaily.usage_date >= date_from,
                     AppUsageDaily.usage_date <= date_to,
+                    AppUsageDaily.package.notin_(EXCLUDED_PACKAGES),
                 )
             )
         ).scalars().all()

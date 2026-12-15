@@ -540,7 +540,7 @@ Shared frontend modules: `lib/api.ts` (API client), `lib/auth-context.tsx`, `lib
 |---|---|---|
 | `/auth` | `auth.py` | `login`, `refresh`, `logout`, `me`, `change-password` |
 | `/reports` | `reports.py` | CRUD, `by-date/{date}`, `{id}/submit`, `{id}/reopen`, `{id}/summary`, `employee-performance-collection`, `executive-collection`, `customer-detail`, `milestone-checkpoints` (GET/POST/DELETE) |
-| `/app-activity` | `app_activity.py` | App (X-App-Key): `ping`, `calls/sync`, `usage/sync`. Admin: `report`, `calls?sim_number`, `usage?sim_number` (max 3-month range) |
+| `/app-activity` | `app_activity.py` | App (X-App-Key): `ping`, `calls/sync`, `usage/sync`. Admin: `report`, `calls?sim_number`, `usage?sim_number` (max 3-month range); `DELETE data?sim_number` (full Admin only, removes all calls/usage/devices of that SIM) |
 | `/call-logs` | `call_logs.py` | `GET ?date_from&date_to&employee_id` (Dhaka days, newest first, max 2,000 rows); admin only |
 | `/monthly-tracker` | `monthly_tracker.py` | report, `inputs` (GET/PUT), `twd` (PUT); admin only |
 | `/reports/{id}/calls` | `calls.py` | GET/PUT entries, `carry-forward` |

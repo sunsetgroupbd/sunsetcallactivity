@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, PhoneIncoming, PhoneMissed, PhoneOutgoing, RefreshCw, Search, ShieldAlert, Smartphone, X } from "lucide-react";
+import { AlertTriangle, PhoneIncoming, PhoneMissed, PhoneOutgoing, RefreshCw, Search, ShieldAlert, Smartphone, Trash2, X } from "lucide-react";
 import { DashboardLayout } from "@/components/layout/dashboard-layout";
 import { Skeleton } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
@@ -82,6 +82,9 @@ const CALL_ICON = {
 export default function AppCallReportPage() {
   const { user, loading: authLoading, isAdmin, isSubAdmin } = useAuth();
   const canAccess = Boolean(isAdmin || isSubAdmin);
+  // Deleting app data is for full Admins only (the API refuses Sub Admins too)
+  const canDelete = user?.role === "admin";
+  const [deleting, setDeleting] = useState<string | null>(null);
 
   // Today's date is read in an effect (not during render) so the page can be prerendered
   const [today, setToday] = useState("");
@@ -179,6 +182,27 @@ export default function AppCallReportPage() {
 
   const groups = (data?.groups ?? []).filter((g) => g !== "Other");
 
+  const removeData = async (r: AppEmployeeRow) => {
+    const who = r.employee_id ? r.employee_name : `number 0${r.sim_number}`;
+    if (
+      !window.confirm(
+        `Delete ALL app data of ${who} (every date: calls, app usage and phone status)?\n\nThis cannot be undone. If the app is still installed, new data will appear after its next sync.`
+      )
+    )
+      return;
+    setDeleting(r.sim_number);
+    setError(null);
+    try {
+      await api.appActivity.deleteData(r.sim_number);
+      if (selected?.sim_number === r.sim_number) setSelected(null);
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to delete app data.");
+    } finally {
+      setDeleting(null);
+    }
+  };
+
   const open = (r: AppEmployeeRow) => {
     setDetailCalls(null);
     setDetailUsage(null);
@@ -216,6 +240,17 @@ export default function AppCallReportPage() {
             {selected.devices[0]?.app_version ? ` · app ${selected.devices[0].app_version}` : ""}
           </div>
         </div>
+        {canDelete && (
+          <button
+            type="button"
+            onClick={() => removeData(selected)}
+            disabled={deleting === selected.sim_number}
+            className="inline-flex items-center gap-1 rounded-md border border-rose-200 px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            {deleting === selected.sim_number ? "Deleting…" : "Delete data"}
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setSelected(null)}
@@ -516,6 +551,17 @@ export default function AppCallReportPage() {
                     {u.calls.outgoing + u.calls.incoming} calls · {dur(u.usage.total_sec)} apps
                   </span>
                   <span className="text-slate-500">last seen {when(u.last_seen_at)}</span>
+                  {canDelete && (
+                    <button
+                      type="button"
+                      onClick={() => removeData(u)}
+                      disabled={deleting === u.sim_number}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-700 hover:underline disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      {deleting === u.sim_number ? "Deleting…" : "Delete"}
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>

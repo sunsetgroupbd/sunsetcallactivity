@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.permissions import require_admin
 from app.db.session import get_db
-from app.models.user import User
+from app.models.user import User, UserRole
 from app.schemas.app_activity import (
     AppCallListResponse,
     AppCallSyncRequest,
@@ -96,6 +96,18 @@ async def calls(
 ):
     d_from, d_to = _range(date_from, date_to)
     return await AppActivityService(db).list_calls(_sim(sim_number), d_from, d_to, call_type)
+
+
+@router.delete("/data")
+async def delete_data(
+    sim_number: str = Query(...),
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Delete all app data (calls, usage, device status) of one SIM number. Admin only, not Sub Admin."""
+    if current_user.role != UserRole.ADMIN:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only an administrator can delete app data")
+    return await AppActivityService(db).delete_sim_data(_sim(sim_number))
 
 
 @router.get("/usage", response_model=AppUsageListResponse)

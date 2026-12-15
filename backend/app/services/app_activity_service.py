@@ -11,7 +11,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Iterable, Optional
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -424,6 +424,15 @@ class AppActivityService:
             no_app=no_app,
             office_hours=f"{o_start:%H:%M}–{o_end:%H:%M}" + (f", off: {off_txt}" if off_txt else ""),
         )
+
+    async def delete_sim_data(self, sim: str) -> dict[str, int]:
+        """Remove every call, usage row and device registered to this SIM number."""
+        counts = {}
+        for name, model in (("calls", AppCallRecord), ("usage_rows", AppUsageDaily), ("devices", AppDevice)):
+            res = await self.db.execute(delete(model).where(model.sim_number == sim))
+            counts[name] = res.rowcount or 0
+        await self.db.commit()
+        return counts
 
     async def list_calls(
         self, sim: str, date_from: date, date_to: date, call_type: Optional[str] = None

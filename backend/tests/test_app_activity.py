@@ -152,3 +152,32 @@ def test_office_seconds_friday_and_overlap(monkeypatch):
         [datetime(2026, 12, 19, 11, 30, tzinfo=DHAKA).isoformat(), datetime(2026, 12, 19, 12, 30, tzinfo=DHAKA).isoformat()],
     ]
     assert office_seconds(sat, iv) == 5400
+
+
+@pytest.mark.asyncio
+async def test_delete_app_data_admin_only(client: AsyncClient, app_key, db, admin_user, employee_user):
+    from app.core.security import hash_password
+    from app.models.user import User, UserRole
+    from tests.conftest import get_token
+
+    employee_user.phone = "01711000001"
+    sub = User(full_name="Sub", email="subdel@sunsetgroup.com", username="subdel",
+               password_hash=hash_password("SubPass123"), role=UserRole.SUB_ADMIN, is_active=True)
+    db.add(sub)
+    await db.flush()
+    now = datetime.now(DHAKA).replace(microsecond=0).isoformat()
+    await client.post(
+        "/api/v1/app-activity/calls/sync",
+        json=_device(calls=[{"client_id": "d1", "number": "1", "type": "outgoing", "started_at": now, "duration_sec": 9}]),
+        headers=KEY,
+    )
+    params = {"sim_number": "01711000001"}
+    sh = {"Authorization": f"Bearer {await get_token(client, 'subdel', 'SubPass123')}"}
+    assert (await client.delete("/api/v1/app-activity/data", params=params, headers=sh)).status_code == 403
+
+    h = await admin_headers(client, admin_user)
+    r = await client.delete("/api/v1/app-activity/data", params=params, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"calls": 1, "usage_rows": 0, "devices": 1}
+    rep = (await client.get("/api/v1/app-activity/report", headers=h)).json()
+    assert rep["rows"] == []

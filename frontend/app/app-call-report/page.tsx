@@ -153,7 +153,7 @@ export default function AppCallReportPage() {
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = data?.rows ?? [];
-    const filtered = q ? list.filter((r) => r.employee_name.toLowerCase().includes(q) || r.sim_number.includes(q)) : list;
+    const filtered = q ? list.filter((r) => r.employee_name.toLowerCase().includes(q) || r.sim_number.includes(q) || String(r.employee_id ?? "") === q.replace(/^#/, "")) : list;
     return tab === "usage" ? [...filtered].sort((a, b) => b.usage.total_sec - a.usage.total_sec) : filtered;
   }, [data, search, tab]);
 
@@ -233,7 +233,10 @@ export default function AppCallReportPage() {
     <div className="rounded-2xl sm:rounded-xl border border-green-200 bg-white">
       <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2.5">
         <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-bold text-slate-900">{selected.employee_name}</div>
+          <div className="truncate text-sm font-bold text-slate-900">
+            {selected.employee_name}
+            {selected.employee_id ? <span className="ml-1.5 text-xs font-semibold text-slate-500">ID {selected.employee_id}</span> : null}
+          </div>
           <div className="text-[11px] text-slate-500">
             SIM …{selected.sim_number.slice(-6)}
             {selected.devices[0]?.device_model ? ` · ${selected.devices[0].device_model}` : ""}
@@ -357,7 +360,7 @@ export default function AppCallReportPage() {
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search employee"
+                placeholder="Search name, ID or number"
                 className={`${inputCls} w-full pl-8`}
               />
             </div>
@@ -426,7 +429,10 @@ export default function AppCallReportPage() {
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-sm font-bold text-slate-900">{r.employee_name}</span>
+                      <span className="truncate text-sm font-bold text-slate-900">
+                        {r.employee_name}
+                        {r.employee_id ? <span className="ml-1.5 text-[11px] font-semibold text-slate-500">ID {r.employee_id}</span> : null}
+                      </span>
                       <span className="shrink-0 text-sm font-bold text-green-800">
                         {tab === "calls" ? dur(r.calls.talk_sec) : dur(r.usage.total_sec)}
                       </span>
@@ -458,6 +464,7 @@ export default function AppCallReportPage() {
                 <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-500">
                   {tab === "calls" ? (
                     <tr>
+                      <th className="px-3 py-2 text-left">ID</th>
                       <th className="px-3 py-2 text-left">Employee</th>
                       <th className="px-3 py-2 text-right">Outgoing</th>
                       <th className="px-3 py-2 text-right">Connected</th>
@@ -468,6 +475,7 @@ export default function AppCallReportPage() {
                     </tr>
                   ) : (
                     <tr>
+                      <th className="px-3 py-2 text-left">ID</th>
                       <th className="px-3 py-2 text-left">Employee</th>
                       {groups.map((g) => (
                         <th key={g} className="px-3 py-2 text-right">
@@ -490,6 +498,7 @@ export default function AppCallReportPage() {
                         onClick={() => open(r)}
                         className={`cursor-pointer ${active ? "bg-green-50" : "hover:bg-slate-50"}`}
                       >
+                        <td className="px-3 py-2 tabular-nums text-slate-500">{r.employee_id ?? "—"}</td>
                         <td className="px-3 py-2 font-semibold text-slate-900">{r.employee_name}</td>
                         {tab === "calls" ? (
                           <>

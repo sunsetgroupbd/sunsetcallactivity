@@ -407,7 +407,7 @@ class AppActivityService:
             )
         ).scalars().all()
         no_app = [
-            u.full_name + ("" if normalize_sim(u.phone) else " (no phone number)")
+            f"{u.full_name} (ID {u.id})" + ("" if normalize_sim(u.phone) else " (no phone number)")
             for u in staff
             if u.id not in with_app
         ]

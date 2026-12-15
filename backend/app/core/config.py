@@ -48,6 +48,15 @@ class Settings(BaseSettings):
     # ── Business ──────────────────────────────────────────────────────────────
     BUSINESS_TIMEZONE: str = "Asia/Dhaka"
 
+    # ── Sunset Android app (call + app-usage upload) ──────────────────────────
+    # Shared key the app sends as the X-App-Key header. Empty = app upload disabled.
+    MOBILE_APP_KEY: str = ""
+    # Office hours (Dhaka) used to split app usage into office / outside time
+    APP_OFFICE_START: str = "10:00"
+    APP_OFFICE_END: str = "19:00"
+    # Weekly off days, Python weekday numbers (Mon=0 … Fri=4), comma separated
+    APP_OFFICE_OFF_DAYS: str = ""  # no weekly off day; e.g. "4" would make Friday all outside-office
+
     # ── External CRM (Somikoron CRM Integration) ──────────────────────────────
     CRM_BASE_URL: str = "https://sunset.somikoronitltd.com"
     CRM_LOGIN_URL: str = "https://sunset.somikoronitltd.com/login"

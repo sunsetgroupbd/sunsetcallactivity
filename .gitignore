@@ -12,3 +12,6 @@ __pycache__/
 node_modules/
 .next/
 out/
+
+# Local docs (shared with the app developer directly)
+docs/

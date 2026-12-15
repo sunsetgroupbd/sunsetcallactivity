@@ -287,6 +287,15 @@ Replaces the old Performance & Collection report. On screen it uses the old repo
 * **Daily / Range view**: optional `date_from`/`date_to` (clamped to the one month). The response gets `is_partial_period`, `period_label`, `period_days` and each tracker a `period_row` (totals for just those days; target = daily target × days, capped at the monthly target). Scores use the period only: attendance = days with a submitted daily report ÷ working days (no Fridays) in the period × 5; `header.total_present` becomes those report days. Weekly rows keep only checkpoints inside the range, counted from `date_from`. Monthly rows stay whole-month. UI: Monthly / Daily / Range toggle on the page; the print link carries the dates so past days can be downloaded.
 * Frontend: `components/reports/monthly-tracker-sheet.tsx` (shared layout), `app/reports/performance/{page,print/page,inputs/page}.tsx` (sidebar: "Performance Report" + "Performance Inputs"; old URLs `/reports/monthly-tracker/*` and `/reports/performance-collection/*` redirect here via `next.config.ts`), `types/monthly-tracker.ts`. Tests: `backend/tests/test_monthly_tracker.py`.
 
+### O. App Call Report — Sunset Android app upload (`/app-call-report`, Admin & Sub-Admin)
+* The Flutter app on company phones uploads the call log and per-app foreground time. API contract for the app developer: `docs/sunset-app-api.md` (kept locally, `docs/` is git-ignored).
+* **Auth**: shared key in the `X-App-Key` header, checked against `MOBILE_APP_KEY` in the backend `.env` (empty = upload disabled, 503). The key ships inside the APK; rotate it by changing `.env` and releasing a new APK.
+* **Employee match**: rows store the normalized company SIM number (last 10 digits). Reports match it to `users.phone` at read time, so fixing a phone number re-attributes old data. Numbers matching nobody are listed as "unmatched" and never counted.
+* **Tables** (created by `ensure_columns.py`): `app_devices` (latest status and permissions per install), `app_call_records` (unique `device_id + client_id`, retries are duplicates), `app_usage_daily` (unique `device_id + usage_date + package`; a newer value replaces the old one; optional `intervals` JSON).
+* **Office split**: intervals are merged, so overlaps are not double-counted, then clipped to office hours (`APP_OFFICE_START`, `APP_OFFICE_END`, `APP_OFFICE_OFF_DAYS`; default 10:00–19:00 every day, no off day). When any row has only a daily total, the split is `null` ("n/a"), never 0.
+* Separate from the web dialer Call Logs (§ call-logs); Daily Reports and Performance Report do not use this data.
+* Files: `backend/app/{models,schemas,services}/app_activity*.py`, `endpoints/app_activity.py`, `frontend/app/app-call-report/page.tsx`, `types/app-activity.ts`. Tests: `backend/tests/test_app_activity.py`.
+
 ---
 
 ## 5. Somikoron CRM Integration (Admin & Sub-Admin only)
@@ -509,6 +518,7 @@ Other tables: `daily_targets` (see §4F), `notices`, `app_settings` (namespace/k
 | `/reports` | `app/reports/page.tsx` | All | Paginated report history, search, filter pills, CSV export. |
 | `/reports/print` & `/reports/[id]/print` | | All | Multi-day summary (7/30-day, yearly) and single daily report vouchers. |
 | `/call-logs` | `app/call-logs/page.tsx` | Admin & Sub-Admin | Every lead call (date range, employee, search) with the duration recorded at call time (`lead_call_logs.call_duration_seconds` = time from dial until the caller returned to the app), plus calls / total / average. Not used in any report. |
+| `/app-call-report` | `app/app-call-report/page.tsx` | Admin & Sub-Admin | Calls and app usage uploaded by the Sunset Android app; Calls / App Usage tabs, per-employee detail, unmatched SIM numbers. See §4.O. |
 | `/reports/performance` (+ `/print`, `/inputs`) | | Admin & Sub-Admin | Performance Report scorecard (one A4 landscape page per employee) and the admin inputs page. See §4.N. |
 | `/reports/executive-collection` (+ `/print`) | | Admin & Sub-Admin | Executive-wise Collection Sheet (Groups → C.O. groups → Executives), frozen columns, mobile cards, A4 landscape print. |
 | `/lead-pipeline` | `app/lead-pipeline/page.tsx` | Admin & Sub-Admin | CRM Lead Pipeline & Distribution command center. |
@@ -530,6 +540,7 @@ Shared frontend modules: `lib/api.ts` (API client), `lib/auth-context.tsx`, `lib
 |---|---|---|
 | `/auth` | `auth.py` | `login`, `refresh`, `logout`, `me`, `change-password` |
 | `/reports` | `reports.py` | CRUD, `by-date/{date}`, `{id}/submit`, `{id}/reopen`, `{id}/summary`, `employee-performance-collection`, `executive-collection`, `customer-detail`, `milestone-checkpoints` (GET/POST/DELETE) |
+| `/app-activity` | `app_activity.py` | App (X-App-Key): `ping`, `calls/sync`, `usage/sync`. Admin: `report`, `calls?sim_number`, `usage?sim_number` (max 3-month range) |
 | `/call-logs` | `call_logs.py` | `GET ?date_from&date_to&employee_id` (Dhaka days, newest first, max 2,000 rows); admin only |
 | `/monthly-tracker` | `monthly_tracker.py` | report, `inputs` (GET/PUT), `twd` (PUT); admin only |
 | `/reports/{id}/calls` | `calls.py` | GET/PUT entries, `carry-forward` |

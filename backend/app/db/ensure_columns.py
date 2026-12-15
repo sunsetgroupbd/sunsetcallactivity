@@ -654,3 +654,15 @@ async def ensure_schema_updates(engine: AsyncEngine, is_sqlite: bool) -> None:
             )
     except Exception as e:
         logger.warning("Could not ensure scorecard tables: %s", e)
+
+    # Sunset Android app upload tables
+    try:
+        from app.models.app_activity import AppCallRecord, AppDevice, AppUsageDaily
+
+        app_tables = [AppDevice.__table__, AppCallRecord.__table__, AppUsageDaily.__table__]
+        async with engine.begin() as conn:
+            await conn.run_sync(
+                lambda sync_conn: AppDevice.metadata.create_all(sync_conn, tables=app_tables, checkfirst=True)
+            )
+    except Exception as e:
+        logger.warning("Could not ensure app activity tables: %s", e)

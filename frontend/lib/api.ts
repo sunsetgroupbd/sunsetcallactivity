@@ -58,6 +58,7 @@ import type {
   TrackerInputsSave,
 } from "@/types/monthly-tracker";
 import type { CallLogListResponse } from "@/types/call-logs";
+import type { AppCallItem, AppReportResponse, AppUsageItem } from "@/types/app-activity";
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000/api/v1";
@@ -1408,6 +1409,21 @@ export const api = {
       const q = new URLSearchParams({ date_from: params.date_from, date_to: params.date_to });
       if (params.employee_id) q.set("employee_id", String(params.employee_id));
       return request<CallLogListResponse>(`/call-logs?${q.toString()}`);
+    },
+  },
+
+  appActivity: {
+    report: async (params: { date_from: string; date_to: string }): Promise<AppReportResponse> => {
+      const q = new URLSearchParams(params);
+      return request<AppReportResponse>(`/app-activity/report?${q.toString()}`);
+    },
+    calls: async (params: { sim_number: string; date_from: string; date_to: string }): Promise<{ items: AppCallItem[]; truncated: boolean }> => {
+      const q = new URLSearchParams(params);
+      return request(`/app-activity/calls?${q.toString()}`);
+    },
+    usage: async (params: { sim_number: string; date_from: string; date_to: string }): Promise<{ items: AppUsageItem[] }> => {
+      const q = new URLSearchParams(params);
+      return request(`/app-activity/usage?${q.toString()}`);
     },
   },
 

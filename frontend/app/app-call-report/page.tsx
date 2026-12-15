@@ -1,0 +1,537 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { AlertTriangle, PhoneIncoming, PhoneMissed, PhoneOutgoing, RefreshCw, Search, ShieldAlert, Smartphone, X } from "lucide-react";
+import { DashboardLayout } from "@/components/layout/dashboard-layout";
+import { Skeleton } from "@/components/ui";
+import { api, ApiError } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
+import { getDhakaToday } from "@/lib/utils";
+import type { AppCallItem, AppEmployeeRow, AppReportResponse, AppUsageItem } from "@/types/app-activity";
+
+const TITLE = "App Call Report";
+const SUBTITLE = "Calls and app usage sent by the Sunset phone app";
+
+function dur(sec?: number | null): string {
+  if (sec === null || sec === undefined) return "—";
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  if (h) return `${h}h ${m}m`;
+  if (m) return `${m}m ${String(s).padStart(2, "0")}s`;
+  return `${s}s`;
+}
+
+function shiftDay(d: string, n: number): string {
+  const dt = new Date(`${d}T00:00:00Z`);
+  dt.setUTCDate(dt.getUTCDate() + n);
+  return dt.toISOString().slice(0, 10);
+}
+
+const dateTimeFmt = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Dhaka",
+  day: "2-digit",
+  month: "short",
+  hour: "numeric",
+  minute: "2-digit",
+});
+const when = (iso?: string | null) => (iso ? dateTimeFmt.format(new Date(iso)) : "Never");
+
+const inputCls =
+  "h-9 rounded-md border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-green-600";
+
+/** Permission chips: red when the phone reports a permission is off */
+function Health({ row }: { row: AppEmployeeRow }) {
+  const d = row.devices[0];
+  if (!d) return <span className="text-[11px] text-slate-400">No device</span>;
+  const off: string[] = [];
+  if (d.perm_call_log === false) off.push("Call log off");
+  if (d.perm_usage_access === false) off.push("Usage off");
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      {off.length === 0 ? (
+        <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">OK</span>
+      ) : (
+        off.map((t) => (
+          <span key={t} className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
+            {t}
+          </span>
+        ))
+      )}
+      <span className="text-[11px] text-slate-500">{when(row.last_seen_at)}</span>
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-2xl sm:rounded-xl border border-slate-200 bg-white px-3 py-2.5 sm:px-4 sm:py-3">
+      <div className="text-[10px] sm:text-[11px] font-medium text-slate-500 truncate">{label}</div>
+      <div className="text-base sm:text-xl font-bold text-slate-900 mt-0.5 truncate">{value}</div>
+    </div>
+  );
+}
+
+const CALL_ICON = {
+  outgoing: <PhoneOutgoing className="h-3.5 w-3.5 text-green-700" />,
+  incoming: <PhoneIncoming className="h-3.5 w-3.5 text-sky-700" />,
+  missed: <PhoneMissed className="h-3.5 w-3.5 text-rose-600" />,
+  rejected: <PhoneMissed className="h-3.5 w-3.5 text-slate-500" />,
+};
+
+export default function AppCallReportPage() {
+  const { user, loading: authLoading, isAdmin, isSubAdmin } = useAuth();
+  const canAccess = Boolean(isAdmin || isSubAdmin);
+
+  // Today's date is read in an effect (not during render) so the page can be prerendered
+  const [today, setToday] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [tab, setTab] = useState<"calls" | "usage">("calls");
+  const [search, setSearch] = useState("");
+  const [data, setData] = useState<AppReportResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Detail panel for one SIM
+  const [selected, setSelected] = useState<AppEmployeeRow | null>(null);
+  const [detailCalls, setDetailCalls] = useState<AppCallItem[] | null>(null);
+  const [detailUsage, setDetailUsage] = useState<AppUsageItem[] | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+
+  useEffect(() => {
+    const t = getDhakaToday();
+    setToday(t);
+    setFrom(t);
+    setTo(t);
+  }, []);
+
+  const load = useCallback(async () => {
+    if (!from || !to) return;
+    setLoading(true);
+    setError(null);
+    try {
+      setData(await api.appActivity.report({ date_from: from, date_to: to }));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to load the app report.");
+      setData(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [from, to]);
+
+  useEffect(() => {
+    if (canAccess) load();
+  }, [canAccess, load]);
+
+  // Reload details when the person, the tab or the dates change
+  useEffect(() => {
+    if (!selected || !from || !to) return;
+    let cancelled = false;
+    setDetailLoading(true);
+    const params = { sim_number: selected.sim_number, date_from: from, date_to: to };
+    const job =
+      tab === "calls"
+        ? api.appActivity.calls(params).then((r) => !cancelled && setDetailCalls(r.items))
+        : api.appActivity.usage(params).then((r) => !cancelled && setDetailUsage(r.items));
+    job
+      .catch(() => {
+        if (!cancelled) {
+          setDetailCalls(null);
+          setDetailUsage(null);
+        }
+      })
+      .finally(() => !cancelled && setDetailLoading(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [selected, tab, from, to]);
+
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = data?.rows ?? [];
+    const filtered = q ? list.filter((r) => r.employee_name.toLowerCase().includes(q) || r.sim_number.includes(q)) : list;
+    return tab === "usage" ? [...filtered].sort((a, b) => b.usage.total_sec - a.usage.total_sec) : filtered;
+  }, [data, search, tab]);
+
+  const totals = useMemo(() => {
+    const t = { outgoing: 0, connected: 0, talk: 0, missed: 0, usage: 0, social: 0 };
+    for (const r of rows) {
+      t.outgoing += r.calls.outgoing;
+      t.connected += r.calls.connected;
+      t.talk += r.calls.talk_sec;
+      t.missed += r.calls.missed;
+      t.usage += r.usage.total_sec;
+      t.social += r.usage.total_sec - (r.usage.by_group.Other ?? 0);
+    }
+    return t;
+  }, [rows]);
+
+  const quickRanges = useMemo(() => {
+    if (!today) return [];
+    return [
+      { label: "Today", from: today, to: today },
+      { label: "Yesterday", from: shiftDay(today, -1), to: shiftDay(today, -1) },
+      { label: "Last 7 days", from: shiftDay(today, -6), to: today },
+      { label: "This month", from: `${today.slice(0, 7)}-01`, to: today },
+    ];
+  }, [today]);
+
+  const groups = (data?.groups ?? []).filter((g) => g !== "Other");
+
+  const open = (r: AppEmployeeRow) => {
+    setDetailCalls(null);
+    setDetailUsage(null);
+    setSelected((cur) => (cur?.sim_number === r.sim_number ? null : r));
+  };
+
+  if (authLoading || !user) {
+    return (
+      <DashboardLayout title={TITLE} subtitle={SUBTITLE}>
+        <Skeleton className="h-96 w-full" />
+      </DashboardLayout>
+    );
+  }
+
+  if (!canAccess) {
+    return (
+      <DashboardLayout title={TITLE} subtitle={SUBTITLE}>
+        <div className="mx-auto max-w-md py-16 text-center">
+          <ShieldAlert className="mx-auto h-10 w-10 text-rose-600 mb-3" />
+          <h1 className="text-lg font-bold text-slate-900">Access Restricted</h1>
+          <p className="text-sm text-slate-600">Only Administrators and Sub-Administrators can view this report.</p>
+        </div>
+      </DashboardLayout>
+    );
+  }
+
+  const detail = selected && (
+    <div className="rounded-2xl sm:rounded-xl border border-green-200 bg-white">
+      <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2.5">
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm font-bold text-slate-900">{selected.employee_name}</div>
+          <div className="text-[11px] text-slate-500">
+            SIM …{selected.sim_number.slice(-6)}
+            {selected.devices[0]?.device_model ? ` · ${selected.devices[0].device_model}` : ""}
+            {selected.devices[0]?.app_version ? ` · app ${selected.devices[0].app_version}` : ""}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setSelected(null)}
+          className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100"
+          aria-label="Close details"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+      {detailLoading ? (
+        <div className="p-3">
+          <Skeleton className="h-24 w-full" />
+        </div>
+      ) : tab === "calls" ? (
+        !detailCalls || detailCalls.length === 0 ? (
+          <div className="px-3 py-8 text-center text-xs text-slate-400">No calls in this period.</div>
+        ) : (
+          <ul className="max-h-[420px] divide-y divide-slate-100 overflow-y-auto">
+            {detailCalls.map((c, i) => (
+              <li key={`${c.started_at}-${i}`} className="flex items-center gap-2.5 px-3 py-2 text-xs">
+                {CALL_ICON[c.call_type]}
+                <span className="min-w-0 flex-1 truncate font-semibold text-slate-800">{c.phone_number || "Hidden number"}</span>
+                <span className="shrink-0 text-slate-500">{when(c.started_at)}</span>
+                <span className="w-16 shrink-0 text-right font-semibold tabular-nums text-slate-800">
+                  {c.call_type === "outgoing" || c.call_type === "incoming" ? dur(c.duration_sec) : c.call_type}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )
+      ) : !detailUsage || detailUsage.length === 0 ? (
+        <div className="px-3 py-8 text-center text-xs text-slate-400">No app usage in this period.</div>
+      ) : (
+        <ul className="max-h-[420px] divide-y divide-slate-100 overflow-y-auto">
+          {detailUsage.map((a) => (
+            <li key={a.package} className="flex items-center gap-2.5 px-3 py-2 text-xs">
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-semibold text-slate-800">{a.app_name}</div>
+                <div className="truncate text-[11px] text-slate-400">
+                  {a.office_sec === null ? "Office split not available" : `Office ${dur(a.office_sec)} · Outside ${dur(a.outside_sec)}`}
+                </div>
+              </div>
+              <span className="w-16 shrink-0 text-right font-bold tabular-nums text-slate-900">{dur(a.total_sec)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+
+  return (
+    <DashboardLayout title={TITLE} subtitle={SUBTITLE}>
+      <div className="space-y-4 pb-10">
+        {/* Filters */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-3 space-y-2.5 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 sm:space-y-2">
+          <div className="flex gap-1.5 overflow-x-auto -mx-1 px-1 pb-0.5">
+            {quickRanges.map((q) => {
+              const active = from === q.from && to === q.to;
+              return (
+                <button
+                  key={q.label}
+                  type="button"
+                  onClick={() => {
+                    setFrom(q.from);
+                    setTo(q.to);
+                  }}
+                  className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold border transition-colors ${
+                    active ? "bg-green-700 border-green-700 text-white" : "bg-white border-slate-300 text-slate-700 active:bg-slate-100"
+                  }`}
+                >
+                  {q.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5 w-full sm:flex sm:w-auto">
+              <input
+                type="date"
+                value={from}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (!v) return;
+                  setFrom(v);
+                  if (!to || to < v) setTo(v);
+                }}
+                className={`${inputCls} w-full`}
+                aria-label="From date"
+              />
+              <span className="text-xs text-slate-400">to</span>
+              <input
+                type="date"
+                value={to}
+                min={from}
+                onChange={(e) => e.target.value && setTo(e.target.value)}
+                className={`${inputCls} w-full`}
+                aria-label="To date"
+              />
+            </div>
+            <div className="relative flex-1 min-w-[160px]">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search employee"
+                className={`${inputCls} w-full pl-8`}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={load}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+              Refresh
+            </button>
+          </div>
+
+          {/* Tabs */}
+          <div className="inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5 text-xs font-bold">
+            {(["calls", "usage"] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setTab(t)}
+                className={`rounded-md px-4 py-1.5 ${tab === t ? "bg-white text-green-800 shadow-2xs" : "text-slate-600"}`}
+              >
+                {t === "calls" ? "Calls" : "App Usage"}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {error && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</div>}
+
+        {/* Summary */}
+        {tab === "calls" ? (
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
+            <Stat label="Outgoing calls" value={String(totals.outgoing)} />
+            <Stat label="Connected" value={String(totals.connected)} />
+            <Stat label="Talk time" value={dur(totals.talk)} />
+            <Stat label="Missed" value={String(totals.missed)} />
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3">
+            <Stat label="Total app time" value={dur(totals.usage)} />
+            <Stat label="Social & video apps" value={dur(totals.social)} />
+            <Stat label="Office hours" value={data?.office_hours ?? "—"} />
+          </div>
+        )}
+
+        {loading && !data ? (
+          <Skeleton className="h-64 w-full" />
+        ) : rows.length === 0 ? (
+          <div className="rounded-2xl border border-slate-200 bg-white px-4 py-12 text-center">
+            <Smartphone className="mx-auto mb-2 h-8 w-8 text-slate-300" />
+            <p className="text-sm font-semibold text-slate-700">No data from the app for this period</p>
+            <p className="mt-1 text-xs text-slate-500">Data appears after the Sunset app on a company phone syncs.</p>
+          </div>
+        ) : (
+          <>
+            {/* Mobile cards */}
+            <ul className="sm:hidden space-y-2">
+              {rows.map((r) => (
+                <li key={r.sim_number}>
+                  <button
+                    type="button"
+                    onClick={() => open(r)}
+                    className={`w-full rounded-2xl border bg-white p-3 text-left ${
+                      selected?.sim_number === r.sim_number ? "border-green-400" : "border-slate-200"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-sm font-bold text-slate-900">{r.employee_name}</span>
+                      <span className="shrink-0 text-sm font-bold text-green-800">
+                        {tab === "calls" ? dur(r.calls.talk_sec) : dur(r.usage.total_sec)}
+                      </span>
+                    </div>
+                    {tab === "calls" ? (
+                      <div className="mt-1 text-[11px] text-slate-600">
+                        {r.calls.outgoing} out · {r.calls.connected} connected · {r.calls.incoming} in · {r.calls.missed} missed
+                      </div>
+                    ) : (
+                      <div className="mt-1 text-[11px] text-slate-600">
+                        {groups
+                          .filter((g) => (r.usage.by_group[g] ?? 0) > 0)
+                          .map((g) => `${g} ${dur(r.usage.by_group[g])}`)
+                          .join(" · ") || "No social / video apps"}
+                      </div>
+                    )}
+                    <div className="mt-1.5">
+                      <Health row={r} />
+                    </div>
+                  </button>
+                  {selected?.sim_number === r.sim_number && <div className="mt-2">{detail}</div>}
+                </li>
+              ))}
+            </ul>
+
+            {/* Desktop table */}
+            <div className="hidden sm:block overflow-x-auto rounded-xl border border-slate-200 bg-white">
+              <table className="w-full text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-500">
+                  {tab === "calls" ? (
+                    <tr>
+                      <th className="px-3 py-2 text-left">Employee</th>
+                      <th className="px-3 py-2 text-right">Outgoing</th>
+                      <th className="px-3 py-2 text-right">Connected</th>
+                      <th className="px-3 py-2 text-right">Incoming</th>
+                      <th className="px-3 py-2 text-right">Missed</th>
+                      <th className="px-3 py-2 text-right">Talk time</th>
+                      <th className="px-3 py-2 text-left">Phone status · last sync</th>
+                    </tr>
+                  ) : (
+                    <tr>
+                      <th className="px-3 py-2 text-left">Employee</th>
+                      {groups.map((g) => (
+                        <th key={g} className="px-3 py-2 text-right">
+                          {g}
+                        </th>
+                      ))}
+                      <th className="px-3 py-2 text-right">Other</th>
+                      <th className="px-3 py-2 text-right">Total</th>
+                      <th className="px-3 py-2 text-right">Office / Outside</th>
+                      <th className="px-3 py-2 text-left">Phone status · last sync</th>
+                    </tr>
+                  )}
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {rows.map((r) => {
+                    const active = selected?.sim_number === r.sim_number;
+                    return (
+                      <tr
+                        key={r.sim_number}
+                        onClick={() => open(r)}
+                        className={`cursor-pointer ${active ? "bg-green-50" : "hover:bg-slate-50"}`}
+                      >
+                        <td className="px-3 py-2 font-semibold text-slate-900">{r.employee_name}</td>
+                        {tab === "calls" ? (
+                          <>
+                            <td className="px-3 py-2 text-right tabular-nums">{r.calls.outgoing}</td>
+                            <td className="px-3 py-2 text-right tabular-nums">{r.calls.connected}</td>
+                            <td className="px-3 py-2 text-right tabular-nums">{r.calls.incoming}</td>
+                            <td className="px-3 py-2 text-right tabular-nums">{r.calls.missed}</td>
+                            <td className="px-3 py-2 text-right font-bold tabular-nums text-slate-900">{dur(r.calls.talk_sec)}</td>
+                          </>
+                        ) : (
+                          <>
+                            {groups.map((g) => (
+                              <td key={g} className="px-3 py-2 text-right tabular-nums">
+                                {r.usage.by_group[g] ? dur(r.usage.by_group[g]) : "—"}
+                              </td>
+                            ))}
+                            <td className="px-3 py-2 text-right tabular-nums">{dur(r.usage.by_group.Other ?? 0)}</td>
+                            <td className="px-3 py-2 text-right font-bold tabular-nums text-slate-900">{dur(r.usage.total_sec)}</td>
+                            <td className="px-3 py-2 text-right tabular-nums text-slate-600">
+                              {r.usage.office_sec === null ? (
+                                <span className="text-slate-400" title="The phone sent only daily totals">
+                                  n/a
+                                </span>
+                              ) : (
+                                `${dur(r.usage.office_sec)} / ${dur(r.usage.outside_sec)}`
+                              )}
+                            </td>
+                          </>
+                        )}
+                        <td className="px-3 py-2">
+                          <Health row={r} />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {selected && <div className="hidden sm:block">{detail}</div>}
+          </>
+        )}
+
+        {/* Numbers that match no employee */}
+        {data && data.unmatched.length > 0 && (
+          <div className="rounded-2xl sm:rounded-xl border border-amber-200 bg-amber-50/60 p-3">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900">
+              <AlertTriangle className="h-4 w-4" />
+              SIM numbers that match no employee ({data.unmatched.length})
+            </div>
+            <p className="mt-0.5 text-[11px] text-amber-800">
+              Not counted for anyone. Put this number in the employee&apos;s Phone field (Employees page) and their data will
+              show above.
+            </p>
+            <ul className="mt-2 space-y-1">
+              {data.unmatched.map((u) => (
+                <li key={u.sim_number} className="flex flex-wrap items-center gap-x-3 text-xs text-slate-700">
+                  <span className="font-bold tabular-nums">0{u.sim_number}</span>
+                  <span>
+                    {u.calls.outgoing + u.calls.incoming} calls · {dur(u.usage.total_sec)} apps
+                  </span>
+                  <span className="text-slate-500">last seen {when(u.last_seen_at)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {/* Staff who have not synced yet */}
+        {data && data.no_app.length > 0 && (
+          <details className="rounded-2xl sm:rounded-xl border border-slate-200 bg-white p-3">
+            <summary className="cursor-pointer select-none text-xs font-semibold text-slate-700">
+              No data from the app yet ({data.no_app.length})
+            </summary>
+            <p className="mt-2 text-xs leading-relaxed text-slate-600">{data.no_app.join(", ")}</p>
+          </details>
+        )}
+      </div>
+    </DashboardLayout>
+  );
+}

@@ -25,6 +25,7 @@ import {
   UserCircle,
   ClipboardEdit,
   PhoneForwarded,
+  Smartphone,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useNoticesBadge } from "@/lib/use-notices-badge";
@@ -63,6 +64,7 @@ export function Sidebar({
           { name: "Performance Report", href: "/reports/performance", icon: Target },
           { name: "Performance Inputs", href: "/reports/performance/inputs", icon: ClipboardEdit },
           { name: "Call Logs", href: "/call-logs", icon: PhoneForwarded },
+          { name: "App Call Report", href: "/app-call-report", icon: Smartphone },
           { name: "Executive Collection", href: "/reports/executive-collection", icon: FileSpreadsheet },
           { name: "Employees", href: "/employees", icon: UserCheck },
           { name: "Group & Team Hierarchy", href: "/teams", icon: Network },

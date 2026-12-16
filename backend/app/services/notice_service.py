@@ -182,14 +182,16 @@ class NoticeService:
 
     async def delete_notice(self, notice_id: int, current_user: User) -> None:
         if current_user.role not in (UserRole.ADMIN, UserRole.SUB_ADMIN):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Only administrators or sub-administrators can delete notices",
-            )
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the administrator can delete.")
 
         notice = await self.repo.get_by_id(notice_id)
         if not notice:
             raise HTTPException(status_code=404, detail="Notice not found")
+        # Sub admins may delete only the notices they wrote.
+        if current_user.role == UserRole.SUB_ADMIN and notice.created_by_id != current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail="You can delete only the notices you wrote."
+            )
 
         # Clean up PDF file if exists
         if notice.file_url and notice.file_url.startswith("/uploads/notices/"):

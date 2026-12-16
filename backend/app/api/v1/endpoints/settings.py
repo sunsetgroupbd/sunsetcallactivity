@@ -7,7 +7,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.permissions import get_current_user, require_admin
+from app.core.permissions import get_current_user, require_admin, require_delete_admin
 from app.db.session import get_db
 from app.models.user import User
 from app.repositories.settings_repo import SettingsRepository
@@ -75,7 +75,7 @@ async def upsert_setting(
 async def delete_setting(
     namespace: str,
     key: str,
-    _: User = Depends(require_admin),
+    _: User = Depends(require_delete_admin),
     db: AsyncSession = Depends(get_db),
 ):
     repo = SettingsRepository(db)

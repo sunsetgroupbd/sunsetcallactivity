@@ -14,6 +14,8 @@ interface AuthContextType {
   isTL: boolean;
   isCO: boolean;
   canSupervise: boolean;
+  /** Sub admins can do everything except delete. */
+  canDelete: boolean;
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
@@ -98,6 +100,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isTL: user?.role === "tl",
         isCO: user?.role === "co",
         canSupervise: user?.role === "admin" || user?.role === "sub_admin" || user?.role === "tl",
+        canDelete: !!user && user.role !== "sub_admin",
         login,
         logout,
         refreshUser,

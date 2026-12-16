@@ -161,7 +161,7 @@ function getLeadRiskInfo(categoryKey: string, startLeads: number | null | undefi
 function DailyCallActivityContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const { user, isAdmin, isSubAdmin, loading: authLoading } = useAuth();
+  const { user, isAdmin, isSubAdmin, canDelete, loading: authLoading } = useAuth();
   const isSupervisor = isAdmin || isSubAdmin;
 
   const today = getDhakaToday();
@@ -1147,7 +1147,7 @@ function DailyCallActivityContent() {
                     </Button>
                   </>
                 )}
-                {isAdmin && report && (
+                {isAdmin && canDelete && report && (
                   <Button
                     variant="danger"
                     size="sm"

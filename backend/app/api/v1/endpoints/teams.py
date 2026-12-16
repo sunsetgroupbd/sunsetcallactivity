@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.permissions import get_current_user, require_admin
+from app.core.permissions import get_current_user, require_admin, require_delete_admin
 from app.db.session import get_db
 from app.models.team import Team
 from app.models.user import User, UserRole
@@ -146,7 +146,7 @@ async def update_team(
 @router.delete("/{team_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_team(
     team_id: int,
-    _: User = Depends(require_admin),
+    _: User = Depends(require_delete_admin),
     db: AsyncSession = Depends(get_db),
 ):
     """Delete a team and unassign all assigned members."""

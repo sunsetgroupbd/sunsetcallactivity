@@ -512,12 +512,12 @@ class LeadService:
     async def delete_lead(self, lead_id: int, current_user: User) -> bool:
         """
         Delete a lead permanently.
-        Restricted to Administrators and Sub-Administrators.
+        Restricted to Administrators.
         """
-        if current_user.role not in (UserRole.ADMIN, UserRole.SUB_ADMIN):
+        if current_user.role != UserRole.ADMIN:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Access denied. Only Administrators and Sub-Administrators can delete leads.",
+                detail="Only the administrator can delete.",
             )
 
         lead = await self.lead_repo.get_by_id(lead_id)

@@ -7,7 +7,7 @@ from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.permissions import get_current_user, require_admin
+from app.core.permissions import forbid_sub_admin_delete, get_current_user, require_admin
 from app.db.session import get_db
 from app.models.report import ReportStatus
 from app.models.user import User
@@ -171,7 +171,7 @@ async def reset_milestone_checkpoints(
     current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Reset manual checkpoints to revert back to auto-calculated report figures."""
+    """Reset manual checkpoints to revert back to auto-calculated report figures (admin and sub admin: it is an undo)."""
     svc = PerformanceCollectionService(db)
     count = await svc.reset_milestone_checkpoints(month, employee_id, checkpoint_day)
     return {"message": f"Successfully reset {count} manual checkpoint(s).", "count": count}
@@ -204,6 +204,7 @@ async def delete_report(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    forbid_sub_admin_delete(current_user)
     svc = ReportService(db)
     await svc.delete_report(report_id, current_user)
 

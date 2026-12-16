@@ -46,7 +46,7 @@ const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL?.replace("/api/v1", "") || "http://127.0.0.1:8000";
 
 export default function NoticesPage() {
-  const { user, isAdmin, isSubAdmin } = useAuth();
+  const { user, isAdmin, isSubAdmin, canDelete } = useAuth();
   const { markAllAsRead } = useNoticesBadge();
   const isManagement = isAdmin || isSubAdmin;
 
@@ -592,7 +592,7 @@ export default function NoticesPage() {
                       )}
 
                       {/* Delete Action for Management */}
-                      {isManagement && (
+                      {isManagement && (canDelete || notice.created_by_id === user?.id) && (
                         <button
                           onClick={() => setDeleteId(notice.id)}
                           className="p-1 text-slate-400 hover:text-rose-600 rounded transition-colors"

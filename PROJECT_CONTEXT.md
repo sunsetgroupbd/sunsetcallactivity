@@ -98,6 +98,7 @@ graph TD
 
 ### Role Definitions (`UserRole` Enum):
 1. **`admin` / `sub_admin`**: Full administrative access. System configuration, employee creation, ID modification, password management, company-wide KPI benchmarking, CRM, lead transfer, and all admin-only reports. Excluded from calling sheets and daily reports.
+   * **Delete is admin-only**: a `sub_admin` can do everything an admin does except delete (employees, teams, leads, other people's notices, reports, sales entries, meetings, settings, app data). Sub admins may still delete their **own** notices, daily **targets**, and reset milestone checkpoints (an undo). Backend: `require_delete_admin` / `forbid_sub_admin_delete` in `core/permissions.py` (403 "Only the administrator can delete."). Frontend: `useAuth().canDelete` hides the delete buttons. Executives still delete their own entries in an open (draft) day.
 2. **`co` (Coordinator / C.O.)**: Mid-level operational head within a Group (GL). Manages multiple Team Leaders (T.L.) and Executives. Reports directly to the Group Director.
 3. **`tl` (Team Leader / T.L.)**: Frontline team leader. Manages a squad of Calling Executives. Reports to a Coordinator (C.O.) or directly to the Group Director.
 4. **`employee` (Sales Executive / Caller)**: Daily dialer and client contact owner. Executes call activity across time slots, attends client visits/meetings, and logs collections & commitments.

@@ -218,7 +218,7 @@ function resolveHierarchy(emp: User, allEmployees: User[], teams: Team[]): Hiera
 }
 
 export default function EmployeesPage() {
-  const { user: currentUser } = useAuth();
+  const { user: currentUser, canDelete } = useAuth();
 
   const [employees, setEmployees] = useState<User[]>([]);
   const [search, setSearch] = useState("");
@@ -1141,7 +1141,7 @@ export default function EmployeesPage() {
                       >
                         <Edit2 className="w-3 h-3" />
                       </button>
-                      {currentUser?.id !== emp.id && (
+                      {currentUser?.id !== emp.id && canDelete && (
                         <button
                           onClick={() => setDeleteConfirmId(emp.id)}
                           className="p-1 text-rose-500 hover:text-rose-700 bg-rose-50/70 hover:bg-rose-100 rounded-md border border-rose-200 transition-colors"
@@ -1470,7 +1470,7 @@ export default function EmployeesPage() {
                           >
                             <Edit2 className="w-3 h-3" />
                           </button>
-                          {currentUser?.id !== emp.id && (
+                          {currentUser?.id !== emp.id && canDelete && (
                             <button
                               onClick={() => setDeleteConfirmId(emp.id)}
                               className="p-1 text-slate-400 hover:text-rose-600 rounded transition"
@@ -2906,6 +2906,7 @@ export default function EmployeesPage() {
                               >
                                 <Edit2 className="w-3.5 h-3.5" />
                               </button>
+                              {canDelete && (
                               <button
                                 type="button"
                                 onClick={() => handleDeleteTeam(t.id, t.name)}
@@ -2914,6 +2915,7 @@ export default function EmployeesPage() {
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
+                              )}
                             </div>
                           </div>
                         )}

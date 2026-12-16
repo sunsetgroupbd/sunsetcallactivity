@@ -44,7 +44,7 @@ function PrintableReportContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const reportId = Number(params?.id);
-  const { user: currentUser, isAdmin } = useAuth();
+  const { user: currentUser, isAdmin, canDelete } = useAuth();
 
   const [report, setReport] = useState<Report | null>(null);
   const [summary, setSummary] = useState<Record<string, unknown> | null>(null);
@@ -254,7 +254,7 @@ function PrintableReportContent() {
         </div>
 
         <div className="flex items-center gap-2">
-          {isAdmin && (
+          {isAdmin && canDelete && (
             <Button
               variant="danger"
               size="sm"

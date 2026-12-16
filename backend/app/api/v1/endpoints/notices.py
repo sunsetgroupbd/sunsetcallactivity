@@ -117,6 +117,6 @@ async def delete_notice(
     current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Delete a notice (Admin / Sub-admin only)."""
+    """Delete a notice. Admin: any notice. Sub-admin: only their own."""
     svc = NoticeService(db)
     await svc.delete_notice(notice_id, current_user)

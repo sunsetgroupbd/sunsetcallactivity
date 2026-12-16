@@ -184,7 +184,7 @@ export function LeadDialingDashboard({
   selectedEmployeeId,
   onCallLogged,
 }: LeadDialingDashboardProps) {
-  const { user, isAdmin, isSubAdmin } = useAuth();
+  const { user, isAdmin, isSubAdmin, canDelete } = useAuth();
   const isSupervisor = isAdmin || isSubAdmin;
 
   // Selected Category & Sub-status filter
@@ -1418,7 +1418,7 @@ export function LeadDialingDashboard({
                     )}
 
                     {/* Admin Delete Lead button */}
-                    {isSupervisor && (
+                    {isSupervisor && canDelete && (
                       <button
                         type="button"
                         onClick={() => setLeadToDelete(lead)}

@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Query, UploadFile, File, Form, HTTPExcep
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.permissions import get_current_user, require_admin
+from app.core.permissions import get_current_user, require_admin, require_delete_admin
 from app.core.security import hash_password
 from app.db.session import get_db
 from app.models.team import Team
@@ -458,7 +458,7 @@ async def update_employee(
 @router.delete("/{user_id}", status_code=204)
 async def delete_employee(
     user_id: int,
-    current_admin: User = Depends(require_admin),
+    current_admin: User = Depends(require_delete_admin),
     db: AsyncSession = Depends(get_db),
 ):
     if current_admin.id == user_id:

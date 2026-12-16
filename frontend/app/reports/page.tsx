@@ -108,7 +108,7 @@ function getDatePresetRange(preset: Exclude<DatePreset, "custom">) {
 }
 
 function ReportsContent() {
-  const { isAdmin } = useAuth();
+  const { isAdmin, canDelete } = useAuth();
   const searchParams = useSearchParams();
 
   // Read URL query params
@@ -958,7 +958,7 @@ function ReportsContent() {
                               <FileSpreadsheet className="w-3.5 h-3.5" />
                             )}
                           </button>
-                          {isAdmin && (
+                          {isAdmin && canDelete && (
                             <button
                               onClick={() => setDeleteReportId(report.id)}
                               className="p-1.5 text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-md transition-colors inline-flex items-center"
@@ -1126,7 +1126,7 @@ function ReportsContent() {
                               <FileSpreadsheet className="w-3.5 h-3.5" />
                             )}
                           </button>
-                          {isAdmin && (
+                          {isAdmin && canDelete && (
                             <button
                               onClick={() => setDeleteReportId(report.id)}
                               className="p-1 text-slate-400 hover:text-rose-600 rounded transition-colors"

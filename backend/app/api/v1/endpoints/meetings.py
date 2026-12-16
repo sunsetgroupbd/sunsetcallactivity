@@ -7,7 +7,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.permissions import get_current_user, require_admin
+from app.core.permissions import forbid_sub_admin_delete, get_current_user, require_admin
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.meeting_activity import MeetingEntriesRead, MeetingEntriesUpsert
@@ -196,6 +196,7 @@ async def delete_outdoor_log(
     db: AsyncSession = Depends(get_db),
 ):
     """Delete an outdoor or fair visit log."""
+    forbid_sub_admin_delete(current_user)
     svc = OutdoorVisitService(db)
     success = await svc.delete_log(log_id, current_user)
     return {"success": success}

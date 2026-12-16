@@ -129,7 +129,7 @@ function renderCommitmentPercentageBadge(pct: number | null | undefined) {
 function SalesVsCollectionContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const { user, isAdmin, isSubAdmin } = useAuth();
+  const { user, isAdmin, isSubAdmin, canDelete } = useAuth();
   const isSupervisor = isAdmin || isSubAdmin;
 
   const today = getDhakaToday();
@@ -887,6 +887,7 @@ function SalesVsCollectionContent() {
                               <Edit2 className="w-3.5 h-3.5 mr-1 text-slate-600" />
                               Edit
                             </Button>
+                            {canDelete && (
                             <Button
                               variant="outline"
                               size="sm"
@@ -895,6 +896,7 @@ function SalesVsCollectionContent() {
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </Button>
+                            )}
                           </div>
                         )}
                       </div>
@@ -1039,6 +1041,7 @@ function SalesVsCollectionContent() {
                                   >
                                     <Edit2 className="w-3.5 h-3.5" />
                                   </button>
+                                  {canDelete && (
                                   <button
                                     onClick={() => setDeleteConfirmId(entry.id)}
                                     className="p-1 text-slate-400 hover:text-rose-600 rounded"
@@ -1046,6 +1049,7 @@ function SalesVsCollectionContent() {
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </button>
+                                  )}
                                 </div>
                               </td>
                             )}

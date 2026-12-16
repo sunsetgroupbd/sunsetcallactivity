@@ -233,7 +233,7 @@ function SearchableStaffPicker({
 
 export default function TeamHierarchyPage() {
   const router = useRouter();
-  const { user: currentUser, isAdmin, isSubAdmin, loading: authLoading } = useAuth();
+  const { user: currentUser, isAdmin, isSubAdmin, canDelete, loading: authLoading } = useAuth();
 
   // ─── Data States ────────────────────────────────────────────────────────────
   const [teams, setTeams] = useState<Team[]>([]);
@@ -1073,6 +1073,7 @@ export default function TeamHierarchyPage() {
                         <Edit2 className="w-3.5 h-3.5" />
                       </button>
 
+                      {canDelete && (
                       <button
                         type="button"
                         onClick={() => handleDeleteTeam(team)}
@@ -1081,6 +1082,7 @@ export default function TeamHierarchyPage() {
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
+                      )}
                     </div>
                   </div>
 

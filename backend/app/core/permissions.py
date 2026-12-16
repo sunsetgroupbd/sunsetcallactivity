@@ -87,6 +87,24 @@ async def require_admin(
     return user
 
 
+DELETE_DENIED = "Only the administrator can delete."
+
+
+def forbid_sub_admin_delete(user: User) -> None:
+    """Sub-admins may do everything an admin does except delete."""
+    if user.role == UserRole.SUB_ADMIN:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=DELETE_DENIED)
+
+
+async def require_delete_admin(
+    user: User = Depends(_get_current_user),
+) -> User:
+    """For admin-only deletes: Sub-admins get 403."""
+    if user.role != UserRole.ADMIN:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=DELETE_DENIED)
+    return user
+
+
 def require_report_access(report_employee_id: int, current_user: User) -> None:
     """
     Raise 403 if current_user is not an admin/sub-admin/TL and does not own the report.

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Ban, Building, Briefcase, ChevronDown, MapPin, Phone, RotateCcw, Tent, Trash2, Users } from "lucide-react";
 import { Button, Modal } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
 import { cn } from "@/lib/utils";
 import type {
   MeetingCustomer,
@@ -96,6 +97,7 @@ export function MeetingSheet({
   onClose: () => void;
   onSaved: (message: string) => void;
 }) {
+  const { canDelete } = useAuth();
   const [visitType, setVisitType] = useState<OutdoorVisitType>("indoor");
   const [date, setDate] = useState(reportDate);
   const [start, setStart] = useState("");
@@ -516,7 +518,7 @@ export function MeetingSheet({
               Cancel meeting
             </Button>
           )}
-          {isEdit && !locked && (
+          {isEdit && !locked && canDelete && (
             <Button variant="ghost" size="sm" onClick={remove} disabled={saving} className="px-2 text-slate-500" title="Delete (entered by mistake)">
               <Trash2 className="h-4 w-4" />
             </Button>

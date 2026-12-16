@@ -350,6 +350,7 @@ class DashboardService:
                 OutdoorVisitLog.employee_id == report.employee_id,
                 OutdoorVisitLog.visit_date == report.report_date,
                 or_(OutdoorVisitLog.status == "completed", OutdoorVisitLog.duration_minutes > 0),
+                OutdoorVisitLog.status != "cancelled",
             )
         )
         res_logs = await self.db.execute(stmt_logs)
@@ -758,6 +759,7 @@ class DashboardService:
                 OutdoorVisitLog.visit_date >= date_from,
                 OutdoorVisitLog.visit_date <= date_to,
                 or_(OutdoorVisitLog.status == "completed", OutdoorVisitLog.duration_minutes > 0),
+                OutdoorVisitLog.status != "cancelled",
             )
         )
         res = await self.db.execute(stmt)

@@ -521,6 +521,25 @@ function ReportsContent() {
           </div>
         )}
 
+        {/* ── Quick Link: Meeting Report (Admin & Sub Admin) ──────────────── */}
+        {isAdmin && (
+          <div className="flex flex-col justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50 p-3.5 sm:flex-row sm:items-center sm:p-4">
+            <div>
+              <h3 className="text-sm font-bold text-indigo-950 sm:text-base">Meeting Report</h3>
+              <p className="mt-0.5 text-xs text-indigo-800">
+                Indoor / outdoor meetings, clients and guests, EMI / TB / New Share and cancels by executive
+              </p>
+            </div>
+            <Link
+              href="/reports/meetings"
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-indigo-700"
+            >
+              <span>Open Report</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        )}
+
         {/* ── Filters Card ─────────────────────────────────────────────────── */}
         <Card>
           <CardContent className="p-4">

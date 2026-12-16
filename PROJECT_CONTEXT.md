@@ -188,11 +188,22 @@ Individual leads owned by an executive, replacing pure manual tallying.
   * Listed at `/onboarded-leads` and the "Onboarded" tab on `/calls`.
 
 ### D. Meeting, Visit & Fair Duty Tracking (`/meetings`, `outdoor_visit_logs`)
-* **1-Tap Live Meeting Tracker**: `POST /meetings/start` → auto-timer → `POST /meetings/end`. Active meeting via `GET /meetings/active`.
-* **Outdoor sub-types**: Client/Site Visit (`client_site`) vs **Fair Visit** (`fair`). Fair duty uses a live departure → return "Mark Present" flow: `POST /fair/start`, `POST /fair/return`, `GET /fair/active`.
-* **Past Meeting Logger**: `POST /outdoor-logs` for back-filled visits; `DELETE /outdoor-logs/{id}`.
-* `visit_type` values: `client_site`, `fair`, `outdoor`, `indoor`, `team`, `mg`. Times are stored as strings (e.g. `"11:00 AM"`) with computed `duration_minutes`; `status` is `in_progress` | `completed`.
-* Completed logs are synced back into `meeting_activity_entries` totals for the day's report (`_sync_meeting_activity_totals`).
+* **Page layout** (same tab style as `/calls`), mobile-first, no typing beyond search:
+  * **Customers**: the executive's not-onboarded leads in stage HP / P / FUP only (NI / NR are not listed), with category pills FB · Fair · Cold · Reference · Personal · New Assignment (`new_assignment` is empty until the CRM sends it) and stage chips with counts. Each customer has **Indoor** and **Outdoor** buttons.
+  * **Onboarded Customers**: onboarded leads; the meeting asks a **purpose**: `emi`, `tb` (token to booking) or `new_share`.
+  * **Team · MG · Fair**: meetings without a customer.
+  * **Daily Sheet**: the slot table (Till Today, 10–1, 2–5, 5–6).
+  * Above the first three tabs: the day's meetings in time order; tap one to edit or delete it.
+* **Meeting sheet**: type, date, start and end time from 15-minute dropdowns (default: now in Dhaka), purpose (onboarded), **Clients** / **Guests** steppers (indoor), and under "More options" **Extra clients** / **Extra guests** (indoor) and the customer's **stage after the meeting** (HP/P/FUP/NI/NR; changes `leads.status` but is not logged as a call). No approval step, no live timer.
+* **Anytime editable**: `PUT /outdoor-logs/{id}` changes any field (only the fields sent); moving the date moves it to that day's report. Executives cannot change a submitted day; admin / sub admin can.
+* **Cancel**: the executive can cancel a meeting (reason: client did not come / client cancelled / rescheduled / other) with `PUT /outdoor-logs/{id}` `{"status": "cancelled", "cancel_reason": …}`. It stays on the day's list marked Cancelled, but is left out of the report slots, the call-target reduction (`DashboardService`) and the customer's "last met" date. `{"status": "completed"}` restores it. Delete is only for entries made by mistake.
+* **Customers API**: `GET /meetings/customers?onboarded=&source=&status=&search=&employee_id=` returns up to 300 customers (with `last_meeting_date`) and per-category stage counts that ignore the filters.
+* Columns on `outdoor_visit_logs`: `lead_id` (FK leads, SET NULL), `purpose`, `client_count`, `guest_count`, `extra_client_count`, `extra_guest_count` (indoor only), plus the older `old_client_count` / `new_client_count`. All added on startup by `ensure_columns.py`.
+* `visit_type` values: `client_site`, `fair`, `outdoor`, `indoor`, `team`, `mg`. Times are strings (`"11:00 AM"`); `duration_minutes` = end − start (end must be after start).
+* **Report sync**: after every create / edit / delete, `_sync_meeting_activity_totals` recalculates the day's `meeting_activity_entries` slots from the logs (by start time), so shortening or moving a meeting lowers the report too. "Till Today" values are kept. Manual slot edits on the Daily Sheet are overwritten the next time a meeting of that day changes.
+* The older live endpoints (`POST /meetings/start`, `/meetings/end`, `/fair/*`) still work; the page no longer uses them. A log left `in_progress` shows "No end time" and is completed by setting an end time.
+
+* **Meeting Report** (`/reports/meetings`, admin and sub admin; `GET /meetings/report?date_from&date_to[&employee_id]`, max 92 days): totals and one row per executive (meetings, indoor / outdoor / team / MG / fair, minutes, distinct customers met, new-customer vs onboarded meetings, EMI / TB / New Share, clients and guests including extras, cancelled), then a meeting-by-meeting list (latest 3,000) with type / cancelled filters. Tap an executive to narrow the totals and list. Both export to CSV. Linked from the sidebar and a card on `/reports`.
 
 ### E. Call Target Reduction for Meetings / Visits / Fair Duty
 Computed in `DashboardService` (report summary & KPIs). Configurable in `/settings` via `app_settings` namespace **`kpi_rules`**:
@@ -512,7 +523,8 @@ Other tables: `daily_targets` (see §4F), `notices`, `app_settings` (namespace/k
 |---|---|---|---|
 | `/` | `app/page.tsx` | All Authenticated | KPI dashboard, date preset pills, target vs achievement, leaderboard, financial charts (admin), reminders. |
 | `/calls` | `app/calls/page.tsx` + `components/leads/lead-dialing-dashboard.tsx` | All | Tabs: **Calling** (lead-wise dialing, outcome modal, share/take back, onboard, WhatsApp), **Call Sheet** (slot spreadsheet, NR, WP package counter, Reference/Personal rows), **Onboarded**. |
-| `/meetings` | `app/meetings/page.tsx` | All | Live meeting timer, client vs fair visit flow, past meeting logger, meeting activity sheet. |
+| `/meetings` | `app/meetings/page.tsx` | All | Customer list (by category / stage) → Indoor / Outdoor meeting with time dropdowns; onboarded customers (EMI / TB / New Share); Team · MG · Fair; daily slot sheet. Components in `components/meetings/`. |
+| `/reports/meetings` | `app/reports/meetings/page.tsx` | Admin, Sub Admin | Meeting Report: per-executive meetings, clients / guests, EMI / TB / New Share, cancels; meeting list; CSV export. |
 | `/sales` | `app/sales/page.tsx` | All | Daily cash transactions, commitments pipeline, reschedule audit, 10–100% selector, payment method, joint customers. |
 | `/onboarded-leads` | `app/onboarded-leads/page.tsx` + `components/leads/onboarded-leads-view.tsx` | All | Onboarded leads list with webhook status, retry & bulk resend. |
 | `/reports` | `app/reports/page.tsx` | All | Paginated report history, search, filter pills, CSV export. |
@@ -544,7 +556,7 @@ Shared frontend modules: `lib/api.ts` (API client), `lib/auth-context.tsx`, `lib
 | `/call-logs` | `call_logs.py` | `GET ?date_from&date_to&employee_id` (Dhaka days, newest first, max 2,000 rows); admin only |
 | `/monthly-tracker` | `monthly_tracker.py` | report, `inputs` (GET/PUT), `twd` (PUT); admin only |
 | `/reports/{id}/calls` | `calls.py` | GET/PUT entries, `carry-forward` |
-| `/reports/{id}/meetings`, `/meetings/*`, `/fair/*`, `/outdoor-logs` | `meetings.py` | meeting sheet, live meeting start/end, fair start/return, outdoor log CRUD |
+| `/reports/{id}/meetings`, `/meetings/*`, `/fair/*`, `/outdoor-logs` | `meetings.py` | meeting sheet, customers list (`GET /meetings/customers`), admin Meeting Report (`GET /meetings/report`), meeting create / edit (`PUT /outdoor-logs/{id}`) / delete, older live start/end and fair start/return |
 | `/reports/{id}/sales-collections`, `/sales-collections/*` | `sales_collections.py` | entries, commitments pipeline |
 | `/dashboard` | `dashboard.py` | `summary`, `call-trends`, `lead-breakdown`, `sales-collection`, `employee-performance`, `performance-leaderboard`, `financial-trend` |
 | `/employees` | `employees.py` | CRUD, `bulk-upload` |

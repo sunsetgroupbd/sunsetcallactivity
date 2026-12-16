@@ -1117,13 +1117,66 @@ export interface OutdoorVisitLog {
   departure_time?: string | null;
   return_time?: string | null;
   duration_minutes: number;
-  status: "in_progress" | "completed";
+  status: "in_progress" | "completed" | "cancelled";
   is_present: boolean;
   notes?: string | null;
+  cancel_reason?: string | null;
+  // Customer met (indoor / outdoor) and why an onboarded one came
+  lead_id?: number | null;
+  lead_name?: string | null;
+  lead_phone?: string | null;
+  lead_source?: string | null;
+  lead_status?: string | null;
+  lead_is_onboarded?: boolean | null;
+  purpose?: MeetingPurpose | null;
+  // Indoor headcount
+  client_count?: number | null;
+  guest_count?: number | null;
+  extra_client_count?: number | null;
+  extra_guest_count?: number | null;
   old_client_count?: number | null;
   new_client_count?: number | null;
-  guest_count?: number | null;
   created_at?: string;
+}
+
+export type MeetingPurpose = "emi" | "tb" | "new_share";
+
+export interface MeetingHeadcount {
+  client_count?: number | null;
+  guest_count?: number | null;
+  extra_client_count?: number | null;
+  extra_guest_count?: number | null;
+}
+
+export interface OutdoorVisitUpdatePayload extends MeetingHeadcount {
+  visit_date?: string;
+  visit_type?: OutdoorVisitType;
+  title?: string | null;
+  departure_time?: string | null;
+  return_time?: string | null;
+  notes?: string | null;
+  lead_id?: number | null;
+  purpose?: MeetingPurpose | null;
+  lead_status?: WorkflowLeadStatus;
+  status?: "completed" | "cancelled";
+  cancel_reason?: string | null;
+}
+
+export interface MeetingCustomer {
+  id: number;
+  name: string;
+  phone: string;
+  source: string;
+  status: string;
+  is_onboarded: boolean;
+  onboarded_at?: string | null;
+  last_meeting_date?: string | null;
+}
+
+export interface MeetingCustomersResponse {
+  items: MeetingCustomer[];
+  total: number;
+  counts: Record<string, { hp: number; p: number; fup: number; total: number }>;
 }
 
 export interface FairStartPayload {
@@ -1147,18 +1200,12 @@ export interface MeetingStartPayload {
   departure_time?: string;
   notes?: string;
   employee_id?: number;
-  old_client_count?: number;
-  new_client_count?: number;
-  guest_count?: number;
 }
 
 export interface MeetingEndPayload {
   log_id?: number;
   return_time?: string;
   notes?: string;
-  old_client_count?: number;
-  new_client_count?: number;
-  guest_count?: number;
 }
 
 export interface OutdoorVisitCreatePayload {
@@ -1172,9 +1219,12 @@ export interface OutdoorVisitCreatePayload {
   is_present?: boolean;
   notes?: string;
   employee_id?: number;
-  old_client_count?: number;
-  new_client_count?: number;
+  lead_id?: number;
+  purpose?: MeetingPurpose;
+  client_count?: number;
   guest_count?: number;
+  extra_client_count?: number;
+  extra_guest_count?: number;
 }
 
 

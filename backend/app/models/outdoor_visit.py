@@ -43,13 +43,23 @@ class OutdoorVisitLog(Base):
     duration_minutes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     status: Mapped[str] = mapped_column(
         String(50), default="completed", nullable=False
-    )  # "in_progress" | "completed"
+    )  # "in_progress" | "completed" | "cancelled"
     is_present: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # Indoor CX headcount: old clients (EMI), new clients (TB / booking), guests with them
+    # Customer met (a lead, onboarded or not) and why an onboarded one came
+    lead_id: Mapped[int | None] = mapped_column(
+        ForeignKey("leads.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    purpose: Mapped[str | None] = mapped_column(String(20), nullable=True)  # "emi" | "tb" | "new_share"
+    cancel_reason: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # Indoor headcount: clients and guests, plus extras who came beyond that
+    client_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    guest_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    extra_client_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    extra_guest_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Earlier headcount split (kept for logs saved before the customer list)
     old_client_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     new_client_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    guest_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

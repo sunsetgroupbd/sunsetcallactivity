@@ -26,6 +26,7 @@ import {
   ClipboardEdit,
   PhoneForwarded,
   Smartphone,
+  CalendarCheck,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useNoticesBadge } from "@/lib/use-notices-badge";
@@ -63,6 +64,7 @@ export function Sidebar({
           { name: "CRM Leads", href: "/leads", icon: Database },
           { name: "Performance Report", href: "/reports/performance", icon: Target },
           { name: "Performance Inputs", href: "/reports/performance/inputs", icon: ClipboardEdit },
+          { name: "Meeting Report", href: "/reports/meetings", icon: CalendarCheck },
           { name: "Call Logs", href: "/call-logs", icon: PhoneForwarded },
           { name: "App Call Report", href: "/app-call-report", icon: Smartphone },
           { name: "Executive Collection", href: "/reports/executive-collection", icon: FileSpreadsheet },

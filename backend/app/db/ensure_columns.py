@@ -225,9 +225,14 @@ async def ensure_schema_updates(engine: AsyncEngine, is_sqlite: bool) -> None:
                 await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_ovl_emp ON outdoor_visit_logs(employee_id)"))
                 await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_ovl_type ON outdoor_visit_logs(visit_type)"))
                 ovl_cols = {row[1] for row in (await conn.execute(text("PRAGMA table_info(outdoor_visit_logs)"))).fetchall()}
-                for col_name in ("old_client_count", "new_client_count", "guest_count"):
-                    if col_name not in ovl_cols:
-                        await conn.execute(text(f"ALTER TABLE outdoor_visit_logs ADD COLUMN {col_name} INTEGER"))
+                for col_def in (
+                    "old_client_count INTEGER", "new_client_count INTEGER", "guest_count INTEGER",
+                    "lead_id INTEGER REFERENCES leads(id) ON DELETE SET NULL", "purpose VARCHAR(20)",
+                    "client_count INTEGER", "extra_client_count INTEGER", "extra_guest_count INTEGER",
+                    "cancel_reason VARCHAR(100)",
+                ):
+                    if col_def.split()[0] not in ovl_cols:
+                        await conn.execute(text(f"ALTER TABLE outdoor_visit_logs ADD COLUMN {col_def}"))
 
                 # Ensure crm_phone_index table exists for high-speed lead deduplication
                 await conn.execute(text("""
@@ -615,8 +620,14 @@ async def ensure_schema_updates(engine: AsyncEngine, is_sqlite: bool) -> None:
                 await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_ovl_date ON outdoor_visit_logs(visit_date);"))
                 await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_ovl_emp ON outdoor_visit_logs(employee_id);"))
                 await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_ovl_type ON outdoor_visit_logs(visit_type);"))
-                for col_name in ("old_client_count", "new_client_count", "guest_count"):
-                    await conn.execute(text(f"ALTER TABLE outdoor_visit_logs ADD COLUMN IF NOT EXISTS {col_name} INTEGER;"))
+                for col_def in (
+                    "old_client_count INTEGER", "new_client_count INTEGER", "guest_count INTEGER",
+                    "lead_id INTEGER REFERENCES leads(id) ON DELETE SET NULL", "purpose VARCHAR(20)",
+                    "client_count INTEGER", "extra_client_count INTEGER", "extra_guest_count INTEGER",
+                    "cancel_reason VARCHAR(100)",
+                ):
+                    await conn.execute(text(f"ALTER TABLE outdoor_visit_logs ADD COLUMN IF NOT EXISTS {col_def};"))
+                await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_ovl_lead ON outdoor_visit_logs(lead_id);"))
 
                 # Ensure crm_phone_index exists in PostgreSQL
                 await conn.execute(text("""

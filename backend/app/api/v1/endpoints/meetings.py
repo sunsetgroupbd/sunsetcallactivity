@@ -4,10 +4,10 @@ from __future__ import annotations
 from datetime import date
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.permissions import get_current_user
+from app.core.permissions import get_current_user, require_admin
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.meeting_activity import MeetingEntriesRead, MeetingEntriesUpsert
@@ -17,9 +17,12 @@ from app.schemas.outdoor_visit import (
     MeetingEndPayload,
     MeetingStartPayload,
     OutdoorVisitCreate,
+    MeetingCustomersResponse,
     OutdoorVisitRead,
-    VisitorCountsUpdate,
+    OutdoorVisitUpdate,
 )
+from app.schemas.meeting_report import MeetingReportResponse
+from app.services.meeting_report_service import MeetingReportService
 from app.services.meeting_service import MeetingService
 from app.services.outdoor_visit_service import OutdoorVisitService
 
@@ -143,16 +146,47 @@ async def create_outdoor_log(
     return await svc.create_log(payload, current_user)
 
 
-@router.put("/outdoor-logs/{log_id}/counts", response_model=OutdoorVisitRead)
-async def update_visitor_counts(
+@router.put("/outdoor-logs/{log_id}", response_model=OutdoorVisitRead)
+async def update_outdoor_log(
     log_id: int,
-    payload: VisitorCountsUpdate,
+    payload: OutdoorVisitUpdate,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Set old client / new client / guest counts of an indoor meeting."""
+    """Edit a meeting at any time: date, start/end time, customer, purpose, headcount, stage."""
     svc = OutdoorVisitService(db)
-    return await svc.update_counts(log_id, payload, current_user)
+    return await svc.update_log(log_id, payload, current_user)
+
+
+@router.get("/meetings/customers", response_model=MeetingCustomersResponse)
+async def list_meeting_customers(
+    onboarded: bool = Query(False),
+    source: Optional[str] = Query(None),
+    status: Optional[str] = Query(None, description="hp, p or fup (not onboarded only)"),
+    search: Optional[str] = Query(None),
+    employee_id: Optional[int] = Query(None, description="Executive (admin / sub admin only)"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Customers to pick a meeting from, with per-category stage counts."""
+    svc = OutdoorVisitService(db)
+    return await svc.list_customers(current_user, employee_id, onboarded, source, status, search)
+
+
+@router.get("/meetings/report", response_model=MeetingReportResponse)
+async def meeting_report(
+    date_from: date = Query(...),
+    date_to: date = Query(...),
+    employee_id: Optional[int] = Query(None),
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Admin / sub admin: meetings, clients, guests, EMI / TB / New Share and cancels per executive."""
+    if date_to < date_from:
+        date_from, date_to = date_to, date_from
+    if (date_to - date_from).days > 92:
+        raise HTTPException(status_code=422, detail="Date range can be at most 3 months")
+    return await MeetingReportService(db).report(date_from, date_to, employee_id)
 
 
 @router.delete("/outdoor-logs/{log_id}")

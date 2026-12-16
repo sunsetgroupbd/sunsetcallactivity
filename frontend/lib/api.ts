@@ -51,7 +51,10 @@ import {
   MeetingStartPayload,
   MeetingEndPayload,
   OutdoorVisitCreatePayload,
+  OutdoorVisitUpdatePayload,
+  MeetingCustomersResponse,
 } from "@/types";
+import type { MeetingReportResponse } from "@/types/meeting-report";
 import type {
   MonthlyTrackerResponse,
   TrackerInputsResponse,
@@ -673,14 +676,30 @@ export const api = {
         body: JSON.stringify(payload),
       });
     },
-    updateVisitorCounts: async (
-      logId: number,
-      counts: { old_client_count?: number; new_client_count?: number; guest_count?: number }
-    ): Promise<OutdoorVisitLog> => {
-      return request<OutdoorVisitLog>(`/outdoor-logs/${logId}/counts`, {
+    updateOutdoorLog: async (logId: number, payload: OutdoorVisitUpdatePayload): Promise<OutdoorVisitLog> => {
+      return request<OutdoorVisitLog>(`/outdoor-logs/${logId}`, {
         method: "PUT",
-        body: JSON.stringify({ old_client_count: null, new_client_count: null, guest_count: null, ...counts }),
+        body: JSON.stringify(payload),
       });
+    },
+    report: async (params: { date_from: string; date_to: string; employee_id?: number }): Promise<MeetingReportResponse> => {
+      const q = new URLSearchParams({ date_from: params.date_from, date_to: params.date_to });
+      if (params.employee_id) q.set("employee_id", String(params.employee_id));
+      return request<MeetingReportResponse>(`/meetings/report?${q.toString()}`);
+    },
+    customers: async (params: {
+      onboarded: boolean;
+      source?: string;
+      status?: string;
+      search?: string;
+      employeeId?: number;
+    }): Promise<MeetingCustomersResponse> => {
+      const q = new URLSearchParams({ onboarded: String(params.onboarded) });
+      if (params.source && params.source !== "all") q.set("source", params.source);
+      if (params.status && params.status !== "all") q.set("status", params.status);
+      if (params.search?.trim()) q.set("search", params.search.trim());
+      if (params.employeeId) q.set("employee_id", String(params.employeeId));
+      return request<MeetingCustomersResponse>(`/meetings/customers?${q.toString()}`);
     },
     deleteOutdoorLog: async (logId: number): Promise<{ success: boolean }> => {
       return request<{ success: boolean }>(`/outdoor-logs/${logId}`, {

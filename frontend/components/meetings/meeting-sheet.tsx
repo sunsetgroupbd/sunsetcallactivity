@@ -16,7 +16,7 @@ import type {
 import { CountStepper } from "./count-stepper";
 import {
   ALL_STAGES,
-  PURPOSES,
+  purposeRule,
   SOURCE_LABEL,
   STAGE_CHIP,
   TYPE_META,
@@ -140,7 +140,7 @@ export function MeetingSheet({
       setDate(reportDate);
       setStart(s);
       setEnd(plusMinutes(s, target.visitType === "indoor" ? 30 : 60));
-      setPurpose(null);
+      setPurpose(target.kind === "customer" ? purposeRule(target.visitType, target.customer.is_onboarded).fallback : null);
       setCounts(target.kind === "customer" && target.visitType === "indoor" ? { ...NO_COUNTS, client_count: 1 } : NO_COUNTS);
       setStage(target.kind === "customer" ? (target.customer.status as WorkflowLeadStatus) : null);
       setShowMore(false);
@@ -151,6 +151,14 @@ export function MeetingSheet({
 
   const typeChoices = customer || isCustomerType(visitType) ? CUSTOMER_TYPES : DUTY_TYPES;
   const indoor = visitType === "indoor";
+  const purposes = customer ? purposeRule(visitType, customer.onboarded) : { choices: [], fallback: null };
+  const pickType = (t: OutdoorVisitType) => {
+    setVisitType(t);
+    if (customer) {
+      const rule = purposeRule(t, customer.onboarded);
+      setPurpose((p) => (rule.choices.some((c) => c.key === p) ? p : rule.fallback));
+    }
+  };
   const startMin = toMinutes(start);
   const endMin = toMinutes(end);
   const duration = startMin !== null && endMin !== null ? endMin - startMin : 0;
@@ -179,7 +187,7 @@ export function MeetingSheet({
           visit_type: visitType,
           departure_time: start,
           return_time: end,
-          purpose: customer?.onboarded ? purpose : null,
+          purpose: customer ? purpose ?? purposes.fallback : null,
           ...headcount,
           ...stageChange,
         });
@@ -191,7 +199,7 @@ export function MeetingSheet({
           return_time: end,
           employee_id: employeeId,
           lead_id: customer?.id,
-          purpose: customer?.onboarded ? purpose ?? undefined : undefined,
+          purpose: customer ? purpose ?? purposes.fallback ?? undefined : undefined,
           ...Object.fromEntries(Object.entries(headcount).map(([k, v]) => [k, v ?? undefined])),
         });
         if (stageChange.lead_status) {
@@ -294,7 +302,7 @@ export function MeetingSheet({
                 key={t.key}
                 type="button"
                 disabled={readOnly}
-                onClick={() => setVisitType(t.key)}
+                onClick={() => pickType(t.key)}
                 className={cn(
                   "flex h-11 items-center justify-center gap-1.5 rounded-xl border text-sm font-bold transition-colors cursor-pointer",
                   on ? "border-emerald-700 bg-emerald-700 text-white" : "border-slate-300 bg-white text-slate-700"
@@ -360,19 +368,19 @@ export function MeetingSheet({
           <div className="text-right text-[11px] font-semibold text-slate-500">Duration: {durationLabel(duration)}</div>
         </div>
 
-        {/* Onboarded: why they came */}
-        {customer?.onboarded && (
+        {/* Purpose: indoor onboarded EMI / TB / New Share; outdoor Visit (+ Payment Collection if onboarded) */}
+        {purposes.choices.length > 0 && (
           <div>
             <span className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-600">Purpose</span>
-            <div className="grid grid-cols-3 gap-2">
-              {PURPOSES.map((p) => {
-                const on = purpose === p.key;
+            <div className={cn("grid gap-2", purposes.choices.length === 3 ? "grid-cols-3" : purposes.choices.length === 2 ? "grid-cols-2" : "grid-cols-1")}>
+              {purposes.choices.map((p) => {
+                const on = (purpose ?? purposes.fallback) === p.key;
                 return (
                   <button
                     key={p.key}
                     type="button"
-                    disabled={readOnly}
-                    onClick={() => setPurpose(on ? null : p.key)}
+                    disabled={readOnly || purposes.choices.length === 1}
+                    onClick={() => setPurpose(on && !purposes.fallback ? null : p.key)}
                     className={cn(
                       "rounded-xl border px-2 py-2 text-center transition-colors cursor-pointer",
                       on ? "border-indigo-700 bg-indigo-700 text-white" : "border-slate-300 bg-white text-slate-800"

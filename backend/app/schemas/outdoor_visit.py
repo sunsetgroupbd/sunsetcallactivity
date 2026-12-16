@@ -7,7 +7,8 @@ from typing import Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
 
 Count = Optional[int]
-Purpose = Literal["emi", "tb", "new_share"]
+# indoor + onboarded: emi / tb / new_share; outdoor: visit (any customer) or payment_collection (onboarded)
+Purpose = Literal["emi", "tb", "new_share", "visit", "payment_collection"]
 LeadStage = Literal["hp", "p", "fup", "ni", "nr"]
 
 

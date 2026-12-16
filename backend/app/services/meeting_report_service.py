@@ -31,7 +31,7 @@ def _add(t: MeetingTotals, log: OutdoorVisitLog, lead_onboarded: Optional[bool])
             t.onboarded_meetings += 1
         else:
             t.new_customer_meetings += 1
-    if log.purpose in ("emi", "tb", "new_share"):
+    if log.purpose in ("emi", "tb", "new_share", "visit", "payment_collection"):
         setattr(t, log.purpose, getattr(t, log.purpose) + 1)
     if log.visit_type == "indoor":
         clients = log.client_count

@@ -101,6 +101,28 @@ def get_slot_for_time_str(time_str: str | None) -> str:
     return "slot_5pm_6pm"
 
 
+INDOOR_PURPOSES = ("emi", "tb", "new_share")
+OUTDOOR_PURPOSES = ("visit", "payment_collection")
+
+
+def _purpose_for(visit_type: str, lead: Any, wanted: Optional[str]) -> Optional[str]:
+    """
+    Purpose allowed for this meeting:
+    indoor + onboarded -> EMI / TB / New Share (or none);
+    outdoor + onboarded -> Visit / Payment Collection (default Visit);
+    outdoor + not onboarded -> always Visit; no customer or indoor + not onboarded -> none.
+    """
+    if not lead:
+        return None
+    outdoor = visit_type in ("client_site", "outdoor")
+    if not lead.is_onboarded:
+        return "visit" if outdoor else None
+    allowed = OUTDOOR_PURPOSES if outdoor else INDOOR_PURPOSES
+    if wanted in allowed:
+        return wanted
+    return "visit" if outdoor else None
+
+
 def _is_supervisor(user: User) -> bool:
     return user.role in (UserRole.ADMIN, UserRole.SUB_ADMIN)
 
@@ -452,7 +474,7 @@ class OutdoorVisitService:
             "is_present": payload.is_present if payload.is_present is not None else True,
             "notes": payload.notes,
             "lead_id": lead.id if lead else None,
-            "purpose": payload.purpose if lead and lead.is_onboarded else None,
+            "purpose": _purpose_for(payload.visit_type, lead, payload.purpose),
             **{f: getattr(payload, f) if indoor else None for f in HEADCOUNT_FIELDS},
         })
 
@@ -501,10 +523,7 @@ class OutdoorVisitService:
                 if log.status != "cancelled":
                     changes.update({"status": "completed", "is_present": True})
 
-        if "purpose" in sent:
-            changes["purpose"] = payload.purpose
-        if not (lead and lead.is_onboarded):
-            changes["purpose"] = None
+        changes["purpose"] = _purpose_for(visit_type, lead, payload.purpose if "purpose" in sent else log.purpose)
 
         if visit_type == "indoor":
             for f in HEADCOUNT_FIELDS:

@@ -21,6 +21,8 @@ class MeetingTotals(BaseModel):
     emi: int = 0
     tb: int = 0
     new_share: int = 0
+    visit: int = 0  # outdoor visits
+    payment_collection: int = 0  # outdoor, onboarded customers
     clients: int = 0  # indoor, including extra clients
     guests: int = 0  # indoor, including extra guests
     extra_clients: int = 0

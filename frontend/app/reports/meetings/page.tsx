@@ -163,11 +163,11 @@ export default function MeetingReportPage() {
     downloadCsv(
       `meeting_summary_${from}_${to}.csv`,
       ["Employee ID", "Executive", "Meetings", "Indoor", "Outdoor", "Fair", "Team", "MG", "Minutes", "Customers met",
-        "New customer meetings", "Onboarded meetings", "EMI", "TB", "New Share", "Clients", "Guests", "Extra clients",
+        "New customer meetings", "Onboarded meetings", "EMI", "TB", "New Share", "Outdoor visit", "Payment collection", "Clients", "Guests", "Extra clients",
         "Extra guests", "Cancelled"],
       data.rows.map((r) => [
         r.employee_id, r.employee_name, r.meetings, r.indoor, r.outdoor, r.fair, r.team, r.mg, r.minutes, r.customers,
-        r.new_customer_meetings, r.onboarded_meetings, r.emi, r.tb, r.new_share, r.clients, r.guests, r.extra_clients,
+        r.new_customer_meetings, r.onboarded_meetings, r.emi, r.tb, r.new_share, r.visit, r.payment_collection, r.clients, r.guests, r.extra_clients,
         r.extra_guests, r.cancelled,
       ])
     );
@@ -261,6 +261,8 @@ export default function MeetingReportPage() {
                 <Stat label="Guests came" value={t.guests} sub={t.extra_guests ? `incl. ${t.extra_guests} extra` : "Indoor"} tone="text-emerald-800" />
                 <Stat label="EMI / TB" value={`${t.emi} / ${t.tb}`} sub="Onboarded customers" tone="text-indigo-800" />
                 <Stat label="New Share" value={t.new_share} sub="Onboarded customers" tone="text-indigo-800" />
+                <Stat label="Outdoor: Visit" value={t.visit} sub="All outdoor customer visits" tone="text-blue-800" />
+                <Stat label="Payment Collection" value={t.payment_collection} sub="Outdoor, onboarded customers" tone="text-blue-800" />
               </div>
             </>
           )
@@ -295,7 +297,7 @@ export default function MeetingReportPage() {
                         <span className="shrink-0 text-sm font-bold text-emerald-800">{r.meetings}</span>
                       </div>
                       <div className="mt-0.5 text-[11px] text-slate-600">
-                        In {r.indoor} · Out {r.outdoor} · {r.clients} clients · {r.guests} guests · EMI {r.emi} · TB {r.tb} · NS {r.new_share}
+                        In {r.indoor} · Out {r.outdoor} · {r.clients} clients · {r.guests} guests · EMI {r.emi} · TB {r.tb} · NS {r.new_share} · Collection {r.payment_collection}
                         {r.cancelled ? ` · ${r.cancelled} cancelled` : ""}
                       </div>
                     </button>
@@ -309,7 +311,7 @@ export default function MeetingReportPage() {
                     <tr>
                       <th className="px-3 py-2 text-left">ID</th>
                       <th className="px-3 py-2 text-left">Executive</th>
-                      {["Meetings", "Indoor", "Outdoor", "Team", "MG", "Fair", "Time", "Customers", "Clients", "Guests", "EMI", "TB", "New Share", "Cancelled"].map((h) => (
+                      {["Meetings", "Indoor", "Outdoor", "Team", "MG", "Fair", "Time", "Customers", "Clients", "Guests", "EMI", "TB", "New Share", "Collection", "Cancelled"].map((h) => (
                         <th key={h} className="px-3 py-2 text-right">{h}</th>
                       ))}
                     </tr>
@@ -325,7 +327,7 @@ export default function MeetingReportPage() {
                             <td key={i} className={cn("px-3 py-2 text-right tabular-nums", i === 0 && "font-bold text-slate-900")}>{v}</td>
                           ))}
                           <td className="px-3 py-2 text-right tabular-nums">{durationLabel(r.minutes)}</td>
-                          {[r.customers, r.clients, r.guests, r.emi, r.tb, r.new_share].map((v, i) => (
+                          {[r.customers, r.clients, r.guests, r.emi, r.tb, r.new_share, r.payment_collection].map((v, i) => (
                             <td key={i} className="px-3 py-2 text-right tabular-nums">{v}</td>
                           ))}
                           <td className={cn("px-3 py-2 text-right tabular-nums", r.cancelled > 0 && "font-bold text-rose-700")}>{r.cancelled}</td>

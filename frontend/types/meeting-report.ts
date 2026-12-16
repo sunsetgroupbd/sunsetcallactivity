@@ -14,6 +14,8 @@ export interface MeetingTotals {
   emi: number;
   tb: number;
   new_share: number;
+  visit: number;
+  payment_collection: number;
   clients: number;
   guests: number;
   extra_clients: number;

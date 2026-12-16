@@ -228,3 +228,31 @@ async def test_meeting_report_admin(client: AsyncClient, no_commit, db, admin_us
 
     r = await client.get("/api/v1/meetings/report?date_from=2026-01-01&date_to=2026-06-01", headers=ah)
     assert r.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_outdoor_purpose_rules(client: AsyncClient, no_commit, db, employee_user):
+    new = await _lead(db, employee_user, "Rahim A")
+    old = await _lead(db, employee_user, "Jabbar D", onboarded=True)
+    h = await emp_headers(client, employee_user)
+    base = {"visit_type": "client_site", "departure_time": "03:00 PM", "return_time": "04:00 PM"}
+
+    # not onboarded: always Visit, whatever is sent
+    r = await client.post("/api/v1/outdoor-logs", json={**base, "lead_id": new.id, "purpose": "payment_collection"}, headers=h)
+    assert r.json()["purpose"] == "visit"
+
+    # onboarded: Visit by default, or Payment Collection
+    r = await client.post("/api/v1/outdoor-logs", json={**base, "lead_id": old.id}, headers=h)
+    assert r.json()["purpose"] == "visit"
+    r = await client.post("/api/v1/outdoor-logs", json={**base, "lead_id": old.id, "purpose": "payment_collection"}, headers=h)
+    log = r.json()
+    assert log["purpose"] == "payment_collection"
+
+    # switched to indoor: an outdoor purpose does not carry over; indoor ones apply
+    r = await client.put(f"/api/v1/outdoor-logs/{log['id']}", json={"visit_type": "indoor"}, headers=h)
+    assert r.json()["purpose"] is None
+    r = await client.put(f"/api/v1/outdoor-logs/{log['id']}", json={"purpose": "tb"}, headers=h)
+    assert r.json()["purpose"] == "tb"
+    # an indoor purpose on an outdoor meeting falls back to Visit
+    r = await client.put(f"/api/v1/outdoor-logs/{log['id']}", json={"visit_type": "client_site"}, headers=h)
+    assert r.json()["purpose"] == "visit"

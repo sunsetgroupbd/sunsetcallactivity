@@ -28,13 +28,31 @@ export const ALL_STAGES: { key: WorkflowLeadStatus; label: string; chip: string 
 
 export const STAGE_CHIP: Record<string, string> = Object.fromEntries(ALL_STAGES.map((s) => [s.key, s.chip]));
 
-export const PURPOSES: { key: MeetingPurpose; label: string; hint: string }[] = [
+type PurposeOption = { key: MeetingPurpose; label: string; hint: string };
+
+/** Indoor, onboarded customer */
+export const INDOOR_PURPOSES: PurposeOption[] = [
   { key: "emi", label: "EMI", hint: "Came to pay EMI" },
   { key: "tb", label: "TB", hint: "Token to booking" },
   { key: "new_share", label: "New Share", hint: "Buying a new share" },
 ];
 
-export const PURPOSE_LABEL: Record<string, string> = Object.fromEntries(PURPOSES.map((p) => [p.key, p.label]));
+/** Outdoor, onboarded customer (a not-onboarded customer is always Visit) */
+export const OUTDOOR_PURPOSES: PurposeOption[] = [
+  { key: "visit", label: "Visit", hint: "Meet the customer" },
+  { key: "payment_collection", label: "Payment Collection", hint: "Collect a payment" },
+];
+
+export const PURPOSE_LABEL: Record<string, string> = Object.fromEntries(
+  [...INDOOR_PURPOSES, ...OUTDOOR_PURPOSES].map((p) => [p.key, p.label])
+);
+
+/** Choices for this meeting, and the one picked when nothing is chosen (matches the backend). */
+export function purposeRule(visitType: string, onboarded: boolean): { choices: PurposeOption[]; fallback: MeetingPurpose | null } {
+  const outdoor = visitType === "client_site" || visitType === "outdoor";
+  if (outdoor) return { choices: onboarded ? OUTDOOR_PURPOSES : [OUTDOOR_PURPOSES[0]], fallback: "visit" };
+  return { choices: onboarded ? INDOOR_PURPOSES : [], fallback: null };
+}
 
 export type DutyType = "team" | "mg" | "fair";
 

@@ -1139,7 +1139,7 @@ export interface OutdoorVisitLog {
   created_at?: string;
 }
 
-export type MeetingPurpose = "emi" | "tb" | "new_share";
+export type MeetingPurpose = "emi" | "tb" | "new_share" | "visit" | "payment_collection";
 
 export interface MeetingHeadcount {
   client_count?: number | null;

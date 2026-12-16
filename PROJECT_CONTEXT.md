@@ -191,6 +191,7 @@ Individual leads owned by an executive, replacing pure manual tallying.
 * **Page layout** (same tab style as `/calls`), mobile-first, no typing beyond search:
   * **Customers**: the executive's not-onboarded leads in stage HP / P / FUP only (NI / NR are not listed), with category pills FB · Fair · Cold · Reference · Personal · New Assignment (`new_assignment` is empty until the CRM sends it) and stage chips with counts. Each customer has **Indoor** and **Outdoor** buttons.
   * **Onboarded Customers**: onboarded leads; the meeting asks a **purpose**: `emi`, `tb` (token to booking) or `new_share`.
+  * **Purpose rules** (`_purpose_for`): indoor + onboarded → `emi` / `tb` / `new_share` (optional); outdoor + onboarded → `visit` (default) or `payment_collection`; outdoor + not onboarded → always `visit`; indoor + not onboarded and meetings without a customer → none. Changing the type resets a purpose that no longer fits.
   * **Team · MG · Fair**: meetings without a customer.
   * **Daily Sheet**: the slot table (Till Today, 10–1, 2–5, 5–6).
   * Above the first three tabs: the day's meetings in time order; tap one to edit or delete it.
@@ -203,7 +204,7 @@ Individual leads owned by an executive, replacing pure manual tallying.
 * **Report sync**: after every create / edit / delete, `_sync_meeting_activity_totals` recalculates the day's `meeting_activity_entries` slots from the logs (by start time), so shortening or moving a meeting lowers the report too. "Till Today" values are kept. Manual slot edits on the Daily Sheet are overwritten the next time a meeting of that day changes.
 * The older live endpoints (`POST /meetings/start`, `/meetings/end`, `/fair/*`) still work; the page no longer uses them. A log left `in_progress` shows "No end time" and is completed by setting an end time.
 
-* **Meeting Report** (`/reports/meetings`, admin and sub admin; `GET /meetings/report?date_from&date_to[&employee_id]`, max 92 days): totals and one row per executive (meetings, indoor / outdoor / team / MG / fair, minutes, distinct customers met, new-customer vs onboarded meetings, EMI / TB / New Share, clients and guests including extras, cancelled), then a meeting-by-meeting list (latest 3,000) with type / cancelled filters. Tap an executive to narrow the totals and list. Both export to CSV. Linked from the sidebar and a card on `/reports`.
+* **Meeting Report** (`/reports/meetings`, admin and sub admin; `GET /meetings/report?date_from&date_to[&employee_id]`, max 92 days): totals and one row per executive (meetings, indoor / outdoor / team / MG / fair, minutes, distinct customers met, new-customer vs onboarded meetings, EMI / TB / New Share, outdoor Visit / Payment Collection, clients and guests including extras, cancelled), then a meeting-by-meeting list (latest 3,000) with type / cancelled filters. Tap an executive to narrow the totals and list. Both export to CSV. Linked from the sidebar and a card on `/reports`.
 
 ### E. Call Target Reduction for Meetings / Visits / Fair Duty
 Computed in `DashboardService` (report summary & KPIs). Configurable in `/settings` via `app_settings` namespace **`kpi_rules`**:

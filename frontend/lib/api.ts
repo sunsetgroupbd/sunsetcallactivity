@@ -673,6 +673,15 @@ export const api = {
         body: JSON.stringify(payload),
       });
     },
+    updateVisitorCounts: async (
+      logId: number,
+      counts: { old_client_count?: number; new_client_count?: number; guest_count?: number }
+    ): Promise<OutdoorVisitLog> => {
+      return request<OutdoorVisitLog>(`/outdoor-logs/${logId}/counts`, {
+        method: "PUT",
+        body: JSON.stringify({ old_client_count: null, new_client_count: null, guest_count: null, ...counts }),
+      });
+    },
     deleteOutdoorLog: async (logId: number): Promise<{ success: boolean }> => {
       return request<{ success: boolean }>(`/outdoor-logs/${logId}`, {
         method: "DELETE",

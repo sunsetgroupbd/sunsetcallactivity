@@ -18,6 +18,9 @@ class OutdoorVisitCreate(BaseModel):
     is_present: Optional[bool] = True
     notes: Optional[str] = None
     employee_id: Optional[int] = None
+    old_client_count: Optional[int] = Field(None, ge=0, le=999)
+    new_client_count: Optional[int] = Field(None, ge=0, le=999)
+    guest_count: Optional[int] = Field(None, ge=0, le=999)
 
 
 class FairStartPayload(BaseModel):
@@ -41,12 +44,26 @@ class MeetingStartPayload(BaseModel):
     departure_time: Optional[str] = None
     notes: Optional[str] = None
     employee_id: Optional[int] = None
+    old_client_count: Optional[int] = Field(None, ge=0, le=999)
+    new_client_count: Optional[int] = Field(None, ge=0, le=999)
+    guest_count: Optional[int] = Field(None, ge=0, le=999)
 
 
 class MeetingEndPayload(BaseModel):
     log_id: Optional[int] = None
     return_time: Optional[str] = None
     notes: Optional[str] = None
+    old_client_count: Optional[int] = Field(None, ge=0, le=999)
+    new_client_count: Optional[int] = Field(None, ge=0, le=999)
+    guest_count: Optional[int] = Field(None, ge=0, le=999)
+
+
+class VisitorCountsUpdate(BaseModel):
+    """Full replace of an indoor meeting's headcount; null clears a count."""
+
+    old_client_count: Optional[int] = Field(None, ge=0, le=999)
+    new_client_count: Optional[int] = Field(None, ge=0, le=999)
+    guest_count: Optional[int] = Field(None, ge=0, le=999)
 
 
 class OutdoorVisitRead(BaseModel):
@@ -63,6 +80,9 @@ class OutdoorVisitRead(BaseModel):
     status: str = "completed"
     is_present: bool = True
     notes: Optional[str] = None
+    old_client_count: Optional[int] = None
+    new_client_count: Optional[int] = None
+    guest_count: Optional[int] = None
     created_at: Optional[datetime] = None
 
     model_config = {"from_attributes": True}

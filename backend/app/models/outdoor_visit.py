@@ -46,6 +46,10 @@ class OutdoorVisitLog(Base):
     )  # "in_progress" | "completed"
     is_present: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Indoor CX headcount: old clients (EMI), new clients (TB / booking), guests with them
+    old_client_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    new_client_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    guest_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

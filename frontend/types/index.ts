@@ -1120,6 +1120,9 @@ export interface OutdoorVisitLog {
   status: "in_progress" | "completed";
   is_present: boolean;
   notes?: string | null;
+  old_client_count?: number | null;
+  new_client_count?: number | null;
+  guest_count?: number | null;
   created_at?: string;
 }
 
@@ -1144,12 +1147,18 @@ export interface MeetingStartPayload {
   departure_time?: string;
   notes?: string;
   employee_id?: number;
+  old_client_count?: number;
+  new_client_count?: number;
+  guest_count?: number;
 }
 
 export interface MeetingEndPayload {
   log_id?: number;
   return_time?: string;
   notes?: string;
+  old_client_count?: number;
+  new_client_count?: number;
+  guest_count?: number;
 }
 
 export interface OutdoorVisitCreatePayload {
@@ -1163,6 +1172,9 @@ export interface OutdoorVisitCreatePayload {
   is_present?: boolean;
   notes?: string;
   employee_id?: number;
+  old_client_count?: number;
+  new_client_count?: number;
+  guest_count?: number;
 }
 
 

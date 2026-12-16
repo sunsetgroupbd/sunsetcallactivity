@@ -23,6 +23,7 @@ from app.schemas.outdoor_visit import (
     MeetingStartPayload,
     OutdoorVisitCreate,
     OutdoorVisitRead,
+    VisitorCountsUpdate,
 )
 
 logger = logging.getLogger(__name__)
@@ -90,6 +91,38 @@ def get_slot_for_time_str(time_str: str | None) -> str:
         return "slot_5pm_6pm"
 
 
+COUNT_FIELDS = ("old_client_count", "new_client_count", "guest_count")
+
+
+def _counts(payload: Any) -> Dict[str, Any]:
+    """Indoor CX headcounts; only kept for indoor meetings."""
+    if getattr(payload, "visit_type", "indoor") != "indoor":
+        return {}
+    return {f: getattr(payload, f, None) for f in COUNT_FIELDS}
+
+
+def _to_read(log: OutdoorVisitLog, emp_name: Optional[str]) -> OutdoorVisitRead:
+    return OutdoorVisitRead(
+        id=log.id,
+        report_id=log.report_id,
+        employee_id=log.employee_id,
+        employee_name=emp_name,
+        visit_date=log.visit_date,
+        visit_type=log.visit_type,
+        title=log.title,
+        departure_time=log.departure_time,
+        return_time=log.return_time,
+        duration_minutes=log.duration_minutes,
+        status=log.status,
+        is_present=log.is_present,
+        notes=log.notes,
+        old_client_count=log.old_client_count,
+        new_client_count=log.new_client_count,
+        guest_count=log.guest_count,
+        created_at=log.created_at,
+    )
+
+
 class OutdoorVisitService:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
@@ -115,22 +148,7 @@ class OutdoorVisitService:
         for log in raw_logs:
             emp_name = log.employee.full_name if log.employee else None
             items.append(
-                OutdoorVisitRead(
-                    id=log.id,
-                    report_id=log.report_id,
-                    employee_id=log.employee_id,
-                    employee_name=emp_name,
-                    visit_date=log.visit_date,
-                    visit_type=log.visit_type,
-                    title=log.title,
-                    departure_time=log.departure_time,
-                    return_time=log.return_time,
-                    duration_minutes=log.duration_minutes,
-                    status=log.status,
-                    is_present=log.is_present,
-                    notes=log.notes,
-                    created_at=log.created_at,
-                )
+                _to_read(log, emp_name)
             )
         return items
 
@@ -148,22 +166,7 @@ class OutdoorVisitService:
         if not log:
             return None
         emp_name = log.employee.full_name if log.employee else None
-        return OutdoorVisitRead(
-            id=log.id,
-            report_id=log.report_id,
-            employee_id=log.employee_id,
-            employee_name=emp_name,
-            visit_date=log.visit_date,
-            visit_type=log.visit_type,
-            title=log.title,
-            departure_time=log.departure_time,
-            return_time=log.return_time,
-            duration_minutes=log.duration_minutes,
-            status=log.status,
-            is_present=log.is_present,
-            notes=log.notes,
-            created_at=log.created_at,
-        )
+        return _to_read(log, emp_name)
 
     async def start_meeting(
         self, payload: MeetingStartPayload, current_user: User
@@ -206,26 +209,12 @@ class OutdoorVisitService:
             "status": "in_progress",
             "is_present": False if payload.visit_type in ("fair", "outdoor", "client_site") else True,
             "notes": payload.notes,
+            **_counts(payload),
         }
         log = await self.repo.create(create_data)
         emp_name = current_user.full_name
 
-        return OutdoorVisitRead(
-            id=log.id,
-            report_id=log.report_id,
-            employee_id=log.employee_id,
-            employee_name=emp_name,
-            visit_date=log.visit_date,
-            visit_type=log.visit_type,
-            title=log.title,
-            departure_time=log.departure_time,
-            return_time=log.return_time,
-            duration_minutes=log.duration_minutes,
-            status=log.status,
-            is_present=log.is_present,
-            notes=log.notes,
-            created_at=log.created_at,
-        )
+        return _to_read(log, emp_name)
 
     async def end_meeting(
         self, payload: MeetingEndPayload, current_user: User
@@ -262,28 +251,17 @@ class OutdoorVisitService:
             "is_present": True,
             "notes": notes,
         }
+        if log.visit_type == "indoor":
+            for f in COUNT_FIELDS:
+                if getattr(payload, f) is not None:
+                    update_data[f] = getattr(payload, f)
         updated = await self.repo.update(log, update_data)
 
         if updated.report_id:
             await self._sync_meeting_activity_totals(updated.report_id)
 
         emp_name = updated.employee.full_name if updated.employee else current_user.full_name
-        return OutdoorVisitRead(
-            id=updated.id,
-            report_id=updated.report_id,
-            employee_id=updated.employee_id,
-            employee_name=emp_name,
-            visit_date=updated.visit_date,
-            visit_type=updated.visit_type,
-            title=updated.title,
-            departure_time=updated.departure_time,
-            return_time=updated.return_time,
-            duration_minutes=updated.duration_minutes,
-            status=updated.status,
-            is_present=updated.is_present,
-            notes=updated.notes,
-            created_at=updated.created_at,
-        )
+        return _to_read(updated, emp_name)
 
     async def get_active_fair(
         self,
@@ -298,22 +276,7 @@ class OutdoorVisitService:
         if not log:
             return None
         emp_name = log.employee.full_name if log.employee else None
-        return OutdoorVisitRead(
-            id=log.id,
-            report_id=log.report_id,
-            employee_id=log.employee_id,
-            employee_name=emp_name,
-            visit_date=log.visit_date,
-            visit_type=log.visit_type,
-            title=log.title,
-            departure_time=log.departure_time,
-            return_time=log.return_time,
-            duration_minutes=log.duration_minutes,
-            status=log.status,
-            is_present=log.is_present,
-            notes=log.notes,
-            created_at=log.created_at,
-        )
+        return _to_read(log, emp_name)
 
     async def start_fair(
         self, payload: FairStartPayload, current_user: User
@@ -371,28 +334,30 @@ class OutdoorVisitService:
             "status": payload.status or "completed",
             "is_present": payload.is_present if payload.is_present is not None else True,
             "notes": payload.notes,
+            **_counts(payload),
         }
         log = await self.repo.create(create_data)
 
         await self._sync_meeting_activity_totals(report.id)
 
         emp_name = current_user.full_name
-        return OutdoorVisitRead(
-            id=log.id,
-            report_id=log.report_id,
-            employee_id=log.employee_id,
-            employee_name=emp_name,
-            visit_date=log.visit_date,
-            visit_type=log.visit_type,
-            title=log.title,
-            departure_time=log.departure_time,
-            return_time=log.return_time,
-            duration_minutes=log.duration_minutes,
-            status=log.status,
-            is_present=log.is_present,
-            notes=log.notes,
-            created_at=log.created_at,
-        )
+        return _to_read(log, emp_name)
+
+    async def update_counts(
+        self, log_id: int, payload: VisitorCountsUpdate, current_user: User
+    ) -> OutdoorVisitRead:
+        """Set who came to an indoor meeting, during it or after it ends."""
+        log = await self.repo.get_by_id(log_id)
+        if not log:
+            raise HTTPException(status_code=404, detail="Meeting not found.")
+        is_admin = current_user.role in (UserRole.ADMIN, UserRole.SUB_ADMIN)
+        if not is_admin and log.employee_id != current_user.id:
+            raise HTTPException(status_code=403, detail="Cannot edit another employee's meeting.")
+        if log.visit_type != "indoor":
+            raise HTTPException(status_code=400, detail="Client and guest counts are only for indoor meetings.")
+        updated = await self.repo.update(log, payload.model_dump())
+        emp_name = updated.employee.full_name if updated.employee else None
+        return _to_read(updated, emp_name)
 
     async def delete_log(self, log_id: int, current_user: User) -> bool:
         log = await self.repo.get_by_id(log_id)

@@ -18,6 +18,7 @@ from app.schemas.outdoor_visit import (
     MeetingStartPayload,
     OutdoorVisitCreate,
     OutdoorVisitRead,
+    VisitorCountsUpdate,
 )
 from app.services.meeting_service import MeetingService
 from app.services.outdoor_visit_service import OutdoorVisitService
@@ -140,6 +141,18 @@ async def create_outdoor_log(
     """Create manual outdoor visit (Client/Site visit or Fair visit)."""
     svc = OutdoorVisitService(db)
     return await svc.create_log(payload, current_user)
+
+
+@router.put("/outdoor-logs/{log_id}/counts", response_model=OutdoorVisitRead)
+async def update_visitor_counts(
+    log_id: int,
+    payload: VisitorCountsUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Set old client / new client / guest counts of an indoor meeting."""
+    svc = OutdoorVisitService(db)
+    return await svc.update_counts(log_id, payload, current_user)
 
 
 @router.delete("/outdoor-logs/{log_id}")

@@ -37,6 +37,19 @@ class ReportRepository:
         result = await self.db.execute(stmt)
         return result.scalar_one_or_none()
 
+    async def get_or_create(self, employee_id: int, report_date: date) -> DailyActivityReport:
+        """The employee's report for the day, created as a draft if missing."""
+        existing = await self.get_by_employee_and_date(employee_id, report_date)
+        if existing:
+            return existing
+        return await self.create(
+            DailyActivityReport(
+                employee_id=employee_id,
+                report_date=report_date,
+                status=ReportStatus.DRAFT,
+            )
+        )
+
     async def list_reports(
         self,
         employee_id: Optional[int] = None,

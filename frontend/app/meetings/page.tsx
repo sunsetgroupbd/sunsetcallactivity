@@ -48,6 +48,14 @@ import { useAuth } from "@/lib/auth-context";
 import { api, ApiError } from "@/lib/api";
 import { SupervisorBar } from "@/components/supervisor-bar";
 import {
+  EMPTY_VISITOR_COUNTS,
+  VisitorCounter,
+  countsFromLog,
+  visitorCountsPayload,
+  visitorSummary,
+  type VisitorCounts,
+} from "@/components/meetings/visitor-count-fields";
+import {
   MEETING_METRICS,
   MeetingMetricType,
   MeetingActivityEntry,
@@ -348,6 +356,13 @@ function MeetingTimeDailyContent() {
   const [startMeetingType, setStartMeetingType] = useState<"indoor" | "outdoor" | "fair" | "team" | "mg">("indoor");
   const [startMeetingTitle, setStartMeetingTitle] = useState<string>("");
   const [startMeetingNotes, setStartMeetingNotes] = useState<string>("");
+  const [quickCounts, setQuickCounts] = useState<VisitorCounts>(EMPTY_VISITOR_COUNTS);
+  // Who came to an indoor meeting: counted live, confirmed at the end, editable later
+  const [liveCounts, setLiveCounts] = useState<VisitorCounts>(EMPTY_VISITOR_COUNTS);
+  const liveCountsTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [countsSheet, setCountsSheet] = useState<{ log: OutdoorVisitLog; mode: "end" | "edit" } | null>(null);
+  const [countsDraft, setCountsDraft] = useState<VisitorCounts>(EMPTY_VISITOR_COUNTS);
+  const [countsSaving, setCountsSaving] = useState(false);
 
   // Quick Modal Outdoor Subtype State
   const [outdoorType, setOutdoorType] = useState<"client_site" | "fair">("client_site");
@@ -675,6 +690,7 @@ function MeetingTimeDailyContent() {
     setQuickDuration(category === "outdoor" ? (subType === "fair" ? 180 : 60) : category === "indoor" ? 45 : 30);
     setQuickCount(1);
     setClientSiteName("");
+    setQuickCounts(EMPTY_VISITOR_COUNTS);
     setIsQuickModalOpen(true);
   };
 
@@ -720,8 +736,9 @@ function MeetingTimeDailyContent() {
   };
 
   // End Live Meeting (Stops timer, calculates duration, syncs slot & quota)
-  const handleEndLiveMeeting = async () => {
+  const handleEndLiveMeeting = async (counts?: VisitorCounts) => {
     if (!activeMeeting) return;
+    if (liveCountsTimer.current) clearTimeout(liveCountsTimer.current);
     setMeetingActionLoading(true);
     try {
       const nowTime = getDhakaCurrentTimeStr();
@@ -729,8 +746,10 @@ function MeetingTimeDailyContent() {
         log_id: activeMeeting.id,
         return_time: nowTime,
         notes: "Meeting completed",
+        ...(counts ? visitorCountsPayload(counts) : {}),
       });
       setActiveMeeting(null);
+      setCountsSheet(null);
       const isFair = res.visit_type === "fair";
       setStatusMessage({
         type: "success",
@@ -749,6 +768,57 @@ function MeetingTimeDailyContent() {
 
   // Alias for backward compatibility
   const handleReturnFromFair = handleEndLiveMeeting;
+
+  // Indoor meetings ask who came before ending; others end at once
+  const requestEndMeeting = () => {
+    if (activeMeeting?.visit_type === "indoor") {
+      setCountsDraft(liveCounts);
+      setCountsSheet({ log: activeMeeting, mode: "end" });
+    } else {
+      void handleEndLiveMeeting();
+    }
+  };
+
+  // Start the live counter from what the running meeting already has
+  const activeMeetingId = activeMeeting?.id;
+  useEffect(() => {
+    setLiveCounts(activeMeeting ? countsFromLog(activeMeeting) : EMPTY_VISITOR_COUNTS);
+    // only when a different meeting becomes active
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeMeetingId]);
+
+  // Each tap saves shortly after, so a dropped phone loses nothing
+  const handleLiveCountsChange = (next: VisitorCounts) => {
+    setLiveCounts(next);
+    if (!activeMeeting) return;
+    const id = activeMeeting.id;
+    if (liveCountsTimer.current) clearTimeout(liveCountsTimer.current);
+    liveCountsTimer.current = setTimeout(() => {
+      api.meetings.updateVisitorCounts(id, visitorCountsPayload(next)).catch(() => {
+        setStatusMessage({ type: "error", text: "Could not save who came. It will be asked again when you end the meeting." });
+      });
+    }, 700);
+  };
+
+  const openCountsEditor = (log: OutdoorVisitLog) => {
+    setCountsDraft(countsFromLog(log));
+    setCountsSheet({ log, mode: "edit" });
+  };
+
+  const handleSaveCounts = async () => {
+    if (!countsSheet) return;
+    setCountsSaving(true);
+    try {
+      await api.meetings.updateVisitorCounts(countsSheet.log.id, visitorCountsPayload(countsDraft));
+      setCountsSheet(null);
+      await loadMeetingData(reportDate, selectedEmpId);
+    } catch (err: unknown) {
+      const msg = err instanceof ApiError ? err.message : "Failed to save who came.";
+      setStatusMessage({ type: "error", text: msg });
+    } finally {
+      setCountsSaving(false);
+    }
+  };
 
   // Delete an outdoor or meeting log
   const handleDeleteOutdoorLog = async (logId: number) => {
@@ -809,6 +879,7 @@ function MeetingTimeDailyContent() {
         is_present: true,
         notes: clientSiteName ? `Topic/Client: ${clientSiteName}` : undefined,
         employee_id: selectedEmpId,
+        ...(resolvedVisitType === "indoor" ? visitorCountsPayload(quickCounts) : {}),
       });
     } catch (e) {
       console.warn("Could not log activity record:", e);
@@ -953,6 +1024,17 @@ function MeetingTimeDailyContent() {
       setAutoSaveStatus("error");
     }
   };
+
+  // Day total of indoor visitors, from the logs that have a headcount
+  const indoorHeadcount = useMemo(() => {
+    const indoor = outdoorLogs.filter((l) => l.visit_type === "indoor" && visitorSummary(l));
+    if (indoor.length === 0) return null;
+    return visitorSummary({
+      old_client_count: indoor.reduce((t, l) => t + (l.old_client_count ?? 0), 0),
+      new_client_count: indoor.reduce((t, l) => t + (l.new_client_count ?? 0), 0),
+      guest_count: indoor.reduce((t, l) => t + (l.guest_count ?? 0), 0),
+    });
+  }, [outdoorLogs]);
 
   const loggedActivities = useMemo(() => {
     const list: Array<{
@@ -1179,7 +1261,7 @@ function MeetingTimeDailyContent() {
                       <Button
                         variant="primary"
                         size="sm"
-                        onClick={handleEndLiveMeeting}
+                        onClick={requestEndMeeting}
                         loading={meetingActionLoading}
                         disabled={loading}
                         className="bg-rose-600 hover:bg-rose-700 text-white font-extrabold shadow-sm flex items-center gap-1.5"
@@ -1317,7 +1399,7 @@ function MeetingTimeDailyContent() {
                 type="button"
                 variant="primary"
                 size="sm"
-                onClick={handleEndLiveMeeting}
+                onClick={requestEndMeeting}
                 loading={meetingActionLoading}
                 className="font-extrabold bg-white text-rose-800 hover:bg-rose-50 text-xs sm:text-sm h-11 px-5 shadow-md shrink-0 flex items-center justify-center gap-2 cursor-pointer border border-rose-200"
               >
@@ -1325,6 +1407,12 @@ function MeetingTimeDailyContent() {
                 <span>End Meeting</span>
               </Button>
             </div>
+          </div>
+        )}
+
+        {activeMeeting?.visit_type === "indoor" && !isLocked && (
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3">
+            <VisitorCounter label="Who came · tap as people join" value={liveCounts} onChange={handleLiveCountsChange} />
           </div>
         )}
 
@@ -1441,6 +1529,9 @@ function MeetingTimeDailyContent() {
                   <span className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
                     <Clock className="w-4 h-4 text-emerald-600" />
                     <span>Today's Meeting & Activity Logs ({outdoorLogs.length})</span>
+{indoorHeadcount && (
+                  <span className="normal-case tracking-normal font-semibold text-emerald-800">· Indoor: {indoorHeadcount}</span>
+                )}
                   </span>
                   {!isLocked && (
                     <button
@@ -1532,6 +1623,17 @@ function MeetingTimeDailyContent() {
                                   <span>{formatMinutes(log.duration_minutes)}</span>
                                 </span>
                               )}
+                            {isIndoor && log.status === "completed" && (visitorSummary(log) || !isLocked) && (
+                              <button
+                                type="button"
+                                disabled={isLocked}
+                                onClick={() => openCountsEditor(log)}
+                                className="mt-1 inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-900 enabled:cursor-pointer enabled:hover:bg-emerald-100"
+                              >
+                                {visitorSummary(log) ? <Users className="w-3 h-3 text-emerald-700" /> : <Plus className="w-3 h-3 text-emerald-700" />}
+                                <span>{visitorSummary(log) ?? "Who came"}</span>
+                              </button>
+                            )}
                             </div>
                           </div>
                         </div>
@@ -1542,7 +1644,7 @@ function MeetingTimeDailyContent() {
                               type="button"
                               size="sm"
                               variant="primary"
-                              onClick={handleEndLiveMeeting}
+                              onClick={requestEndMeeting}
                               loading={meetingActionLoading}
                               className="text-xs h-7.5 px-2.5 bg-rose-600 hover:bg-rose-700 text-white font-bold"
                             >
@@ -2123,6 +2225,9 @@ function MeetingTimeDailyContent() {
               <span className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
                 <Clock className="w-4 h-4 text-emerald-600" />
                 <span>Today's Meeting & Activity Logs ({outdoorLogs.length})</span>
+{indoorHeadcount && (
+                  <span className="normal-case tracking-normal font-semibold text-emerald-800">· Indoor: {indoorHeadcount}</span>
+                )}
               </span>
               {!isLocked && (
                 <button
@@ -2214,6 +2319,17 @@ function MeetingTimeDailyContent() {
                               <span>{formatMinutes(log.duration_minutes)}</span>
                             </span>
                           )}
+                        {isIndoor && log.status === "completed" && (visitorSummary(log) || !isLocked) && (
+                          <button
+                            type="button"
+                            disabled={isLocked}
+                            onClick={() => openCountsEditor(log)}
+                            className="mt-1 inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-900 enabled:cursor-pointer enabled:hover:bg-emerald-100"
+                          >
+                            {visitorSummary(log) ? <Users className="w-3 h-3 text-emerald-700" /> : <Plus className="w-3 h-3 text-emerald-700" />}
+                            <span>{visitorSummary(log) ?? "Who came"}</span>
+                          </button>
+                        )}
                         </div>
                       </div>
                     </div>
@@ -2224,7 +2340,7 @@ function MeetingTimeDailyContent() {
                           type="button"
                           size="sm"
                           variant="primary"
-                          onClick={handleEndLiveMeeting}
+                          onClick={requestEndMeeting}
                           loading={meetingActionLoading}
                           className="text-xs h-7 px-2 bg-rose-600 hover:bg-rose-700 text-white font-bold"
                         >
@@ -2413,10 +2529,10 @@ function MeetingTimeDailyContent() {
               </div>
             </div>
 
-            {/* 2. Client / Project Site / Topic Name (Optional) */}
+            {/* 2. Client / Project Site / Topic */}
             <div>
               <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block mb-1">
-                2. Client / Project Site / Topic (Optional)
+                2. Client / Project Site / Topic
               </label>
               <input
                 type="text"
@@ -2603,7 +2719,7 @@ function MeetingTimeDailyContent() {
             {/* 4. Client / Site / Topic Name */}
             <div>
               <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block mb-1">
-                4. Client / Site / Topic (Optional)
+                4. Client / Site / Topic
               </label>
               <input
                 type="text"
@@ -2613,6 +2729,10 @@ function MeetingTimeDailyContent() {
                 className="w-full px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 focus:ring-2 focus:ring-emerald-600 focus:outline-none"
               />
             </div>
+
+            {quickCategory === "indoor" && (
+              <VisitorCounter label="5. Who came" value={quickCounts} onChange={setQuickCounts} />
+            )}
 
             {/* Summary */}
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs flex items-center justify-between text-slate-700">
@@ -2654,6 +2774,52 @@ function MeetingTimeDailyContent() {
                 <Check className="w-4 h-4 stroke-[2.5]" />
                 <span>Save & Record Activity</span>
               </Button>
+            </div>
+          </div>
+        </Modal>
+
+        {/* ── Who came: confirm at end / edit later ─────────────────────── */}
+        <Modal
+          isOpen={countsSheet !== null}
+          onClose={() => setCountsSheet(null)}
+          title={countsSheet?.mode === "end" ? "Who came?" : "Edit who came"}
+          description={countsSheet?.log.title || "Indoor CX Meeting"}
+          maxWidth="max-w-sm"
+        >
+          <div className="space-y-4 pt-1">
+            <VisitorCounter value={countsDraft} onChange={setCountsDraft} disabled={meetingActionLoading || countsSaving} />
+            <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-3">
+              {countsSheet?.mode === "end" ? (
+                <>
+                  <Button variant="outline" size="sm" onClick={() => handleEndLiveMeeting()} disabled={meetingActionLoading}>
+                    Skip
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => handleEndLiveMeeting(countsDraft)}
+                    loading={meetingActionLoading}
+                    className="font-bold bg-rose-600 hover:bg-rose-700 text-white px-5"
+                  >
+                    Save & End
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button variant="outline" size="sm" onClick={() => setCountsSheet(null)} disabled={countsSaving}>
+                    Cancel
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={handleSaveCounts}
+                    loading={countsSaving}
+                    className="font-bold bg-emerald-700 hover:bg-emerald-800 text-white px-5"
+                  >
+                    Save
+                  </Button>
+                </>
+              )}
             </div>
           </div>
         </Modal>

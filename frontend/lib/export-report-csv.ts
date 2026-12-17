@@ -6,8 +6,10 @@ import {
   ClientContactEntry,
   LEAD_CATEGORIES,
   MEETING_METRICS,
+  OutdoorVisitLog,
 } from "@/types";
 import { formatEmployeeId } from "@/lib/utils";
+import { PURPOSE_LABEL, SOURCE_LABEL, TYPE_META } from "@/components/meetings/meeting-options";
 
 export interface FullReportExportData {
   report: Report;
@@ -16,6 +18,8 @@ export interface FullReportExportData {
   clientContacts?: ClientContactEntry[];
   meetingEntries?: MeetingActivityEntry[];
   salesEntries?: SalesCollectionEntry[];
+  /** the day's meetings (outdoor_visit_logs); added as section 3.1 when given */
+  dayMeetings?: OutdoorVisitLog[];
 }
 
 function escapeCsv(str: unknown): string {
@@ -35,6 +39,7 @@ export function exportFullReportToCSV(data: FullReportExportData) {
     clientContacts = [],
     meetingEntries = [],
     salesEntries = [],
+    dayMeetings,
   } = data;
 
   const callsMap: Record<string, CallActivityEntry> = {};
@@ -98,12 +103,12 @@ export function exportFullReportToCSV(data: FullReportExportData) {
     [
       "Lead Category",
       "Till Today (Starting)",
-      "10:00 - 01:00",
-      "02:00 - 05:00",
-      "05:00 - 06:00",
+      "10 AM – 2 PM",
+      "2 PM – 5 PM",
+      "5 PM onward",
       "HP (High Potential)",
       "P (Potential)",
-      "FUB (Follow Up)",
+      "FUP (Follow Up)",
       "NI (Not Interested)",
       "Total Dialed",
       "Total Connected",
@@ -146,7 +151,7 @@ export function exportFullReportToCSV(data: FullReportExportData) {
   lines.push("");
 
   // ── Section 2: Priority Client Directory ───────────────────────────────────
-  lines.push(`"2. PRIORITY CLIENT FOLLOW-UP DIRECTORY (HP / FUB / P)"`);
+  lines.push(`"2. PRIORITY CLIENT FOLLOW-UP DIRECTORY (HP / FUP / P)"`);
   lines.push(
     [
       "#",
@@ -187,9 +192,9 @@ export function exportFullReportToCSV(data: FullReportExportData) {
       "Activity Metric",
       "Unit",
       "Till Today",
-      "10:00 - 01:00",
-      "02:00 - 05:00",
-      "05:00 - 06:00",
+      "10 AM – 2 PM",
+      "2 PM – 5 PM",
+      "5 PM onward",
       "Daily Total",
     ]
       .map(escapeCsv)
@@ -210,6 +215,39 @@ export function exportFullReportToCSV(data: FullReportExportData) {
     );
   }
   lines.push("");
+
+  // ── Section 3.1: Meetings of the day ───────────────────────────────────────
+  if (dayMeetings) {
+    lines.push(`"3.1 MEETINGS OF THE DAY"`);
+    lines.push(
+      ["Start", "End", "Minutes", "Type", "Customer", "Phone", "Category", "Purpose", "Clients", "Guests", "Status", "Cancel reason"]
+        .map(escapeCsv)
+        .join(",")
+    );
+    if (dayMeetings.length === 0) lines.push(`"No meetings recorded for this date."`);
+    for (const m of dayMeetings) {
+      const indoor = m.visit_type === "indoor";
+      lines.push(
+        [
+          m.departure_time ?? "",
+          m.return_time ?? "",
+          m.duration_minutes ?? 0,
+          TYPE_META[m.visit_type]?.label ?? m.visit_type,
+          m.lead_name ?? m.title ?? "",
+          m.lead_phone ?? "",
+          m.lead_source ? SOURCE_LABEL[m.lead_source] ?? m.lead_source : "",
+          m.purpose ? PURPOSE_LABEL[m.purpose] : "",
+          indoor ? (m.client_count ?? 0) + (m.extra_client_count ?? 0) : "",
+          indoor ? (m.guest_count ?? 0) + (m.extra_guest_count ?? 0) : "",
+          m.status === "cancelled" ? "Cancelled" : m.status === "in_progress" ? "No end time" : "Done",
+          m.cancel_reason ?? "",
+        ]
+          .map(escapeCsv)
+          .join(",")
+      );
+    }
+    lines.push("");
+  }
 
   // ── Section 4: Sales & Collections ─────────────────────────────────────────
   lines.push(`"4. SALES & COLLECTION TRANSACTIONS"`);

@@ -1351,7 +1351,7 @@ function DailyCallActivityContent() {
                         <div className="grid grid-cols-3 gap-2">
                           <div className="bg-green-50/40 p-2.5 rounded-xl border border-green-200/70 text-center">
                             <span className="text-[10px] font-bold uppercase text-slate-600 block mb-1">
-                              10am – 1pm
+                              10 AM – 2 PM
                             </span>
                             <MobileNumberInput
                               value={e.slot_10_to_1}
@@ -1370,7 +1370,7 @@ function DailyCallActivityContent() {
 
                           <div className="bg-green-50/40 p-2.5 rounded-xl border border-green-200/70 text-center">
                             <span className="text-[10px] font-bold uppercase text-slate-600 block mb-1">
-                              2pm – 5pm
+                              2 PM – 5 PM
                             </span>
                             <MobileNumberInput
                               value={e.slot_2_to_5}
@@ -1389,7 +1389,7 @@ function DailyCallActivityContent() {
 
                           <div className="bg-green-50/40 p-2.5 rounded-xl border border-green-200/70 text-center">
                             <span className="text-[10px] font-bold uppercase text-slate-600 block mb-1">
-                              5pm – 6pm
+                              5 PM onward
                             </span>
                             <MobileNumberInput
                               value={e.slot_5_to_6}
@@ -1564,18 +1564,18 @@ function DailyCallActivityContent() {
                       </Tooltip>
                     </th>
                     <th className="py-2.5 px-2 text-center w-24 bg-green-50/50">
-                      <Tooltip content="10:00 AM – 1:00 PM" subcontent="Morning call block dials.">
-                        <span className="border-b border-dotted border-slate-400 hover:text-slate-900">10am-1pm</span>
+                      <Tooltip content="10:00 AM – 2:00 PM" subcontent="Morning call block dials (before 2 PM).">
+                        <span className="border-b border-dotted border-slate-400 hover:text-slate-900">10 AM – 2 PM</span>
                       </Tooltip>
                     </th>
                     <th className="py-2.5 px-2 text-center w-24 bg-green-50/50">
                       <Tooltip content="2:00 PM – 5:00 PM" subcontent="Afternoon call block dials.">
-                        <span className="border-b border-dotted border-slate-400 hover:text-slate-900">2pm-5pm</span>
+                        <span className="border-b border-dotted border-slate-400 hover:text-slate-900">2 PM – 5 PM</span>
                       </Tooltip>
                     </th>
                     <th className="py-2.5 px-2 text-center w-24 bg-green-50/50">
-                      <Tooltip content="5:00 PM – 6:00 PM" subcontent="Late afternoon wrap-up call block dials.">
-                        <span className="border-b border-dotted border-slate-400 hover:text-slate-900">5pm-6pm</span>
+                      <Tooltip content="From 5:00 PM" subcontent="Evening call block dials (5 PM until the day ends).">
+                        <span className="border-b border-dotted border-slate-400 hover:text-slate-900">5 PM onward</span>
                       </Tooltip>
                     </th>
                     <th className="py-2.5 px-2 text-center w-24 bg-slate-50 font-bold">

@@ -141,9 +141,10 @@ graph TD
 
 #### 1. Time Slot Dialing:
 * Daily calls are tracked in 3 standard time slots (DB columns on `call_activity_entries` and `meeting_activity_entries`):
-  * **Slot 1**: 10:00 AM – 1:00 PM (`slot_10am_1pm`)
-  * **Slot 2**: 2:00 PM – 5:00 PM (`slot_2pm_5pm`)
-  * **Slot 3**: 5:00 PM – 6:00 PM (`slot_5pm_6pm`)
+  * **Slot 1**: shown as "10 AM – 2 PM" (`slot_10am_1pm`; everything before 2 PM)
+  * **Slot 2**: shown as "2 PM – 5 PM" (`slot_2pm_5pm`)
+  * **Slot 3**: shown as "5 PM onward" (`slot_5pm_6pm`; everything from 5 PM)
+  * The DB column names keep the old 1 PM / 6 PM names; only the labels changed, to match the mapping below (calls and meetings use the same rule).
 * `Total Dialed` (`total_dialed`) = $\text{Slot 1} + \text{Slot 2} + \text{Slot 3}$.
 * **Auto-slot mapping** (lead-wise workflow, Dhaka hour): `10 ≤ h < 14` → Slot 1, `14 ≤ h < 17` → Slot 2, `17 ≤ h ≤ 19` → Slot 3; before 10 AM → Slot 1; after 7 PM → Slot 3.
 
@@ -202,10 +203,11 @@ Individual leads owned by an executive, replacing pure manual tallying.
 * **Customers API**: `GET /meetings/customers?onboarded=&source=&status=&search=&employee_id=` returns up to 300 customers (with `last_meeting_date`) and per-category stage counts that ignore the filters.
 * Columns on `outdoor_visit_logs`: `lead_id` (FK leads, SET NULL), `purpose`, `client_count`, `guest_count`, `extra_client_count`, `extra_guest_count` (indoor only), plus the older `old_client_count` / `new_client_count`. All added on startup by `ensure_columns.py`.
 * `visit_type` values: `client_site`, `fair`, `outdoor`, `indoor`, `team`, `mg`. Times are strings (`"11:00 AM"`); `duration_minutes` = end − start (end must be after start).
+* **Report rows**: outdoor / client-site meetings → `outdoor_visit_count` + `outdoor_time_minutes`; indoor → `indoor_cx_count` + `indoor_cx_time_minutes`; team → `team_meeting_time_minutes`; MG → `mg_time_minutes`; **fair duty → its own `fair_time_minutes` row** (it used to be counted as an outdoor visit). The call-target credit still reads fair duty from the logs.
 * **Report sync**: after every create / edit / delete, `_sync_meeting_activity_totals` recalculates the day's `meeting_activity_entries` slots from the logs (by start time), so shortening or moving a meeting lowers the report too. "Till Today" values are kept. Manual slot edits on the Daily Sheet are overwritten the next time a meeting of that day changes.
 * The older live endpoints (`POST /meetings/start`, `/meetings/end`, `/fair/*`) still work; the page no longer uses them. A log left `in_progress` shows "No end time" and is completed by setting an end time.
 
-* **Meeting Report** (`/reports/meetings`, admin and sub admin; `GET /meetings/report?date_from&date_to[&employee_id]`, max 92 days): totals and one row per executive (meetings, indoor / outdoor / team / MG / fair, minutes, distinct customers met, new-customer vs onboarded meetings, EMI / TB / New Share, outdoor Visit / Payment Collection, clients and guests including extras, cancelled), then a meeting-by-meeting list (latest 3,000) with type / cancelled filters. Tap an executive to narrow the totals and list. Both export to CSV. Linked from the sidebar and a card on `/reports`.
+* **Meeting Report** (`/reports/meetings`, admin and sub admin; `GET /meetings/report?date_from&date_to[&employee_id]`, max 92 days): totals and one row per executive (meetings, indoor / outdoor / team / MG / fair, minutes, distinct customers met, new-customer vs onboarded meetings, EMI / TB / New Share, outdoor Visit / Payment Collection, clients and guests including extras, cancelled), then a meeting-by-meeting list (latest 3,000) with type / cancelled filters. Layout: an Executive filter (searchable, `employee_id` sent to the API) next to the dates; overview tiles (total meetings, time, customers met, cancelled); a separate **Indoor** box (count + time, clients, guests, new vs onboarded customer, EMI / TB / New Share, cancelled) and **Outdoor** box (count + time, Visit, Payment Collection, new vs onboarded, cancelled); then Team / MG / Fair as three separate tiles with their time. The totals carry per-type fields (`indoor_minutes`, `outdoor_minutes`, `team_minutes`, `mg_minutes`, `fair_minutes`, `indoor_new`, `indoor_onboarded`, `outdoor_new`, `outdoor_onboarded`, `indoor_cancelled`, `outdoor_cancelled`). The By-executive table groups columns under Indoor / Outdoor / Team · MG · Fair and hides when one executive is chosen; tapping a row chooses that executive. Both export to CSV. Linked from the sidebar and a card on `/reports`.
 
 ### E. Call Target Reduction for Meetings / Visits / Fair Duty
 Computed in `DashboardService` (report summary & KPIs). Configurable in `/settings` via `app_settings` namespace **`kpi_rules`**:
@@ -530,7 +532,7 @@ Other tables: `daily_targets` (see §4F), `notices`, `app_settings` (namespace/k
 | `/sales` | `app/sales/page.tsx` | All | Daily cash transactions, commitments pipeline, reschedule audit, 10–100% selector, payment method, joint customers. |
 | `/onboarded-leads` | `app/onboarded-leads/page.tsx` + `components/leads/onboarded-leads-view.tsx` | All | Onboarded leads list with webhook status, retry & bulk resend. |
 | `/reports` | `app/reports/page.tsx` | All | Paginated report history, search, filter pills, CSV export. |
-| `/reports/print` & `/reports/[id]/print` | | All | Multi-day summary (7/30-day, yearly) and single daily report vouchers. |
+| `/reports/print` & `/reports/[id]/print` | | All | Multi-day summary (7/30-day, yearly) and single daily report vouchers. The daily voucher shows: KPI row (calls dialed/connected, **call target** vs dialed with the meeting reduction, time, cash, commitments); for admin / sub admin a **Phone (Sunset App)** line (outgoing, connected, incoming, missed, talk time); the call matrix (HP / P / FUP / NI); priority clients; meeting slot table (incl. Fair Duty Time); **2.1 Meetings of the Day** (time, type, customer, category / stage, purpose, clients · guests, done / cancelled with reason); collections; sign-off. Times are printed in Dhaka time. The CSV from this page adds the same meeting list as section 3.1. |
 | `/call-logs` | `app/call-logs/page.tsx` | Admin & Sub-Admin | Every lead call (date range, employee, search) with the duration recorded at call time (`lead_call_logs.call_duration_seconds` = time from dial until the caller returned to the app), plus calls / total / average. Not used in any report. |
 | `/app-call-report` | `app/app-call-report/page.tsx` | Admin & Sub-Admin | Calls and app usage uploaded by the Sunset Android app; Calls / App Usage tabs, per-employee detail, unmatched SIM numbers. See §4.O. |
 | `/reports/performance` (+ `/print`, `/inputs`) | | Admin & Sub-Admin | Performance Report scorecard (one A4 landscape page per employee) and the admin inputs page. See §4.N. |

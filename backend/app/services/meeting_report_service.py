@@ -17,20 +17,30 @@ MAX_DETAIL = 3000
 TYPE_FIELD = {"indoor": "indoor", "client_site": "outdoor", "outdoor": "outdoor", "fair": "fair", "team": "team", "mg": "mg"}
 
 
+def _inc(t: MeetingTotals, name: str, by: int = 1) -> None:
+    setattr(t, name, getattr(t, name) + by)
+
+
 def _add(t: MeetingTotals, log: OutdoorVisitLog, lead_onboarded: Optional[bool]) -> None:
+    field = TYPE_FIELD.get(log.visit_type)
     if log.status == "cancelled":
         t.cancelled += 1
+        if field in ("indoor", "outdoor"):
+            _inc(t, f"{field}_cancelled")
         return
     t.meetings += 1
-    field = TYPE_FIELD.get(log.visit_type)
+    minutes = log.duration_minutes or 0
+    t.minutes += minutes
     if field:
-        setattr(t, field, getattr(t, field) + 1)
-    t.minutes += log.duration_minutes or 0
+        _inc(t, field)
+        _inc(t, f"{field}_minutes", minutes)
     if log.lead_id:
         if lead_onboarded:
             t.onboarded_meetings += 1
         else:
             t.new_customer_meetings += 1
+        if field in ("indoor", "outdoor"):
+            _inc(t, f"{field}_onboarded" if lead_onboarded else f"{field}_new")
     if log.purpose in ("emi", "tb", "new_share", "visit", "payment_collection"):
         setattr(t, log.purpose, getattr(t, log.purpose) + 1)
     if log.visit_type == "indoor":

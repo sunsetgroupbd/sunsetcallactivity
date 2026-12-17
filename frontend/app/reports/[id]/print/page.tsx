@@ -31,13 +31,29 @@ import {
   MEETING_METRICS,
   SALES_CATEGORIES,
   ClientContactEntry,
+  OutdoorVisitLog,
 } from "@/types";
+import type { AppCallTotals } from "@/types/app-activity";
+import { PURPOSE_LABEL, SOURCE_LABEL, TYPE_META, toMinutes } from "@/components/meetings/meeting-options";
 import {
   formatReadableDate,
   formatBDT,
   formatMinutes,
   safeBackOrNavigate,
 } from "@/lib/utils";
+
+/** Date and time in Dhaka, whatever the viewer's device clock says. */
+function dhakaTime(d: string | Date): string {
+  return new Date(d).toLocaleString("en-GB", {
+    timeZone: "Asia/Dhaka",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
+}
 
 function PrintableReportContent() {
   const params = useParams();
@@ -52,6 +68,9 @@ function PrintableReportContent() {
   const [clientContacts, setClientContacts] = useState<ClientContactEntry[]>([]);
   const [meetingEntries, setMeetingEntries] = useState<MeetingActivityEntry[]>([]);
   const [salesEntries, setSalesEntries] = useState<SalesCollectionEntry[]>([]);
+  const [dayMeetings, setDayMeetings] = useState<OutdoorVisitLog[]>([]);
+  // phone calls from the Sunset app (admin / sub admin only); undefined = not loaded, null = no app data
+  const [appCalls, setAppCalls] = useState<AppCallTotals | null | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -86,12 +105,18 @@ function PrintableReportContent() {
       }
       setClientContacts(parsedContacts);
 
-      const [sumRes, callsRes, meetRes, salesRes] = await Promise.allSettled([
+      const [sumRes, callsRes, meetRes, salesRes, logsRes] = await Promise.allSettled([
         api.reports.getSummary(reportId),
         api.calls.get(reportId),
         api.meetings.get(reportId),
         api.sales.get(reportId),
+        api.meetings.getOutdoorLogs(rep.report_date, rep.employee_id),
       ]);
+      if (logsRes.status === "fulfilled") {
+        setDayMeetings(
+          [...logsRes.value].sort((a, b) => (toMinutes(a.departure_time) ?? 1440) - (toMinutes(b.departure_time) ?? 1440))
+        );
+      }
 
 
       if (sumRes.status === "fulfilled") setSummary(sumRes.value);
@@ -117,6 +142,23 @@ function PrintableReportContent() {
     loadAllReportData();
   }, [loadAllReportData]);
 
+  // Sunset app phone calls for this executive and day (the app report is admin / sub admin only)
+  useEffect(() => {
+    if (!isAdmin || !report) return;
+    let alive = true;
+    api.appActivity
+      .report({ date_from: report.report_date, date_to: report.report_date })
+      .then((res) => {
+        if (!alive) return;
+        const row = res.rows.find((x) => x.employee_id === report.employee_id);
+        setAppCalls(row ? row.calls : null);
+      })
+      .catch(() => alive && setAppCalls(undefined));
+    return () => {
+      alive = false;
+    };
+  }, [isAdmin, report]);
+
   const handleTriggerPrint = () => {
     window.print();
   };
@@ -130,8 +172,9 @@ function PrintableReportContent() {
       clientContacts,
       meetingEntries,
       salesEntries,
+      dayMeetings,
     });
-  }, [report, summary, callEntries, clientContacts, meetingEntries, salesEntries]);
+  }, [report, summary, callEntries, clientContacts, meetingEntries, salesEntries, dayMeetings]);
 
   // If navigated with ?download=csv, automatically trigger CSV download once data is ready
   useEffect(() => {
@@ -220,6 +263,15 @@ function PrintableReportContent() {
   const totalCommitments = Number(
     (Number(summary?.total_sales_commitments ?? 0)) + (Number(summary?.total_tb_commitments ?? 0))
   );
+  const dialTarget = (summary?.dialed_calls ?? null) as
+    | { target?: number | string | null; base_target?: number | string | null; achievement_pct?: number | string | null; call_reduction?: number | null }
+    | null;
+  const callTarget = dialTarget?.target != null ? Number(dialTarget.target) : null;
+  const baseTarget = dialTarget?.base_target != null ? Number(dialTarget.base_target) : null;
+  const callReduction = Number(dialTarget?.call_reduction ?? 0);
+  const targetPct = callTarget ? Math.round((totalDialed / callTarget) * 100) : null;
+  const liveMeetings = dayMeetings.filter((m) => m.status !== "cancelled");
+  const cancelledMeetings = dayMeetings.length - liveMeetings.length;
 
   return (
     <div className="min-h-screen bg-slate-100 py-6 px-4 print:bg-white print:p-0">
@@ -335,7 +387,7 @@ function PrintableReportContent() {
             <div>
               <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Submitted At</span>
               <span className="text-xs text-slate-800 font-medium">
-                {report.submitted_at ? new Date(report.submitted_at).toLocaleString() : "Pending Submission"}
+                {report.submitted_at ? dhakaTime(report.submitted_at) : "Pending Submission"}
               </span>
             </div>
           </div>
@@ -347,7 +399,7 @@ function PrintableReportContent() {
             <CheckCircle2 className="w-3.5 h-3.5 text-green-700" />
             Executive Performance Summary (KPIs)
           </h2>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 print:grid-cols-4">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 print:grid-cols-5">
             <div className="border border-slate-300 rounded p-2.5 bg-slate-50/60">
               <span className="text-[10px] font-bold text-slate-600 uppercase block">Calls Dialed / Connected</span>
               <div className="text-base font-extrabold text-slate-900 mt-1">
@@ -355,6 +407,27 @@ function PrintableReportContent() {
               </div>
               <span className="text-[10px] font-semibold text-emerald-800 mt-0.5 block">
                 {connectionRate}% Connection Rate
+              </span>
+            </div>
+
+            <div className="border border-slate-300 rounded p-2.5 bg-slate-50/60">
+              <span className="text-[10px] font-bold text-slate-600 uppercase block">Call Target</span>
+              <div className="text-base font-extrabold text-slate-900 mt-1">
+                {callTarget == null ? "—" : (
+                  <>
+                    {totalDialed} <span className="text-slate-400 font-normal">/</span> {callTarget}
+                    {targetPct != null && (
+                      <span className={`ml-1.5 text-xs font-bold ${targetPct >= 100 ? "text-emerald-700" : "text-amber-700"}`}>{targetPct}%</span>
+                    )}
+                  </>
+                )}
+              </div>
+              <span className="text-[10px] text-slate-600 font-medium mt-0.5 block">
+                {callTarget == null
+                  ? "No target set"
+                  : callReduction > 0 && baseTarget != null
+                    ? `${baseTarget} less ${callReduction} for meetings`
+                    : "Dialed vs today's target"}
               </span>
             </div>
 
@@ -390,6 +463,22 @@ function PrintableReportContent() {
           </div>
         </div>
 
+        {/* Phone calls recorded by the Sunset app (admin / sub admin) */}
+        {appCalls !== undefined && (
+          <div className="mb-6 -mt-3 rounded border border-sky-200 bg-sky-50/50 px-3 py-2 text-[11px] text-slate-700 break-inside-avoid">
+            <span className="font-bold uppercase text-sky-800 text-[10px] mr-2">Phone (Sunset App)</span>
+            {appCalls === null ? (
+              <span className="text-slate-500">No data from the app for this day.</span>
+            ) : (
+              <span className="tabular-nums">
+                Outgoing <b>{appCalls.outgoing}</b> · Connected <b>{appCalls.connected}</b> · Incoming <b>{appCalls.incoming}</b> · Missed{" "}
+                <b>{appCalls.missed}</b> · Talk time <b>{formatMinutes(Math.round(appCalls.talk_sec / 60))}</b>
+                <span className="text-slate-500"> (compare with the {totalDialed} dialed above)</span>
+              </span>
+            )}
+          </div>
+        )}
+
         {/* Section 1: Hourly Call Activity Breakdown */}
         <div className="mb-6">
           <h2 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-2 flex items-center gap-1.5">
@@ -402,12 +491,12 @@ function PrintableReportContent() {
                 <tr className="bg-slate-100 border-b border-slate-300 text-slate-800 font-bold">
                   <th className="py-2 px-3">Lead Category</th>
                   <th className="py-2 px-2 text-right" title="Cumulative lead status reached till today">Till Today</th>
-                  <th className="py-2 px-2 text-right" title="10:00 AM – 1:00 PM Dialed Calls">10:00 - 01:00</th>
-                  <th className="py-2 px-2 text-right" title="2:00 PM – 5:00 PM Dialed Calls">02:00 - 05:00</th>
-                  <th className="py-2 px-2 text-right" title="5:00 PM – 6:00 PM Dialed Calls">05:00 - 06:00</th>
+                  <th className="py-2 px-2 text-right" title="Calls before 2:00 PM">10 AM – 2 PM</th>
+                  <th className="py-2 px-2 text-right" title="Calls 2:00 PM – 5:00 PM">2 PM – 5 PM</th>
+                  <th className="py-2 px-2 text-right" title="Calls from 5:00 PM">5 PM onward</th>
                   <th className="py-2 px-2 text-right font-extrabold text-emerald-800" title="High Potential: Ready for site visit or immediate booking">HP</th>
                   <th className="py-2 px-2 text-right font-bold text-slate-800" title="Potential: General interested lead requiring follow-up">P</th>
-                  <th className="py-2 px-2 text-right text-slate-700" title="Follow-Up Booked: Client requested scheduled callback">FUB</th>
+                  <th className="py-2 px-2 text-right text-slate-700" title="Follow-Up: Client requested scheduled callback">FUP</th>
                   <th className="py-2 px-2 text-right text-slate-600" title="Not Interested: Declined, wrong number, or no requirement">NI</th>
                 </tr>
               </thead>
@@ -434,9 +523,9 @@ function PrintableReportContent() {
           <div className="mt-1.5 text-[9.5px] text-slate-500 flex flex-wrap gap-x-4 gap-y-0.5 print:text-[8.5px]">
             <span><strong className="text-slate-700">HP:</strong> High Potential (Immediate visit/booking)</span>
             <span><strong className="text-slate-700">P:</strong> Potential (Interested, follow-up needed)</span>
-            <span><strong className="text-slate-700">FUB:</strong> Follow-Up Booked (Scheduled callback)</span>
+            <span><strong className="text-slate-700">FUP:</strong> Follow-Up (Scheduled callback)</span>
             <span><strong className="text-slate-700">NI:</strong> Not Interested</span>
-            <span><strong className="text-slate-700">Connected Calls:</strong> HP + P + FUB + NI (Total calls answered & spoken)</span>
+            <span><strong className="text-slate-700">Connected Calls:</strong> HP + P + FUP + NI (Total calls answered & spoken)</span>
           </div>
         </div>
 
@@ -445,7 +534,7 @@ function PrintableReportContent() {
           <div className="mb-6">
             <h2 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-2 flex items-center gap-1.5">
               <Users className="w-3.5 h-3.5 text-green-700" />
-              1.1 Priority Client Follow-Up Directory (HP / FUB / P Leads)
+              1.1 Priority Client Follow-Up Directory (HP / FUP / P Leads)
             </h2>
             <div className="border border-slate-300 rounded overflow-hidden">
               <table className="w-full text-left border-collapse text-[11px]">
@@ -498,9 +587,9 @@ function PrintableReportContent() {
                 <tr className="bg-slate-100 border-b border-slate-300 text-slate-800 font-bold">
                   <th className="py-2 px-3">Engagement Metric</th>
                   <th className="py-2 px-3 text-right">Till Today</th>
-                  <th className="py-2 px-3 text-right">10:00 - 01:00</th>
-                  <th className="py-2 px-3 text-right">02:00 - 05:00</th>
-                  <th className="py-2 px-3 text-right">05:00 - 06:00</th>
+                  <th className="py-2 px-3 text-right">10 AM – 2 PM</th>
+                  <th className="py-2 px-3 text-right">2 PM – 5 PM</th>
+                  <th className="py-2 px-3 text-right">5 PM onward</th>
                   <th className="py-2 px-3 text-right font-bold">Total Session</th>
                 </tr>
               </thead>
@@ -521,6 +610,82 @@ function PrintableReportContent() {
                     </tr>
                   );
                 })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Section 2.1: The day's meetings, one line each */}
+        <div className="mb-6 break-inside-avoid">
+          <h2 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+            <Calendar className="w-3.5 h-3.5 text-green-700" />
+            2.1 Meetings of the Day
+            <span className="font-semibold normal-case tracking-normal text-slate-500">
+              ({liveMeetings.length}{cancelledMeetings ? ` + ${cancelledMeetings} cancelled` : ""})
+            </span>
+          </h2>
+          <div className="border border-slate-300 rounded overflow-hidden">
+            <table className="w-full text-left border-collapse text-[11px]">
+              <thead>
+                <tr className="bg-slate-100 border-b border-slate-300 text-slate-800 font-bold">
+                  <th className="py-2 px-3">Time</th>
+                  <th className="py-2 px-2">Type</th>
+                  <th className="py-2 px-3">Customer / Topic</th>
+                  <th className="py-2 px-2">Category</th>
+                  <th className="py-2 px-2">Purpose</th>
+                  <th className="py-2 px-2 text-center">Clients · Guests</th>
+                  <th className="py-2 px-3">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {dayMeetings.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-3 px-3 text-center text-slate-500 italic">
+                      No meetings recorded on this reporting date.
+                    </td>
+                  </tr>
+                ) : (
+                  dayMeetings.map((m, idx) => {
+                    const cancelled = m.status === "cancelled";
+                    const indoor = m.visit_type === "indoor";
+                    return (
+                      <tr key={m.id} className={`${idx % 2 === 1 ? "bg-slate-50/50" : ""} ${cancelled ? "text-slate-400" : ""}`}>
+                        <td className="py-1.5 px-3 whitespace-nowrap tabular-nums">
+                          {m.departure_time ?? "—"} – {m.return_time ?? "—"}
+                          <span className="text-slate-500"> ({formatMinutes(m.duration_minutes)})</span>
+                        </td>
+                        <td className="py-1.5 px-2 font-semibold">{TYPE_META[m.visit_type]?.short ?? m.visit_type}</td>
+                        <td className={`py-1.5 px-3 font-semibold ${cancelled ? "line-through" : "text-slate-900"}`}>
+                          {m.lead_name ?? m.title ?? "—"}
+                          {m.lead_phone && <span className="block font-mono text-[9.5px] font-normal text-slate-500">{m.lead_phone}</span>}
+                        </td>
+                        <td className="py-1.5 px-2">
+                          {m.lead_source ? SOURCE_LABEL[m.lead_source] ?? m.lead_source : "—"}
+                          {m.lead_id != null && (
+                            <span className="block text-[9.5px] text-slate-500">
+                              {m.lead_is_onboarded ? "Onboarded" : (m.lead_status ?? "").toUpperCase()}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-1.5 px-2">{m.purpose ? PURPOSE_LABEL[m.purpose] : "—"}</td>
+                        <td className="py-1.5 px-2 text-center tabular-nums">
+                          {indoor
+                            ? `${(m.client_count ?? 0) + (m.extra_client_count ?? 0)} · ${(m.guest_count ?? 0) + (m.extra_guest_count ?? 0)}`
+                            : "—"}
+                        </td>
+                        <td className="py-1.5 px-3">
+                          {cancelled ? (
+                            <span className="font-semibold text-rose-700">Cancelled{m.cancel_reason ? ` · ${m.cancel_reason}` : ""}</span>
+                          ) : m.status === "in_progress" ? (
+                            <span className="text-amber-700">No end time</span>
+                          ) : (
+                            <span className="text-emerald-700">Done</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>
@@ -643,7 +808,7 @@ function PrintableReportContent() {
         </div>
 
         <div className="mt-8 text-center text-[10px] text-slate-400 border-t border-slate-100 pt-3">
-          Sunset Group Call Activity System • Confidential & Proprietary Corporate Document • Generated on {new Date().toLocaleString()} (Dhaka Standard Time)
+          Sunset Group Call Activity System • Confidential & Proprietary Corporate Document • Generated on {dhakaTime(new Date())} (Dhaka time)
         </div>
       </div>
 

@@ -214,7 +214,8 @@ export type MeetingMetricType =
   | "indoor_cx_count"
   | "indoor_cx_time_minutes"
   | "mg_time_minutes"
-  | "team_meeting_time_minutes";
+  | "team_meeting_time_minutes"
+  | "fair_time_minutes";
 
 export const MEETING_METRICS: {
   key: MeetingMetricType;
@@ -227,6 +228,7 @@ export const MEETING_METRICS: {
   { key: "indoor_cx_time_minutes", label: "Indoor Time with CX", unit: "minutes" },
   { key: "mg_time_minutes", label: "MG Time", unit: "minutes" },
   { key: "team_meeting_time_minutes", label: "Team Meeting Time", unit: "minutes" },
+  { key: "fair_time_minutes", label: "Fair Duty Time", unit: "minutes" },
 ];
 
 export interface MeetingActivityEntry {

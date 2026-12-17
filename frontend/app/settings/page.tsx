@@ -862,7 +862,7 @@ function SettingsContent() {
                 <div className="space-y-1 text-slate-600">
                   <div className="flex justify-between py-1 border-b border-slate-200">
                     <span>Morning Slot</span>
-                    <span className="font-mono font-medium">10:00 AM – 01:00 PM</span>
+                    <span className="font-mono font-medium">10:00 AM – 02:00 PM</span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-slate-200">
                     <span>Afternoon Slot</span>
@@ -870,7 +870,7 @@ function SettingsContent() {
                   </div>
                   <div className="flex justify-between py-1">
                     <span>Evening Slot</span>
-                    <span className="font-mono font-medium">05:00 PM – 06:00 PM</span>
+                    <span className="font-mono font-medium">05:00 PM onward</span>
                   </div>
                 </div>
               </div>

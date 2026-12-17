@@ -221,6 +221,15 @@ async def test_meeting_report_admin(client: AsyncClient, no_commit, db, admin_us
     assert (t["meetings"], t["indoor"], t["outdoor"], t["team"], t["cancelled"]) == (3, 2, 0, 1, 1)
     assert (t["clients"], t["guests"], t["extra_guests"], t["emi"]) == (3, 3, 2, 1)
     assert (t["customers"], t["new_customer_meetings"], t["onboarded_meetings"], t["minutes"]) == (2, 1, 1, 90)
+    # per type
+    assert (t["indoor_minutes"], t["outdoor_minutes"], t["team_minutes"]) == (60, 0, 30)
+    assert (t["indoor_new"], t["indoor_onboarded"], t["outdoor_new"]) == (1, 1, 0)
+    assert (t["indoor_cancelled"], t["outdoor_cancelled"]) == (0, 1)
+    # one executive only
+    r2 = await client.get(f"/api/v1/meetings/report?date_from={day}&date_to={day}&employee_id={employee_user.id}", headers=ah)
+    assert r2.json()["totals"]["meetings"] == 3 and len(r2.json()["rows"]) == 1
+    r2 = await client.get(f"/api/v1/meetings/report?date_from={day}&date_to={day}&employee_id={admin_user.id}", headers=ah)
+    assert r2.json()["totals"]["meetings"] == 0 and r2.json()["rows"] == []
     row = r.json()["rows"][0]
     assert row["employee_name"] == employee_user.full_name and row["meetings"] == 3
     detail = {m["visit_type"]: m for m in r.json()["meetings"]}
@@ -256,3 +265,35 @@ async def test_outdoor_purpose_rules(client: AsyncClient, no_commit, db, employe
     # an indoor purpose on an outdoor meeting falls back to Visit
     r = await client.put(f"/api/v1/outdoor-logs/{log['id']}", json={"visit_type": "client_site"}, headers=h)
     assert r.json()["purpose"] == "visit"
+
+
+@pytest.mark.asyncio
+async def test_fair_duty_has_its_own_report_row(client: AsyncClient, no_commit, db, employee_user):
+    lead = await _lead(db, employee_user, "Rahim A")
+    h = await emp_headers(client, employee_user)
+    day = TODAY.isoformat()
+    r = await client.post("/api/v1/outdoor-logs", json={"visit_date": day, "visit_type": "client_site", "lead_id": lead.id,
+                                                       "departure_time": "11:00 AM", "return_time": "12:00 PM"}, headers=h)
+    rid = r.json()["report_id"]
+    await client.post("/api/v1/outdoor-logs", json={"visit_date": day, "visit_type": "fair",
+                                                   "departure_time": "3:00 PM", "return_time": "5:00 PM"}, headers=h)
+    # fair is not an outdoor customer visit
+    assert await _slots(db, rid, "outdoor_visit_count") == (1, None, None)
+    assert await _slots(db, rid, "outdoor_time_minutes") == (60, None, None)
+    assert await _slots(db, rid, "fair_time_minutes") == (None, 120, None)
+
+
+def test_performance_visits_ignore_time_rows():
+    from types import SimpleNamespace as NS
+
+    from app.services.performance_collection_service import PerformanceCollectionService
+
+    def me(act, s1=None, total=None):
+        return NS(activity_type=act, total_count=total, slot_10am_1pm=s1, slot_2pm_5pm=None, slot_5pm_6pm=None)
+
+    rep = NS(sales_collection_entries=[], call_entries=[], meeting_entries=[
+        me("outdoor_visit_count", 2, 2), me("outdoor_time_minutes", 90),
+        me("indoor_cx_count", 1, 1), me("indoor_cx_time_minutes", 45), me("fair_time_minutes", 120),
+    ])
+    out = PerformanceCollectionService._aggregate_reports_metrics([rep])
+    assert (out["outdoor_visits"], out["indoor_cx"]) == (2, 1)

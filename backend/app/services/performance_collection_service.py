@@ -102,6 +102,9 @@ class PerformanceCollectionService:
 
             for me in r.meeting_entries:
                 act = (me.activity_type or "").lower()
+                # time rows (outdoor_time_minutes, indoor_cx_time_minutes) hold minutes, not visits
+                if any(w in act for w in ("time", "minute", "duration")):
+                    continue
                 val = me.total_count or ((me.slot_10am_1pm or 0) + (me.slot_2pm_5pm or 0) + (me.slot_5pm_6pm or 0))
                 if "outdoor" in act:
                     outdoor_total += val

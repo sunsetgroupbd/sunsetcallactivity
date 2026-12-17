@@ -28,6 +28,18 @@ class MeetingTotals(BaseModel):
     extra_clients: int = 0
     extra_guests: int = 0
     cancelled: int = 0
+    # per type: time spent, customers new vs onboarded, cancels
+    indoor_minutes: int = 0
+    outdoor_minutes: int = 0
+    team_minutes: int = 0
+    mg_minutes: int = 0
+    fair_minutes: int = 0
+    indoor_new: int = 0
+    indoor_onboarded: int = 0
+    outdoor_new: int = 0
+    outdoor_onboarded: int = 0
+    indoor_cancelled: int = 0
+    outdoor_cancelled: int = 0
 
 
 class EmployeeMeetingRow(MeetingTotals):

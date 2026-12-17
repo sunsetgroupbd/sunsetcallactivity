@@ -163,7 +163,8 @@ function MeetingTimeDailyContent() {
     const indoorMinutes = sum("indoor_cx_time_minutes");
     const mgMinutes = sum("mg_time_minutes");
     const teamMeetingMinutes = sum("team_meeting_time_minutes");
-    const totalMeetingMinutes = outdoorMinutes + indoorMinutes + mgMinutes + teamMeetingMinutes;
+    const fairMinutes = sum("fair_time_minutes");
+    const totalMeetingMinutes = outdoorMinutes + indoorMinutes + mgMinutes + teamMeetingMinutes + fairMinutes;
     return {
       outdoorVisits: sum("outdoor_visit_count"),
       outdoorMinutes,
@@ -449,9 +450,9 @@ function MeetingTimeDailyContent() {
                     <tr className="border-b border-slate-200 bg-slate-100/70 text-[11px] font-semibold text-slate-700">
                       <th className="min-w-[180px] px-4 py-2.5">Activity</th>
                       <th className="w-24 px-3 py-2.5 text-center">Till Today</th>
-                      <th className="w-24 bg-green-50/50 px-3 py-2.5 text-center">10am – 1pm</th>
-                      <th className="w-24 bg-green-50/50 px-3 py-2.5 text-center">2pm – 5pm</th>
-                      <th className="w-24 bg-green-50/50 px-3 py-2.5 text-center">5pm – 6pm</th>
+                      <th className="w-24 bg-green-50/50 px-3 py-2.5 text-center">10 AM – 2 PM</th>
+                      <th className="w-24 bg-green-50/50 px-3 py-2.5 text-center">2 PM – 5 PM</th>
+                      <th className="w-24 bg-green-50/50 px-3 py-2.5 text-center">5 PM onward</th>
                       <th className="w-24 bg-slate-50 px-3 py-2.5 text-center font-bold">Total</th>
                     </tr>
                   </thead>

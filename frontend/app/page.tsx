@@ -917,9 +917,9 @@ function DashboardContent() {
               ) : (
                 <div className="space-y-4">
                   {[
-                    { key: "10_to_1", label: "10:00 AM – 01:00 PM", count: summary?.by_slot?.["10_to_1"]?.dialed ?? 0 },
+                    { key: "10_to_1", label: "10:00 AM – 02:00 PM", count: summary?.by_slot?.["10_to_1"]?.dialed ?? 0 },
                     { key: "2_to_5", label: "02:00 PM – 05:00 PM", count: summary?.by_slot?.["2_to_5"]?.dialed ?? 0 },
-                    { key: "5_to_6", label: "05:00 PM – 06:00 PM", count: summary?.by_slot?.["5_to_6"]?.dialed ?? 0 },
+                    { key: "5_to_6", label: "05:00 PM onward", count: summary?.by_slot?.["5_to_6"]?.dialed ?? 0 },
                   ].map((slot) => {
                     const total = summary?.total_calls_dialed || 1;
                     const pct = Math.round((slot.count / total) * 100);

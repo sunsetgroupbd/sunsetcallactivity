@@ -591,15 +591,19 @@ class OutdoorVisitService:
                 for k in (
                     "outdoor_visit_count", "outdoor_time_minutes", "indoor_cx_count",
                     "indoor_cx_time_minutes", "team_meeting_time_minutes", "mg_time_minutes",
+                    "fair_time_minutes",
                 )
             }
             for l in counted:
                 vtype = (l.visit_type or "").lower()
                 slot = get_slot_for_time_str(l.departure_time or l.return_time)
                 dur = l.duration_minutes or 0
-                if vtype in ("outdoor", "client_site", "fair"):
+                if vtype in ("outdoor", "client_site"):
                     acc["outdoor_visit_count"][slot] += 1
                     acc["outdoor_time_minutes"][slot] += dur
+                elif vtype == "fair":
+                    # fair duty is its own row, not an outdoor customer visit
+                    acc["fair_time_minutes"][slot] += dur
                 elif vtype in ("indoor", "indoor_cx"):
                     acc["indoor_cx_count"][slot] += 1
                     acc["indoor_cx_time_minutes"][slot] += dur

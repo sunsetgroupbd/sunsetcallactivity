@@ -21,6 +21,17 @@ export interface MeetingTotals {
   extra_clients: number;
   extra_guests: number;
   cancelled: number;
+  indoor_minutes: number;
+  outdoor_minutes: number;
+  team_minutes: number;
+  mg_minutes: number;
+  fair_minutes: number;
+  indoor_new: number;
+  indoor_onboarded: number;
+  outdoor_new: number;
+  outdoor_onboarded: number;
+  indoor_cancelled: number;
+  outdoor_cancelled: number;
 }
 
 export interface EmployeeMeetingRow extends MeetingTotals {

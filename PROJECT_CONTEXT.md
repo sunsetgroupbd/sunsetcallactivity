@@ -194,7 +194,7 @@ Individual leads owned by an executive, replacing pure manual tallying.
   * `POST /fairs/leads` saves the new ones as `source = fair_lead`, `status = fup`, empty `name`, owned by the executive, then syncs today's call sheet lead counts.
   * Next screen: name + stage (HP / P / FUP / NI / NR) per lead, `PUT /fairs/leads/details`; "Later" skips it. The sheet's start screen shows "N leads need a name" and "N leads without a fair" (`GET /fairs/leads?which=no_name|no_fair`), the latter with `PUT /fairs/leads/fair` to set the fair.
   * Call page rows show "Name pending" for empty names and a fair chip (fair name or "No fair").
-* **Fairs (admin)**: `/fairs` (sidebar, admin and sub admin): create / edit fair (name, from–to dates, place, show to executives); delete is admin only (its leads stay, with no fair). Each fair card shows leads, executives, name pending and HP / P / FUP / NI / NR / Onboarded; a banner counts fair leads with no fair. Table `fairs`; `leads.fair_id` (FK, SET NULL) added by `ensure_columns`. Tests: `backend/tests/test_fair_leads.py`.
+* **Fairs (admin)**: a **Fairs** card on `/settings` (`components/settings/fairs-section.tsx`, admin and sub admin; the old `/fairs` URL redirects to `/settings#fairs`): create / edit fair (name, from–to dates, place, show to executives); delete is admin only (its leads stay, with no fair). Each fair card shows leads, executives, name pending and HP / P / FUP / NI / NR / Onboarded; a banner counts fair leads with no fair. Table `fairs`; `leads.fair_id` (FK, SET NULL) added by `ensure_columns`. Tests: `backend/tests/test_fair_leads.py`.
 
 ### D. Meeting, Visit & Fair Duty Tracking (`/meetings`, `outdoor_visit_logs`)
 * **Page layout** (same tab style as `/calls`), mobile-first, no typing beyond search:
@@ -535,7 +535,6 @@ Other tables: `daily_targets` (see §4F), `notices`, `app_settings` (namespace/k
 | `/` | `app/page.tsx` | All Authenticated | KPI dashboard, date preset pills, target vs achievement, leaderboard, financial charts (admin), reminders. |
 | `/calls` | `app/calls/page.tsx` + `components/leads/lead-dialing-dashboard.tsx` | All | Tabs: **Calling** (lead-wise dialing, outcome modal, share/take back, onboard, WhatsApp), **Call Sheet** (slot spreadsheet, NR, WP package counter, Reference/Personal rows), **Onboarded**. |
 | `/meetings` | `app/meetings/page.tsx` | All | Customer list (by category / stage) → Indoor / Outdoor meeting with time dropdowns; onboarded customers (EMI / TB / New Share); Team · MG · Fair; daily slot sheet. Components in `components/meetings/`. |
-| `/fairs` | `app/fairs/page.tsx` | Admin, Sub Admin | Set up fairs; leads per fair by stage; fair leads with no fair. |
 | `/reports/meetings` | `app/reports/meetings/page.tsx` | Admin, Sub Admin | Meeting Report: per-executive meetings, clients / guests, EMI / TB / New Share, cancels; meeting list; CSV export. |
 | `/sales` | `app/sales/page.tsx` | All | Daily cash transactions, commitments pipeline, reschedule audit, 10–100% selector, payment method, joint customers. |
 | `/onboarded-leads` | `app/onboarded-leads/page.tsx` + `components/leads/onboarded-leads-view.tsx` | All | Onboarded leads list with webhook status, retry & bulk resend. |

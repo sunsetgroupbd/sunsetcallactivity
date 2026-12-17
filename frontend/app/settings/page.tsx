@@ -28,6 +28,7 @@ import {
   Alert,
 } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
+import { FairsSection } from "@/components/settings/fairs-section";
 import { DailyTarget, User } from "@/types";
 import { formatBDT, getDhakaToday, formatReadableDate, formatEmployeeId } from "@/lib/utils";
 
@@ -656,6 +657,9 @@ function SettingsContent() {
           </div>
         </Card>
       </div>
+
+        {/* ── Fairs (executives pick one when saving fair numbers) ─────────── */}
+        <FairsSection />
 
         {/* ── Meeting Call Quota Credit Rules (Once-Per-Day) ─────────────── */}
         <Card>

@@ -658,9 +658,6 @@ function SettingsContent() {
         </Card>
       </div>
 
-        {/* ── Fairs (executives pick one when saving fair numbers) ─────────── */}
-        <FairsSection />
-
         {/* ── Meeting Call Quota Credit Rules (Once-Per-Day) ─────────────── */}
         <Card>
           <CardHeader>
@@ -777,6 +774,9 @@ function SettingsContent() {
             </form>
           </CardContent>
         </Card>
+
+        {/* ── Fairs (executives pick one when saving fair numbers) ─────────── */}
+        <FairsSection />
 
         {/* ── Lead Onboarding Integration (Clean & Minimal) ───────────────── */}
         <Card>

@@ -43,11 +43,12 @@ const STAGES: { key: keyof FairStats; label: string; tone: string }[] = [
 
 function StageStrip({ s }: { s: FairStats }) {
   return (
-    <div className="grid grid-cols-6 gap-1 text-center">
+    // 3 per row on a phone (2 rows), 6 in one row on wider screens
+    <div className="grid grid-cols-3 gap-1.5 text-center sm:grid-cols-6 sm:gap-1">
       {STAGES.map((st) => (
-        <div key={st.key} className="rounded-lg bg-slate-50 py-1.5">
+        <div key={st.key} className="min-w-0 rounded-lg bg-white/70 py-1.5 ring-1 ring-slate-100">
           <div className={cn("text-sm font-bold tabular-nums", st.tone)}>{s[st.key]}</div>
-          <div className="text-[9px] font-semibold uppercase text-slate-500">{st.label}</div>
+          <div className="truncate px-1 text-[10px] font-semibold uppercase text-slate-500">{st.label}</div>
         </div>
       ))}
     </div>
@@ -174,17 +175,19 @@ export function FairsSection() {
         {error && <p className="rounded-xl bg-rose-50 p-3 text-xs font-semibold text-rose-700">{error}</p>}
 
         {noFair && noFair.total > 0 && (
-          <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-3.5">
-            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
-            <div className="min-w-0 flex-1 space-y-2">
-              <p className="text-sm font-bold text-amber-900">
-                {noFair.total} fair lead{noFair.total > 1 ? "s have" : " has"} no fair selected
-              </p>
-              <p className="text-xs text-amber-800">
-                Executives saved them under &quot;Fair not in list&quot;. Add the fair below; they can then set it from Call page → Fair Leads → Leads without a fair.
-              </p>
-              <StageStrip s={noFair} />
+          <div className="space-y-2.5 rounded-2xl border border-amber-200 bg-amber-50 p-3">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+              <div className="min-w-0 flex-1 space-y-1">
+                <p className="text-sm font-bold text-amber-900">
+                  {noFair.total} fair lead{noFair.total > 1 ? "s have" : " has"} no fair selected
+                </p>
+                <p className="break-words text-xs leading-relaxed text-amber-800">
+                  Saved under &quot;Fair not in list&quot;. Add the fair below, then executives set it from Call page → Fair Leads → Leads without a fair.
+                </p>
+              </div>
             </div>
+            <StageStrip s={noFair} />
           </div>
         )}
 
@@ -203,9 +206,9 @@ export function FairsSection() {
             {fairs.map((f) => {
               const ph = PHASE[phaseOf(f, today)];
               return (
-                <article key={f.id} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-3.5">
-                  <header className="flex items-start gap-3">
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-800">
+                <article key={f.id} className="min-w-0 space-y-3 rounded-2xl border border-slate-200 bg-white p-3">
+                  <header className="flex items-start gap-2.5">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-800">
                       <Tent className="h-5 w-5" />
                     </span>
                     <div className="min-w-0 flex-1">
@@ -213,16 +216,16 @@ export function FairsSection() {
                         <h3 className="truncate text-sm font-bold text-slate-900">{f.name}</h3>
                         <span className={cn("shrink-0 rounded-full px-2 py-px text-[10px] font-bold", ph.chip)}>{ph.label}</span>
                       </div>
-                      <div className="flex flex-wrap gap-x-3 text-[11px] text-slate-500">
-                        <span className="flex items-center gap-1"><CalendarDays className="h-3 w-3" />{dates(f)}</span>
-                        {f.place && <span className="flex items-center gap-1"><MapPin className="h-3 w-3" />{f.place}</span>}
+                      <div className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
+                        <span className="flex items-center gap-1 whitespace-nowrap"><CalendarDays className="h-3 w-3 shrink-0" />{dates(f)}</span>
+                        {f.place && <span className="flex min-w-0 items-center gap-1 break-words"><MapPin className="h-3 w-3 shrink-0" />{f.place}</span>}
                       </div>
                     </div>
-                    <button type="button" onClick={() => openEdit(f)} className="flex h-9 w-9 items-center justify-center rounded-full text-slate-500 active:bg-slate-100 cursor-pointer" title="Edit">
+                    <button type="button" onClick={() => openEdit(f)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-500 active:bg-slate-100 cursor-pointer" title="Edit">
                       <Pencil className="h-4 w-4" />
                     </button>
                     {canDelete && (
-                      <button type="button" onClick={() => setToDelete(f)} className="flex h-9 w-9 items-center justify-center rounded-full text-slate-400 active:bg-rose-50 hover:text-rose-600 cursor-pointer" title="Delete">
+                      <button type="button" onClick={() => setToDelete(f)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-400 active:bg-rose-50 hover:text-rose-600 cursor-pointer" title="Delete">
                         <Trash2 className="h-4 w-4" />
                       </button>
                     )}
@@ -232,9 +235,9 @@ export function FairsSection() {
                       <span className="text-2xl font-bold tabular-nums text-slate-900">{f.stats.total}</span>
                       <span className="ml-1 text-xs font-semibold text-slate-500">leads</span>
                     </div>
-                    <div className="text-right text-[11px] text-slate-500">
-                      <span className="flex items-center justify-end gap-1"><Users className="h-3 w-3" />{f.executives} executive{f.executives === 1 ? "" : "s"}</span>
-                      {f.stats.no_name > 0 && <span className="font-semibold text-amber-700">{f.stats.no_name} name pending</span>}
+                    <div className="text-right text-[11px] leading-tight text-slate-500">
+                      <span className="flex items-center justify-end gap-1 whitespace-nowrap"><Users className="h-3 w-3" />{f.executives} executive{f.executives === 1 ? "" : "s"}</span>
+                      {f.stats.no_name > 0 && <span className="block whitespace-nowrap font-semibold text-amber-700">{f.stats.no_name} name pending</span>}
                     </div>
                   </div>
                   <StageStrip s={f.stats} />

@@ -886,18 +886,6 @@ export function LeadDialingDashboard({
           </div>
 
           <div className="grid grid-cols-2 sm:flex gap-2">
-            {(!isSupervisor || selectedEmployeeId) && (
-              <button
-                type="button"
-                onClick={() => setFairSheetOpen(true)}
-                className="h-10 sm:h-9 bg-amber-500 hover:bg-amber-600 active:scale-95 text-white px-3.5 rounded-xl transition text-sm sm:text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm"
-                title="Add many fair numbers at once"
-              >
-                <Tent className="w-4 h-4" />
-                <span>Fair Leads</span>
-              </button>
-            )}
-
             <button
               type="button"
               onClick={() => {
@@ -916,6 +904,18 @@ export function LeadDialingDashboard({
               <Plus className="w-4 h-4" />
               <span>New Lead</span>
             </button>
+
+            {(!isSupervisor || selectedEmployeeId) && (
+              <button
+                type="button"
+                onClick={() => setFairSheetOpen(true)}
+                className="h-10 sm:h-9 bg-amber-500 hover:bg-amber-600 active:scale-95 text-white px-3.5 rounded-xl transition text-sm sm:text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm"
+                title="Add many fair numbers at once"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Fair Leads</span>
+              </button>
+            )}
           </div>
         </div>
       </div>

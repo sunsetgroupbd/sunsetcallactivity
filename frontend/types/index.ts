@@ -858,6 +858,8 @@ export interface WorkflowLead {
   onboarded_by_id?: number | null;
   onboarded_by_name?: string | null;
   onboard_response?: string | null;
+  fair_id?: number | null;
+  fair_name?: string | null;
 }
 
 export interface LeadOnboardResponse {

@@ -39,6 +39,7 @@ import {
   ArrowRightLeft,
   Send,
   Rocket,
+  Tent,
 } from "lucide-react";
 import {
   WorkflowLead,
@@ -55,6 +56,7 @@ import {
 } from "@/types";
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { FairLeadsSheet } from "@/components/leads/fair-leads-sheet";
 import { formatReadableDate, cn, formatEmployeeId } from "@/lib/utils";
 
 interface LeadDialingDashboardProps {
@@ -211,6 +213,7 @@ export function LeadDialingDashboard({
 
   // New Lead Modal state
   const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [fairSheetOpen, setFairSheetOpen] = useState(false);
   const [createForm, setCreateForm] = useState<CreateLeadPayload>({
     name: "",
     phone: "",
@@ -883,6 +886,18 @@ export function LeadDialingDashboard({
             </div>
           )}
 
+          {(!isSupervisor || selectedEmployeeId) && (
+            <button
+              type="button"
+              onClick={() => setFairSheetOpen(true)}
+              className="bg-amber-500 hover:bg-amber-600 active:scale-95 text-white px-3.5 py-2 rounded-xl transition text-xs font-bold flex items-center gap-1.5 shadow-sm"
+              title="Add many fair numbers at once"
+            >
+              <Tent className="w-4 h-4" />
+              <span>Fair Leads</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => {
@@ -1172,8 +1187,8 @@ export function LeadDialingDashboard({
                   {/* Customer Info */}
                   <div className="flex-1 min-w-0 space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-sm font-bold text-slate-900 truncate">
-                        {lead.name}
+                      <span className={cn("text-sm font-bold truncate", lead.name?.trim() ? "text-slate-900" : "text-slate-400 italic")}>
+                        {lead.name?.trim() || "Name pending"}
                       </span>
                       <span
                         className={cn(
@@ -1186,6 +1201,12 @@ export function LeadDialingDashboard({
                       <span className="text-[10.5px] text-slate-500 font-mono bg-slate-100 px-1.5 py-0.2 rounded">
                         {lead.phone}
                       </span>
+                      {lead.source === "fair_lead" && (
+                        <span className="flex items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-full">
+                          <Tent className="w-3 h-3" />
+                          {lead.fair_name || "No fair"}
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-3 text-[11px] text-slate-500 flex-wrap">
@@ -1448,7 +1469,7 @@ export function LeadDialingDashboard({
                 <span>Lead Stage Update</span>
               </div>
               <h3 className="text-base font-bold text-slate-900">
-                {activeCallLead.name}
+                {activeCallLead.name || activeCallLead.phone}
               </h3>
               <p className="text-xs text-slate-500 font-mono">
                 {activeCallLead.phone}
@@ -1772,7 +1793,7 @@ export function LeadDialingDashboard({
             </div>
 
             <p className="text-xs text-slate-600 leading-relaxed">
-              Are you sure you want to delete lead <strong className="text-slate-900">{leadToDelete.name}</strong> (<span className="font-mono">{leadToDelete.phone}</span>)? This will permanently remove this lead from the calling workflow.
+              Are you sure you want to delete lead <strong className="text-slate-900">{leadToDelete.name || leadToDelete.phone}</strong> (<span className="font-mono">{leadToDelete.phone}</span>)? This will permanently remove this lead from the calling workflow.
             </p>
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
@@ -1816,7 +1837,7 @@ export function LeadDialingDashboard({
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap mb-1">
                   <span className="text-base font-bold text-slate-900 truncate">
-                    {historyModalLead.name}
+                    {historyModalLead.name || historyModalLead.phone}
                   </span>
                   {(() => {
                     const st = STATUSES.find((s) => s.key === historyModalLead.status);
@@ -2060,7 +2081,7 @@ export function LeadDialingDashboard({
 
             <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs space-y-1">
               <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-800">{leadToDelegate.name}</span>
+                <span className="font-bold text-slate-800">{leadToDelegate.name || leadToDelegate.phone}</span>
                 <span className="font-mono text-slate-500">{leadToDelegate.phone}</span>
               </div>
               <p className="text-[11px] text-slate-500">
@@ -2672,7 +2693,7 @@ export function LeadDialingDashboard({
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-500 font-medium">Customer Name:</span>
-                <span className="font-bold text-slate-900 text-sm">{leadToOnboard.name}</span>
+                <span className="font-bold text-slate-900 text-sm">{leadToOnboard.name || leadToOnboard.phone}</span>
               </div>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-500 font-medium">Phone Number:</span>
@@ -2756,6 +2777,16 @@ export function LeadDialingDashboard({
           </div>
         </div>
       )}
+
+      {/* ── Fair Leads: many numbers at once, name / stage later ───────────── */}
+      <FairLeadsSheet
+        open={fairSheetOpen}
+        employeeId={isSupervisor ? selectedEmployeeId : undefined}
+        onClose={() => setFairSheetOpen(false)}
+        onSaved={() => {
+          void Promise.all([fetchSummary(), fetchLeads()]);
+        }}
+      />
     </div>
   );
 }

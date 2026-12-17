@@ -20,6 +20,7 @@ from app.api.v1.endpoints import (
     monthly_tracker,
     call_logs,
     app_activity,
+    fairs,
 )
 
 api_router = APIRouter()
@@ -40,3 +41,4 @@ api_router.include_router(lead_workflow.router, prefix="/leads-workflow")
 api_router.include_router(monthly_tracker.router)
 api_router.include_router(call_logs.router)
 api_router.include_router(app_activity.router)
+api_router.include_router(fairs.router)

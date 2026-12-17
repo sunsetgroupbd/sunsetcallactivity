@@ -188,6 +188,13 @@ Individual leads owned by an executive, replacing pure manual tallying.
   * Config in `app_settings` namespace `integrations`: `onboard_webhook_url`, `onboard_api_key` (editable in `/settings`). If no URL is set, the lead is saved locally only.
   * Retry: `POST /{id}/resend-onboard` (single) and `POST /onboarded/resend-all` (bulk resend failures).
   * Listed at `/onboarded-leads` and the "Onboarded" tab on `/calls`.
+* **Fair Leads (bulk numbers)**: at a fair the executive taps **Fair Leads** (next to New Lead on `/calls`; for admin / sub admin only when an executive is chosen) and types only phone numbers (`+ Add number`, Enter adds the next row, pasting many lines fills many rows). Flow in `components/leads/fair-leads-sheet.tsx` (full screen on phones):
+  * Pick the fair (active fairs that have not ended) or **"Fair not in list"** (saved with `leads.fair_id = NULL`, set later).
+  * Numbers are cleaned to `01XXXXXXXXX` (`normalize_bd_mobile`: `+880`, `880`, spaces and dashes accepted; must match `^01[3-9]\d{8}$`). `POST /fairs/leads/check` sorts them into new / invalid / typed twice / **already a lead** (any executive, matched on the last 10 digits; shown with the owner's name). Already-existing numbers are skipped, never duplicated.
+  * `POST /fairs/leads` saves the new ones as `source = fair_lead`, `status = fup`, empty `name`, owned by the executive, then syncs today's call sheet lead counts.
+  * Next screen: name + stage (HP / P / FUP / NI / NR) per lead, `PUT /fairs/leads/details`; "Later" skips it. The sheet's start screen shows "N leads need a name" and "N leads without a fair" (`GET /fairs/leads?which=no_name|no_fair`), the latter with `PUT /fairs/leads/fair` to set the fair.
+  * Call page rows show "Name pending" for empty names and a fair chip (fair name or "No fair").
+* **Fairs (admin)**: `/fairs` (sidebar, admin and sub admin): create / edit fair (name, from–to dates, place, show to executives); delete is admin only (its leads stay, with no fair). Each fair card shows leads, executives, name pending and HP / P / FUP / NI / NR / Onboarded; a banner counts fair leads with no fair. Table `fairs`; `leads.fair_id` (FK, SET NULL) added by `ensure_columns`. Tests: `backend/tests/test_fair_leads.py`.
 
 ### D. Meeting, Visit & Fair Duty Tracking (`/meetings`, `outdoor_visit_logs`)
 * **Page layout** (same tab style as `/calls`), mobile-first, no typing beyond search:
@@ -528,6 +535,7 @@ Other tables: `daily_targets` (see §4F), `notices`, `app_settings` (namespace/k
 | `/` | `app/page.tsx` | All Authenticated | KPI dashboard, date preset pills, target vs achievement, leaderboard, financial charts (admin), reminders. |
 | `/calls` | `app/calls/page.tsx` + `components/leads/lead-dialing-dashboard.tsx` | All | Tabs: **Calling** (lead-wise dialing, outcome modal, share/take back, onboard, WhatsApp), **Call Sheet** (slot spreadsheet, NR, WP package counter, Reference/Personal rows), **Onboarded**. |
 | `/meetings` | `app/meetings/page.tsx` | All | Customer list (by category / stage) → Indoor / Outdoor meeting with time dropdowns; onboarded customers (EMI / TB / New Share); Team · MG · Fair; daily slot sheet. Components in `components/meetings/`. |
+| `/fairs` | `app/fairs/page.tsx` | Admin, Sub Admin | Set up fairs; leads per fair by stage; fair leads with no fair. |
 | `/reports/meetings` | `app/reports/meetings/page.tsx` | Admin, Sub Admin | Meeting Report: per-executive meetings, clients / guests, EMI / TB / New Share, cancels; meeting list; CSV export. |
 | `/sales` | `app/sales/page.tsx` | All | Daily cash transactions, commitments pipeline, reschedule audit, 10–100% selector, payment method, joint customers. |
 | `/onboarded-leads` | `app/onboarded-leads/page.tsx` + `components/leads/onboarded-leads-view.tsx` | All | Onboarded leads list with webhook status, retry & bulk resend. |
@@ -557,6 +565,7 @@ Shared frontend modules: `lib/api.ts` (API client), `lib/auth-context.tsx`, `lib
 | `/auth` | `auth.py` | `login`, `refresh`, `logout`, `me`, `change-password` |
 | `/reports` | `reports.py` | CRUD, `by-date/{date}`, `{id}/submit`, `{id}/reopen`, `{id}/summary`, `employee-performance-collection`, `executive-collection`, `customer-detail`, `milestone-checkpoints` (GET/POST/DELETE) |
 | `/app-activity` | `app_activity.py` | App (X-App-Key): `ping`, `calls/sync`, `usage/sync`. Admin: `report`, `calls?sim_number`, `usage?sim_number` (max 3-month range); `DELETE data?sim_number` (full Admin only, removes all calls/usage/devices of that SIM) |
+| `/fairs` | `fairs.py` | `GET ?current`, `GET report` (admin), `POST`, `PUT /{id}` (admin), `DELETE /{id}` (full admin); `POST leads/check`, `POST leads`, `GET leads?which=recent\|no_name\|no_fair`, `PUT leads/details`, `PUT leads/fair` |
 | `/call-logs` | `call_logs.py` | `GET ?date_from&date_to&employee_id` (Dhaka days, newest first, max 2,000 rows); admin only |
 | `/monthly-tracker` | `monthly_tracker.py` | report, `inputs` (GET/PUT), `twd` (PUT); admin only |
 | `/reports/{id}/calls` | `calls.py` | GET/PUT entries, `carry-forward` |

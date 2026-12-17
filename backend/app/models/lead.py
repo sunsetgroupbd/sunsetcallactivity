@@ -5,6 +5,7 @@ from datetime import date, datetime
 from typing import TYPE_CHECKING, List, Optional
 
 if TYPE_CHECKING:
+    from app.models.fair import Fair
     from app.models.user import User
 
 from sqlalchemy import (
@@ -77,6 +78,10 @@ class Lead(Base):
     total_calls_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # Fair leads: the fair they were collected at (admin sets fairs up; None = fair not chosen yet)
+    fair_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("fairs.id", ondelete="SET NULL"), nullable=True, index=True
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
@@ -101,6 +106,7 @@ class Lead(Base):
     onboarded_by: Mapped[Optional[User]] = relationship(
         "User", foreign_keys=[onboarded_by_id], lazy="selectin"
     )
+    fair: Mapped[Optional[Fair]] = relationship("Fair", lazy="joined")
     call_logs: Mapped[List[LeadCallLog]] = relationship(
         "LeadCallLog",
         back_populates="lead",

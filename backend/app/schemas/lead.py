@@ -76,6 +76,8 @@ class LeadRead(BaseModel):
     onboarded_by_id: Optional[int] = None
     onboarded_by_name: Optional[str] = None
     onboard_response: Optional[str] = None
+    fair_id: Optional[int] = None
+    fair_name: Optional[str] = None
 
     class Config:
         from_attributes = True

@@ -138,6 +138,8 @@ class LeadService:
             onboarded_by_id=getattr(l, "onboarded_by_id", None),
             onboarded_by_name=onboarded_by_name,
             onboard_response=getattr(l, "onboard_response", None),
+            fair_id=getattr(l, "fair_id", None),
+            fair_name=l.fair.name if getattr(l, "fair", None) else None,
         )
 
     async def list_leads(

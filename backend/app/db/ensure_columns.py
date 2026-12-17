@@ -683,3 +683,19 @@ async def ensure_schema_updates(engine: AsyncEngine, is_sqlite: bool) -> None:
             )
     except Exception as e:
         logger.warning("Could not ensure app activity tables: %s", e)
+
+    # Fairs (admin) and leads.fair_id
+    try:
+        from app.models.fair import Fair
+
+        async with engine.begin() as conn:
+            await conn.run_sync(lambda sync_conn: Fair.metadata.create_all(sync_conn, tables=[Fair.__table__], checkfirst=True))
+            if is_sqlite:
+                lead_cols = {row[1] for row in (await conn.execute(text("PRAGMA table_info(leads)"))).fetchall()}
+                if lead_cols and "fair_id" not in lead_cols:
+                    await conn.execute(text("ALTER TABLE leads ADD COLUMN fair_id INTEGER REFERENCES fairs(id) ON DELETE SET NULL"))
+            else:
+                await conn.execute(text("ALTER TABLE leads ADD COLUMN IF NOT EXISTS fair_id INTEGER REFERENCES fairs(id) ON DELETE SET NULL;"))
+            await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_leads_fair_id ON leads(fair_id)"))
+    except Exception as e:
+        logger.warning("Could not ensure fairs table / leads.fair_id: %s", e)

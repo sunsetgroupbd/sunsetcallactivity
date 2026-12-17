@@ -15,6 +15,7 @@ from app.models.settings import AppSettings  # noqa: F401
 from app.models.notice import Notice  # noqa: F401
 from app.models.milestone_checkpoint import MilestoneCheckpoint  # noqa: F401
 from app.models.team import Team  # noqa: F401
+from app.models.fair import Fair  # noqa: F401
 from app.models.lead import Lead, LeadCallLog, LeadTransferLog  # noqa: F401
 from app.models.app_activity import AppCallRecord, AppDevice, AppUsageDaily  # noqa: F401
 from app.models.scorecard import (  # noqa: F401

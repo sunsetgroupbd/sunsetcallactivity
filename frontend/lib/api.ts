@@ -62,6 +62,15 @@ import type {
 } from "@/types/monthly-tracker";
 import type { CallLogListResponse } from "@/types/call-logs";
 import type { AppCallItem, AppReportResponse, AppUsageItem } from "@/types/app-activity";
+import type {
+  Fair,
+  FairLeadDetail,
+  FairLeadsCreated,
+  FairLeadsList,
+  FairPayload,
+  FairReport,
+  PhoneCheckResult,
+} from "@/types/fair";
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000/api/v1";
@@ -1497,6 +1506,39 @@ export const api = {
         body: JSON.stringify({ month, twd }),
       });
     },
+  },
+
+  fairs: {
+    /** current = active fairs that have not ended (the executive's picker) */
+    list: async (current = false): Promise<Fair[]> => request<Fair[]>(`/fairs${current ? "?current=true" : ""}`),
+    report: async (): Promise<FairReport> => request<FairReport>("/fairs/report"),
+    create: async (payload: FairPayload): Promise<Fair> =>
+      request<Fair>("/fairs", { method: "POST", body: JSON.stringify(payload) }),
+    update: async (id: number, payload: Partial<FairPayload>): Promise<Fair> =>
+      request<Fair>(`/fairs/${id}`, { method: "PUT", body: JSON.stringify(payload) }),
+    remove: async (id: number): Promise<void> => request<void>(`/fairs/${id}`, { method: "DELETE" }),
+    checkNumbers: async (phones: string[], employeeId?: number): Promise<PhoneCheckResult> =>
+      request<PhoneCheckResult>("/fairs/leads/check", {
+        method: "POST",
+        body: JSON.stringify({ phones, employee_id: employeeId ?? null }),
+      }),
+    addLeads: async (phones: string[], fairId: number | null, employeeId?: number): Promise<FairLeadsCreated> =>
+      request<FairLeadsCreated>("/fairs/leads", {
+        method: "POST",
+        body: JSON.stringify({ phones, fair_id: fairId, employee_id: employeeId ?? null }),
+      }),
+    myLeads: async (which: "recent" | "no_name" | "no_fair", employeeId?: number): Promise<FairLeadsList> => {
+      const q = new URLSearchParams({ which });
+      if (employeeId) q.set("employee_id", String(employeeId));
+      return request<FairLeadsList>(`/fairs/leads?${q.toString()}`);
+    },
+    saveDetails: async (items: FairLeadDetail[]): Promise<{ updated: number }> =>
+      request<{ updated: number }>("/fairs/leads/details", { method: "PUT", body: JSON.stringify({ items }) }),
+    assignFair: async (leadIds: number[], fairId: number): Promise<{ updated: number }> =>
+      request<{ updated: number }>("/fairs/leads/fair", {
+        method: "PUT",
+        body: JSON.stringify({ lead_ids: leadIds, fair_id: fairId }),
+      }),
   },
 };
 

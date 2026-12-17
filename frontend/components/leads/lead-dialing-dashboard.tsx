@@ -825,94 +825,98 @@ export function LeadDialingDashboard({
         </div>
       )}
 
-      {/* ── Top Bar: Title & Action Button ─────────────────────────────────── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
-        <div>
-          <h2 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
-            <PhoneCall className="w-5 h-5 text-emerald-600" />
-            <span>Lead Dialing & Calling Workflow</span>
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            1-Click dial leads, auto-record call outcomes, and update daily reporting seamlessly.
-          </p>
-        </div>
+      {/* ── Top Bar: Title & Action Buttons ────────────────────────────────── */}
+      {/* phone: row 1 = refresh · share · transfer, row 2 = Fair Leads · New Lead */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white p-3 sm:p-4 rounded-2xl border border-slate-200 shadow-2xs">
+        <h2 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
+          <PhoneCall className="w-5 h-5 text-emerald-600" />
+          <span>Lead Dialing & Calling Workflow</span>
+        </h2>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          <button
-            type="button"
-            onClick={() => {
-              setRefreshing(true);
-              Promise.all([fetchSummary(), fetchLeads()]);
-            }}
-            disabled={refreshing}
-            className="p-2 text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-xl transition text-xs font-semibold flex items-center gap-1.5"
-            title="Refresh list and counts"
-          >
-            <RefreshCw className={cn("w-4 h-4", refreshing && "animate-spin")} />
-            <span className="hidden sm:inline">Refresh</span>
-          </button>
-
-          {/* Absence / Leave Share Button */}
-          <button
-            type="button"
-            onClick={handleOpenBulkDelegateModal}
-            className="px-3 py-2 text-slate-700 hover:text-slate-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-xl transition text-xs font-semibold flex items-center gap-1.5"
-            title="Share your leads with a colleague while on leave or absent"
-          >
-            <Share2 className="w-3.5 h-3.5 text-amber-700" />
-            <span>Share Leads (Leave)</span>
-          </button>
-
-          {/* Permanent Handover / Transfer Leads (Admin & Sub-Admin Only) */}
-          {isSupervisor && (
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => handleOpenTransferModal()}
-                className="px-3.5 py-2 text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-xl transition text-xs font-bold flex items-center gap-1.5 shadow-2xs"
-                title="Transfer/Handover leads permanently when an employee switches jobs or resigns (Admin/Sub-Admin only)"
-              >
-                <ArrowRightLeft className="w-3.5 h-3.5 text-indigo-600" />
-                <span>Transfer Leads</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleOpenTransferHistory}
-                className="p-2 text-slate-500 hover:text-indigo-800 bg-slate-100 hover:bg-indigo-50 rounded-xl transition text-xs font-semibold"
-                title="View Lead Transfer Audit History"
-              >
-                <History className="w-4 h-4" />
-              </button>
-            </div>
-          )}
-
-          {(!isSupervisor || selectedEmployeeId) && (
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setFairSheetOpen(true)}
-              className="bg-amber-500 hover:bg-amber-600 active:scale-95 text-white px-3.5 py-2 rounded-xl transition text-xs font-bold flex items-center gap-1.5 shadow-sm"
-              title="Add many fair numbers at once"
+              onClick={() => {
+                setRefreshing(true);
+                Promise.all([fetchSummary(), fetchLeads()]);
+              }}
+              disabled={refreshing}
+              className="h-9 px-2.5 shrink-0 text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-xl transition text-xs font-semibold flex items-center gap-1.5"
+              title="Refresh list and counts"
             >
-              <Tent className="w-4 h-4" />
-              <span>Fair Leads</span>
+              <RefreshCw className={cn("w-4 h-4", refreshing && "animate-spin")} />
+              <span className="hidden sm:inline">Refresh</span>
             </button>
-          )}
 
-          <button
-            type="button"
-            onClick={() => {
-              setCreateForm((prev) => ({
-                ...prev,
-                source: selectedSource,
-                assigned_to_id: selectedEmployeeId || user?.id,
-              }));
-              setCreateModalOpen(true);
-            }}
-            className="bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white px-3.5 py-2 rounded-xl transition text-xs font-bold flex items-center gap-1.5 shadow-sm"
-          >
-            <Plus className="w-4 h-4" />
-            <span>New Lead</span>
-          </button>
+            {/* Absence / Leave Share Button */}
+            <button
+              type="button"
+              onClick={handleOpenBulkDelegateModal}
+              className="h-9 px-3 flex-1 sm:flex-none justify-center whitespace-nowrap text-slate-700 hover:text-slate-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-xl transition text-xs font-semibold flex items-center gap-1.5"
+              title="Share your leads with a colleague while on leave or absent"
+            >
+              <Share2 className="w-3.5 h-3.5 shrink-0 text-amber-700" />
+              <span className="sm:hidden">Share (Leave)</span>
+              <span className="hidden sm:inline">Share Leads (Leave)</span>
+            </button>
+
+            {/* Permanent Handover / Transfer Leads (Admin & Sub-Admin Only) */}
+            {isSupervisor && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleOpenTransferModal()}
+                  className="h-9 px-3 flex-1 sm:flex-none justify-center whitespace-nowrap text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-xl transition text-xs font-bold flex items-center gap-1.5 shadow-2xs"
+                  title="Transfer/Handover leads permanently when an employee switches jobs or resigns (Admin/Sub-Admin only)"
+                >
+                  <ArrowRightLeft className="w-3.5 h-3.5 shrink-0 text-indigo-600" />
+                  <span>Transfer Leads</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenTransferHistory}
+                  className="h-9 w-9 shrink-0 flex items-center justify-center text-slate-500 hover:text-indigo-800 bg-slate-100 hover:bg-indigo-50 rounded-xl transition"
+                  title="View Lead Transfer Audit History"
+                >
+                  <History className="w-4 h-4" />
+                </button>
+              </>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 sm:flex gap-2">
+            {(!isSupervisor || selectedEmployeeId) && (
+              <button
+                type="button"
+                onClick={() => setFairSheetOpen(true)}
+                className="h-10 sm:h-9 bg-amber-500 hover:bg-amber-600 active:scale-95 text-white px-3.5 rounded-xl transition text-sm sm:text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm"
+                title="Add many fair numbers at once"
+              >
+                <Tent className="w-4 h-4" />
+                <span>Fair Leads</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setCreateForm((prev) => ({
+                  ...prev,
+                  source: selectedSource,
+                  assigned_to_id: selectedEmployeeId || user?.id,
+                }));
+                setCreateModalOpen(true);
+              }}
+              className={cn(
+                "h-10 sm:h-9 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white px-3.5 rounded-xl transition text-sm sm:text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm",
+                isSupervisor && !selectedEmployeeId && "col-span-2"
+              )}
+            >
+              <Plus className="w-4 h-4" />
+              <span>New Lead</span>
+            </button>
+          </div>
         </div>
       </div>
 

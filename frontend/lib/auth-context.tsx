@@ -1,9 +1,12 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
+import React, { createContext, useContext, useEffect, useRef, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { User } from "@/types";
-import { api, getAccessToken, setAccessToken } from "@/lib/api";
+import { api, getAccessToken, setAccessToken, SESSION_EXPIRED_EVENT } from "@/lib/api";
+
+/** Shown once on the login page after a forced sign-out. */
+export const LOGOUT_REASON_KEY = "sunset_logout_reason";
 
 interface AuthContextType {
   user: User | null;
@@ -46,6 +49,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setLoading(false);
     }
   }, []);
+
+  // A signed-in user whose session the server refuses (password changed here or by admin,
+  // on this or another device) goes straight to the login page.
+  const userRef = useRef<User | null>(null);
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
+  useEffect(() => {
+    const onExpired = () => {
+      if (!userRef.current) return;
+      userRef.current = null;
+      setUser(null);
+      setAccessToken(null);
+      try {
+        sessionStorage.setItem(LOGOUT_REASON_KEY, "Your session has ended because your password was changed. Please log in again.");
+      } catch {
+        // ignore storage restrictions
+      }
+      router.replace("/login");
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+  }, [router]);
 
   useEffect(() => {
     const token = getAccessToken();

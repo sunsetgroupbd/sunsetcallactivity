@@ -115,6 +115,9 @@ export const getAccessToken = (): string | null => {
 
 let refreshPromise: Promise<string | null> | null = null;
 
+/** Fired when a request is refused and the session cannot be refreshed (password changed, signed out elsewhere). */
+export const SESSION_EXPIRED_EVENT = "sunset:session-expired";
+
 export async function performTokenRefresh(): Promise<string | null> {
   if (refreshPromise) return refreshPromise;
 
@@ -186,6 +189,9 @@ async function request<T>(
     !endpoint.startsWith("/auth/refresh")
   ) {
     const newToken = await performTokenRefresh();
+    if (!newToken && typeof window !== "undefined") {
+      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+    }
     if (newToken) {
       const retryHeaders: Record<string, string> = {
         ...headers,

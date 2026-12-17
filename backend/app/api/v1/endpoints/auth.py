@@ -198,7 +198,8 @@ async def change_password(
         )
 
     current_user.password_hash = hash_password(payload.new_password)
-    current_user.password_changed_at = datetime.now(timezone.utc)
+    # whole seconds, like the tokens' `iat`, so logging in again right away works
+    current_user.password_changed_at = datetime.now(timezone.utc).replace(microsecond=0)
     await db.commit()
     response.delete_cookie(key=_REFRESH_COOKIE, path="/api/v1/auth")
     return MessageResponse(message="Password updated successfully. Please log in again.")

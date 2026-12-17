@@ -4,7 +4,7 @@ import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { Lock, User, AlertCircle, Eye, EyeOff } from "lucide-react";
-import { useAuth } from "@/lib/auth-context";
+import { LOGOUT_REASON_KEY, useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui";
 
 export default function LoginPage() {
@@ -13,7 +13,21 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const { login, user } = useAuth();
+
+  // why the user was signed out (set by the auth context or the profile page), shown once
+  useEffect(() => {
+    try {
+      const reason = sessionStorage.getItem(LOGOUT_REASON_KEY);
+      if (reason) {
+        sessionStorage.removeItem(LOGOUT_REASON_KEY);
+        setNotice(reason);
+      }
+    } catch {
+      // ignore storage restrictions
+    }
+  }, []);
   const router = useRouter();
 
   useEffect(() => {
@@ -73,6 +87,12 @@ export default function LoginPage() {
 
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md px-4 sm:px-0">
         <div className="bg-white py-8 px-6 sm:px-10 border border-slate-200 rounded-lg shadow-xs">
+          {notice && !error && (
+            <div className="mb-5 p-3 rounded-md bg-amber-50 border border-amber-200 flex items-start gap-2.5 text-xs text-amber-900">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+              <span>{notice}</span>
+            </div>
+          )}
           {error && (
             <div className="mb-5 p-3 rounded-md bg-rose-50 border border-rose-200 flex items-start gap-2.5 text-xs text-rose-800">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />

@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { DashboardLayout } from "@/components/layout/dashboard-layout";
 import { Card, CardHeader, CardTitle, CardContent, Button, Badge } from "@/components/ui";
-import { useAuth } from "@/lib/auth-context";
+import { LOGOUT_REASON_KEY, useAuth } from "@/lib/auth-context";
 import { api, ApiError } from "@/lib/api";
 import { formatEmployeeId } from "@/lib/utils";
 
@@ -63,6 +63,11 @@ export default function ProfilePage() {
       setNewPassword("");
       setConfirmPassword("");
       setTimeout(() => {
+        try {
+          sessionStorage.setItem(LOGOUT_REASON_KEY, "Password changed. Log in with your new password.");
+        } catch {
+          // ignore storage restrictions
+        }
         void logout();
       }, 1000);
     } catch (err: unknown) {

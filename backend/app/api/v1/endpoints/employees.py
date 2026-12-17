@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import io
 import re
+from datetime import datetime, timezone
 from typing import Optional, Any
 
 from fastapi import APIRouter, Depends, Query, UploadFile, File, Form, HTTPException
@@ -20,6 +21,11 @@ from app.repositories.user_repo import UserRepository
 from app.schemas.user import UserCreate, UserRead, UserUpdate
 
 router = APIRouter(prefix="/employees", tags=["Employees"])
+
+
+def _password_changed_now() -> datetime:
+    # whole seconds: tokens carry `iat` in whole seconds, so a login right after the change still works
+    return datetime.now(timezone.utc).replace(microsecond=0)
 
 # Only a full Admin may create management accounts (Admin / Sub Admin),
 # change anyone into or out of those roles, or edit another management account.
@@ -340,6 +346,7 @@ async def bulk_upload_employees(
 
             if reset_existing_passwords:
                 existing_user.password_hash = hashed_default
+                existing_user.password_changed_at = _password_changed_now()
 
             await repo.update(existing_user)
             updated_count += 1
@@ -450,6 +457,8 @@ async def update_employee(
 
     if "password" in update_data:
         update_data["password_hash"] = hash_password(update_data.pop("password"))
+        # a new password signs this user out on every device
+        update_data["password_changed_at"] = _password_changed_now()
     for field, value in update_data.items():
         setattr(user, field, value)
     return await repo.update(user)

@@ -253,7 +253,7 @@ Computed in `DashboardService` (report summary & KPIs). Configurable in `/settin
 
 ### J. Authentication & Sessions
 * JWT access token (30 min) + refresh token (7 days, HttpOnly cookie). Access token accepted via `Authorization: Bearer` header or `access_token` cookie.
-* **Session invalidation on password change**: `users.password_changed_at` is set on change; any token whose `iat` predates it is rejected (401) → frontend auto-logs-out to `/login`.
+* **Session invalidation on password change**: `users.password_changed_at` (whole seconds, like the tokens' `iat`) is set when the user changes their own password (`POST /auth/change-password`), when an admin sets a new password (`PUT /employees/{id}` with `password`), and on bulk upload with password reset. Any access or refresh token whose `iat` predates it is rejected (401). Frontend: when a request gets 401 and the refresh also fails, `lib/api.ts` fires `SESSION_EXPIRED_EVENT`; `AuthProvider` then clears the user and sends a signed-in user to `/login` with a one-time notice (`LOGOUT_REASON_KEY` in sessionStorage), so other open devices leave on their next request. Tests: `backend/tests/test_password_sessions.py`.
 * Self-service **Change Password** (`POST /auth/change-password`) on `/profile` for all roles; admins reset passwords from `/employees`.
 
 ### K. Notices & Reminders

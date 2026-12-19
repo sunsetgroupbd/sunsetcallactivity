@@ -7,10 +7,10 @@ import { Skeleton } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getDhakaToday } from "@/lib/utils";
-import type { AppCallItem, AppEmployeeRow, AppReportResponse, AppUsageItem } from "@/types/app-activity";
+import type { AppCallItem, AppEmployeeRow, AppReportResponse } from "@/types/app-activity";
 
 const TITLE = "App Call Report";
-const SUBTITLE = "Calls and app usage sent by the Sunset phone app";
+const SUBTITLE = "Calls sent by the Sunset phone app";
 
 function dur(sec?: number | null): string {
   if (sec === null || sec === undefined) return "—";
@@ -46,7 +46,6 @@ function Health({ row }: { row: AppEmployeeRow }) {
   if (!d) return <span className="text-[11px] text-slate-400">No device</span>;
   const off: string[] = [];
   if (d.perm_call_log === false) off.push("Call log off");
-  if (d.perm_usage_access === false) off.push("Usage off");
   return (
     <div className="flex flex-wrap items-center gap-1">
       {off.length === 0 ? (
@@ -90,7 +89,6 @@ export default function AppCallReportPage() {
   const [today, setToday] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [tab, setTab] = useState<"calls" | "usage">("calls");
   const [search, setSearch] = useState("");
   const [data, setData] = useState<AppReportResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -99,7 +97,6 @@ export default function AppCallReportPage() {
   // Detail panel for one SIM
   const [selected, setSelected] = useState<AppEmployeeRow | null>(null);
   const [detailCalls, setDetailCalls] = useState<AppCallItem[] | null>(null);
-  const [detailUsage, setDetailUsage] = useState<AppUsageItem[] | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
 
   useEffect(() => {
@@ -127,45 +124,34 @@ export default function AppCallReportPage() {
     if (canAccess) load();
   }, [canAccess, load]);
 
-  // Reload details when the person, the tab or the dates change
+  // Reload the call list when the person or the dates change
   useEffect(() => {
     if (!selected || !from || !to) return;
     let cancelled = false;
     setDetailLoading(true);
-    const params = { sim_number: selected.sim_number, date_from: from, date_to: to };
-    const job =
-      tab === "calls"
-        ? api.appActivity.calls(params).then((r) => !cancelled && setDetailCalls(r.items))
-        : api.appActivity.usage(params).then((r) => !cancelled && setDetailUsage(r.items));
-    job
-      .catch(() => {
-        if (!cancelled) {
-          setDetailCalls(null);
-          setDetailUsage(null);
-        }
-      })
+    api.appActivity
+      .calls({ sim_number: selected.sim_number, date_from: from, date_to: to })
+      .then((r) => !cancelled && setDetailCalls(r.items))
+      .catch(() => !cancelled && setDetailCalls(null))
       .finally(() => !cancelled && setDetailLoading(false));
     return () => {
       cancelled = true;
     };
-  }, [selected, tab, from, to]);
+  }, [selected, from, to]);
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = data?.rows ?? [];
-    const filtered = q ? list.filter((r) => r.employee_name.toLowerCase().includes(q) || r.sim_number.includes(q) || String(r.employee_id ?? "") === q.replace(/^#/, "")) : list;
-    return tab === "usage" ? [...filtered].sort((a, b) => b.usage.total_sec - a.usage.total_sec) : filtered;
-  }, [data, search, tab]);
+    return q ? list.filter((r) => r.employee_name.toLowerCase().includes(q) || r.sim_number.includes(q) || String(r.employee_id ?? "") === q.replace(/^#/, "")) : list;
+  }, [data, search]);
 
   const totals = useMemo(() => {
-    const t = { outgoing: 0, connected: 0, talk: 0, missed: 0, usage: 0, social: 0 };
+    const t = { outgoing: 0, connected: 0, talk: 0, missed: 0 };
     for (const r of rows) {
       t.outgoing += r.calls.outgoing;
       t.connected += r.calls.connected;
       t.talk += r.calls.talk_sec;
       t.missed += r.calls.missed;
-      t.usage += r.usage.total_sec;
-      t.social += r.usage.total_sec - (r.usage.by_group.Other ?? 0);
     }
     return t;
   }, [rows]);
@@ -180,13 +166,11 @@ export default function AppCallReportPage() {
     ];
   }, [today]);
 
-  const groups = (data?.groups ?? []).filter((g) => g !== "Other");
-
   const removeData = async (r: AppEmployeeRow) => {
     const who = r.employee_id ? r.employee_name : `number 0${r.sim_number}`;
     if (
       !window.confirm(
-        `Delete ALL app data of ${who} (every date: calls, app usage and phone status)?\n\nThis cannot be undone. If the app is still installed, new data will appear after its next sync.`
+        `Delete ALL app data of ${who} (every date: calls and phone status)?\n\nThis cannot be undone. If the app is still installed, new data will appear after its next sync.`
       )
     )
       return;
@@ -205,7 +189,6 @@ export default function AppCallReportPage() {
 
   const open = (r: AppEmployeeRow) => {
     setDetailCalls(null);
-    setDetailUsage(null);
     setSelected((cur) => (cur?.sim_number === r.sim_number ? null : r));
   };
 
@@ -267,36 +250,18 @@ export default function AppCallReportPage() {
         <div className="p-3">
           <Skeleton className="h-24 w-full" />
         </div>
-      ) : tab === "calls" ? (
-        !detailCalls || detailCalls.length === 0 ? (
-          <div className="px-3 py-8 text-center text-xs text-slate-400">No calls in this period.</div>
-        ) : (
-          <ul className="max-h-[420px] divide-y divide-slate-100 overflow-y-auto">
-            {detailCalls.map((c, i) => (
-              <li key={`${c.started_at}-${i}`} className="flex items-center gap-2.5 px-3 py-2 text-xs">
-                {CALL_ICON[c.call_type]}
-                <span className="min-w-0 flex-1 truncate font-semibold text-slate-800">{c.phone_number || "Hidden number"}</span>
-                <span className="shrink-0 text-slate-500">{when(c.started_at)}</span>
-                <span className="w-16 shrink-0 text-right font-semibold tabular-nums text-slate-800">
-                  {c.call_type === "outgoing" || c.call_type === "incoming" ? dur(c.duration_sec) : c.call_type}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )
-      ) : !detailUsage || detailUsage.length === 0 ? (
-        <div className="px-3 py-8 text-center text-xs text-slate-400">No app usage in this period.</div>
+      ) : !detailCalls || detailCalls.length === 0 ? (
+        <div className="px-3 py-8 text-center text-xs text-slate-400">No calls in this period.</div>
       ) : (
         <ul className="max-h-[420px] divide-y divide-slate-100 overflow-y-auto">
-          {detailUsage.map((a) => (
-            <li key={a.package} className="flex items-center gap-2.5 px-3 py-2 text-xs">
-              <div className="min-w-0 flex-1">
-                <div className="truncate font-semibold text-slate-800">{a.app_name}</div>
-                <div className="truncate text-[11px] text-slate-400">
-                  {a.office_sec === null ? "Office split not available" : `Office ${dur(a.office_sec)} · Outside ${dur(a.outside_sec)}`}
-                </div>
-              </div>
-              <span className="w-16 shrink-0 text-right font-bold tabular-nums text-slate-900">{dur(a.total_sec)}</span>
+          {detailCalls.map((c, i) => (
+            <li key={`${c.started_at}-${i}`} className="flex items-center gap-2.5 px-3 py-2 text-xs">
+              {CALL_ICON[c.call_type]}
+              <span className="min-w-0 flex-1 truncate font-semibold text-slate-800">{c.phone_number || "Hidden number"}</span>
+              <span className="shrink-0 text-slate-500">{when(c.started_at)}</span>
+              <span className="w-16 shrink-0 text-right font-semibold tabular-nums text-slate-800">
+                {c.call_type === "outgoing" || c.call_type === "incoming" ? dur(c.duration_sec) : c.call_type}
+              </span>
             </li>
           ))}
         </ul>
@@ -374,38 +339,17 @@ export default function AppCallReportPage() {
             </button>
           </div>
 
-          {/* Tabs */}
-          <div className="inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5 text-xs font-bold">
-            {(["calls", "usage"] as const).map((t) => (
-              <button
-                key={t}
-                type="button"
-                onClick={() => setTab(t)}
-                className={`rounded-md px-4 py-1.5 ${tab === t ? "bg-white text-green-800 shadow-2xs" : "text-slate-600"}`}
-              >
-                {t === "calls" ? "Calls" : "App Usage"}
-              </button>
-            ))}
-          </div>
         </div>
 
         {error && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</div>}
 
         {/* Summary */}
-        {tab === "calls" ? (
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
-            <Stat label="Outgoing calls" value={String(totals.outgoing)} />
-            <Stat label="Connected" value={String(totals.connected)} />
-            <Stat label="Talk time" value={dur(totals.talk)} />
-            <Stat label="Missed" value={String(totals.missed)} />
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3">
-            <Stat label="Total app time" value={dur(totals.usage)} />
-            <Stat label="Social & video apps" value={dur(totals.social)} />
-            <Stat label="Office hours" value={data?.office_hours ?? "—"} />
-          </div>
-        )}
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
+          <Stat label="Outgoing calls" value={String(totals.outgoing)} />
+          <Stat label="Connected" value={String(totals.connected)} />
+          <Stat label="Talk time" value={dur(totals.talk)} />
+          <Stat label="Missed" value={String(totals.missed)} />
+        </div>
 
         {loading && !data ? (
           <Skeleton className="h-64 w-full" />
@@ -434,21 +378,12 @@ export default function AppCallReportPage() {
                         {r.employee_id ? <span className="ml-1.5 text-[11px] font-semibold text-slate-500">ID {r.employee_id}</span> : null}
                       </span>
                       <span className="shrink-0 text-sm font-bold text-green-800">
-                        {tab === "calls" ? dur(r.calls.talk_sec) : dur(r.usage.total_sec)}
+                        {dur(r.calls.talk_sec)}
                       </span>
                     </div>
-                    {tab === "calls" ? (
-                      <div className="mt-1 text-[11px] text-slate-600">
-                        {r.calls.outgoing} out · {r.calls.connected} connected · {r.calls.incoming} in · {r.calls.missed} missed
-                      </div>
-                    ) : (
-                      <div className="mt-1 text-[11px] text-slate-600">
-                        {groups
-                          .filter((g) => (r.usage.by_group[g] ?? 0) > 0)
-                          .map((g) => `${g} ${dur(r.usage.by_group[g])}`)
-                          .join(" · ") || "No social / video apps"}
-                      </div>
-                    )}
+                    <div className="mt-1 text-[11px] text-slate-600">
+                      {r.calls.outgoing} out · {r.calls.connected} connected · {r.calls.incoming} in · {r.calls.missed} missed
+                    </div>
                     <div className="mt-1.5">
                       <Health row={r} />
                     </div>
@@ -462,32 +397,16 @@ export default function AppCallReportPage() {
             <div className="hidden sm:block overflow-x-auto rounded-xl border border-slate-200 bg-white">
               <table className="w-full text-xs">
                 <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-500">
-                  {tab === "calls" ? (
-                    <tr>
-                      <th className="px-3 py-2 text-left">ID</th>
-                      <th className="px-3 py-2 text-left">Employee</th>
-                      <th className="px-3 py-2 text-right">Outgoing</th>
-                      <th className="px-3 py-2 text-right">Connected</th>
-                      <th className="px-3 py-2 text-right">Incoming</th>
-                      <th className="px-3 py-2 text-right">Missed</th>
-                      <th className="px-3 py-2 text-right">Talk time</th>
-                      <th className="px-3 py-2 text-left">Phone status · last sync</th>
-                    </tr>
-                  ) : (
-                    <tr>
-                      <th className="px-3 py-2 text-left">ID</th>
-                      <th className="px-3 py-2 text-left">Employee</th>
-                      {groups.map((g) => (
-                        <th key={g} className="px-3 py-2 text-right">
-                          {g}
-                        </th>
-                      ))}
-                      <th className="px-3 py-2 text-right">Other</th>
-                      <th className="px-3 py-2 text-right">Total</th>
-                      <th className="px-3 py-2 text-right">Office / Outside</th>
-                      <th className="px-3 py-2 text-left">Phone status · last sync</th>
-                    </tr>
-                  )}
+                  <tr>
+                    <th className="px-3 py-2 text-left">ID</th>
+                    <th className="px-3 py-2 text-left">Employee</th>
+                    <th className="px-3 py-2 text-right">Outgoing</th>
+                    <th className="px-3 py-2 text-right">Connected</th>
+                    <th className="px-3 py-2 text-right">Incoming</th>
+                    <th className="px-3 py-2 text-right">Missed</th>
+                    <th className="px-3 py-2 text-right">Talk time</th>
+                    <th className="px-3 py-2 text-left">Phone status · last sync</th>
+                  </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {rows.map((r) => {
@@ -500,34 +419,11 @@ export default function AppCallReportPage() {
                       >
                         <td className="px-3 py-2 tabular-nums text-slate-500">{r.employee_id ?? "—"}</td>
                         <td className="px-3 py-2 font-semibold text-slate-900">{r.employee_name}</td>
-                        {tab === "calls" ? (
-                          <>
-                            <td className="px-3 py-2 text-right tabular-nums">{r.calls.outgoing}</td>
-                            <td className="px-3 py-2 text-right tabular-nums">{r.calls.connected}</td>
-                            <td className="px-3 py-2 text-right tabular-nums">{r.calls.incoming}</td>
-                            <td className="px-3 py-2 text-right tabular-nums">{r.calls.missed}</td>
-                            <td className="px-3 py-2 text-right font-bold tabular-nums text-slate-900">{dur(r.calls.talk_sec)}</td>
-                          </>
-                        ) : (
-                          <>
-                            {groups.map((g) => (
-                              <td key={g} className="px-3 py-2 text-right tabular-nums">
-                                {r.usage.by_group[g] ? dur(r.usage.by_group[g]) : "—"}
-                              </td>
-                            ))}
-                            <td className="px-3 py-2 text-right tabular-nums">{dur(r.usage.by_group.Other ?? 0)}</td>
-                            <td className="px-3 py-2 text-right font-bold tabular-nums text-slate-900">{dur(r.usage.total_sec)}</td>
-                            <td className="px-3 py-2 text-right tabular-nums text-slate-600">
-                              {r.usage.office_sec === null ? (
-                                <span className="text-slate-400" title="The phone sent only daily totals">
-                                  n/a
-                                </span>
-                              ) : (
-                                `${dur(r.usage.office_sec)} / ${dur(r.usage.outside_sec)}`
-                              )}
-                            </td>
-                          </>
-                        )}
+                        <td className="px-3 py-2 text-right tabular-nums">{r.calls.outgoing}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{r.calls.connected}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{r.calls.incoming}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{r.calls.missed}</td>
+                        <td className="px-3 py-2 text-right font-bold tabular-nums text-slate-900">{dur(r.calls.talk_sec)}</td>
                         <td className="px-3 py-2">
                           <Health row={r} />
                         </td>
@@ -557,7 +453,7 @@ export default function AppCallReportPage() {
                 <li key={u.sim_number} className="flex flex-wrap items-center gap-x-3 text-xs text-slate-700">
                   <span className="font-bold tabular-nums">0{u.sim_number}</span>
                   <span>
-                    {u.calls.outgoing + u.calls.incoming} calls · {dur(u.usage.total_sec)} apps
+                    {u.calls.outgoing + u.calls.incoming} calls
                   </span>
                   <span className="text-slate-500">last seen {when(u.last_seen_at)}</span>
                   {canDelete && (

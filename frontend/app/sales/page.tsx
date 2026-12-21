@@ -1709,7 +1709,7 @@ function SalesVsCollectionContent() {
 
             {/* Customer Name(s) */}
             <div className="bg-slate-50/70 p-3 rounded-lg border border-slate-200 space-y-2.5">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-1">
                 <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider">
                   Customer Name(s)
                 </label>
@@ -1723,8 +1723,10 @@ function SalesVsCollectionContent() {
               <div className="space-y-2">
                 {formCustomerNames.map((name, idx) => (
                   <div key={idx} className="flex items-center gap-2">
-                    <span className="text-[11px] font-semibold text-slate-600 w-24 shrink-0">
-                      {idx === 0 ? "Customer 1:" : `Customer ${idx + 1} (Opt):`}
+                    {/* narrow label on phones so the name box keeps the room */}
+                    <span className="text-[11px] font-semibold text-slate-600 w-[4.5rem] sm:w-24 shrink-0">
+                      Customer {idx + 1}
+                      {idx > 0 && <span className="hidden sm:inline"> (Opt)</span>}:
                     </span>
                     <input
                       type="text"
@@ -1735,13 +1737,13 @@ function SalesVsCollectionContent() {
                       }
                       value={name}
                       onChange={(e) => handleCustomerNameChange(idx, e.target.value)}
-                      className="flex-1 border border-slate-300 rounded px-3 py-1.5 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:ring-1 focus:ring-green-600 focus:outline-none bg-white"
+                      className="min-w-0 flex-1 border border-slate-300 rounded px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:ring-1 focus:ring-green-600 focus:outline-none bg-white"
                     />
                     {idx > 0 && (
                       <button
                         type="button"
                         onClick={() => handleRemoveCustomer(idx)}
-                        className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors"
+                        className="shrink-0 p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors"
                         title={`Remove Customer ${idx + 1}`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />

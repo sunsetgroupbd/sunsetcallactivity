@@ -150,9 +150,12 @@ async def test_call_page_counts_calls_and_report_row(client: AsyncClient, no_com
 
 
 @pytest.mark.asyncio
-async def test_sync_endpoints_admin_only(client: AsyncClient, no_commit, admin_user, employee_user, monkeypatch):
+async def test_sync_endpoints_and_saved_token(
+    client: AsyncClient, no_commit, admin_user, employee_user, monkeypatch
+):
     eh = await emp_headers(client, employee_user)
     assert (await client.get("/api/v1/crm-assignments/status", headers=eh)).status_code == 403
+    assert (await client.put("/api/v1/crm-assignments/token", json={"token": "x" * 40}, headers=eh)).status_code == 403
 
     ah = await admin_headers(client, admin_user)
     monkeypatch.setattr(crm.settings, "SUNSET_CRM_JOB_ID", "")
@@ -163,13 +166,38 @@ async def test_sync_endpoints_admin_only(client: AsyncClient, no_commit, admin_u
     r = await client.post("/api/v1/crm-assignments/sync", headers=ah)
     assert r.json()["ok"] is False
 
-    async def fake_fetch():
+    # A token the CRM refuses is not saved
+    async def refuse(token):
+        raise crm.CrmError("The CRM did not accept this token.")
+
+    monkeypatch.setattr(crm, "check_token", refuse)
+    r = await client.put("/api/v1/crm-assignments/token", json={"token": "bad" * 10}, headers=ah)
+    assert r.status_code == 422
+    assert (await client.get("/api/v1/crm-assignments/status", headers=ah)).json()["configured"] is False
+
+    used = []
+
+    async def accept(token):
+        return None
+
+    async def fake_fetch(token=None):
+        used.append(token)
         return [_item("d1", employee_user.id)]
 
-    monkeypatch.setattr(crm.settings, "SUNSET_CRM_TOKEN", "test-token")
+    monkeypatch.setattr(crm, "check_token", accept)
     monkeypatch.setattr(crm, "fetch_new_assignment_leads", fake_fetch)
-    r = await client.post("/api/v1/crm-assignments/sync", headers=ah)
-    out = r.json()
-    assert out["ok"] is True and out["created"] == 1
+    r = await client.put("/api/v1/crm-assignments/token", json={"token": "Bearer " + "t" * 40}, headers=ah)
+    assert r.status_code == 200 and r.json()["created"] == 1
+    assert used == ["t" * 40]
+
     r = await client.get("/api/v1/crm-assignments/status", headers=ah)
-    assert r.json()["last"]["created"] == 1
+    body = r.json()
+    assert body["configured"] is True and body["connected_by"] == "settings"
+    assert body["last"]["created"] == 1
+    assert "t" * 40 not in r.text  # never sent back
+    # The general settings API does not show it either
+    r = await client.get("/api/v1/settings", headers=eh)
+    assert "t" * 40 not in r.text
+
+    assert (await client.delete("/api/v1/crm-assignments/token", headers=ah)).status_code == 200
+    assert (await client.get("/api/v1/crm-assignments/status", headers=ah)).json()["configured"] is False

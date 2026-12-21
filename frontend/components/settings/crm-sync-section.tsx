@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Inbox, RefreshCw } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Inbox, KeyRound, RefreshCw } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
@@ -17,9 +17,12 @@ const timeFmt = new Intl.DateTimeFormat("en-GB", {
 
 /** Settings → CRM New Assignment: when the server last pulled leads, and leads it could not match. */
 export function CrmSyncSection() {
-  const { isAdmin } = useAuth();
+  const { isAdmin, canDelete } = useAuth();
   const [status, setStatus] = useState<CrmSyncStatus | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [tokenOpen, setTokenOpen] = useState(false);
+  const [token, setToken] = useState("");
+  const [savingToken, setSavingToken] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -48,6 +51,72 @@ export function CrmSyncSection() {
       setSyncing(false);
     }
   };
+
+  const connect = async () => {
+    if (!token.trim()) return;
+    setSavingToken(true);
+    setError(null);
+    try {
+      const out = await api.crmAssignments.saveToken(token.trim());
+      setToken("");
+      setTokenOpen(false);
+      setStatus((s) => (s ? { ...s, configured: true, connected_by: "settings", last: out } : s));
+      load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not save the token.");
+    } finally {
+      setSavingToken(false);
+    }
+  };
+
+  const disconnect = async () => {
+    if (!window.confirm("Disconnect the CRM? New Assignment leads stop coming until a token is saved again.")) return;
+    setError(null);
+    try {
+      await api.crmAssignments.removeToken();
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not remove the token.");
+    }
+  };
+
+  // Paste box for the CRM bearer token (full admin only); the saved token is never shown
+  const tokenForm = (
+    <div className="space-y-2">
+      <input
+        type="password"
+        value={token}
+        onChange={(e) => setToken(e.target.value)}
+        placeholder="Paste the CRM token"
+        autoComplete="off"
+        className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 font-mono text-xs text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+      />
+      <div className="flex gap-2">
+        <button
+          type="button"
+          onClick={connect}
+          disabled={savingToken || !token.trim()}
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+        >
+          <KeyRound className="h-3.5 w-3.5" />
+          {savingToken ? "Checking…" : "Save & connect"}
+        </button>
+        {status?.configured && (
+          <button
+            type="button"
+            onClick={() => {
+              setTokenOpen(false);
+              setToken("");
+            }}
+            className="h-9 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Cancel
+          </button>
+        )}
+      </div>
+      <p className="text-[11px] text-slate-500">The CRM checks the token first. It is kept on the server and never shown again.</p>
+    </div>
+  );
 
   const last: CrmSyncResult | null = status?.last ?? null;
   const unmatched = last?.unmatched ?? [];
@@ -78,15 +147,27 @@ export function CrmSyncSection() {
         {error && <div className="rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-700">{error}</div>}
 
         {status && !status.configured ? (
-          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-            Not connected. Add <span className="font-mono">SUNSET_CRM_JOB_ID</span> and{" "}
-            <span className="font-mono">SUNSET_CRM_PASSWORD</span> to the server&apos;s .env and restart the backend.
+          <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50/60 p-3">
+            <div className="text-xs font-semibold text-amber-900">Not connected to the CRM.</div>
+            {canDelete ? tokenForm : <div className="text-xs text-amber-800">Ask the administrator to connect it.</div>}
           </div>
         ) : status ? (
           <>
-            <div className="text-xs text-slate-600">
-              Automatic sync: {status.every_minutes > 0 ? `every ${status.every_minutes} min` : "off"}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
+              <span className="font-semibold text-emerald-700">Connected</span>
+              <span>Automatic sync: {status.every_minutes > 0 ? `every ${status.every_minutes} min` : "off"}</span>
+              {canDelete && status.connected_by === "settings" && !tokenOpen && (
+                <span className="flex gap-3">
+                  <button type="button" onClick={() => setTokenOpen(true)} className="font-semibold text-slate-700 underline">
+                    Change token
+                  </button>
+                  <button type="button" onClick={disconnect} className="font-semibold text-rose-700 underline">
+                    Disconnect
+                  </button>
+                </span>
+              )}
             </div>
+            {tokenOpen && tokenForm}
             {!last ? (
               <div className="text-xs text-slate-400">No sync yet since the server started.</div>
             ) : last.ok ? (

@@ -5,6 +5,10 @@ The CRM assigns a lead to a sales executive (SR). Every few minutes this server
 reads GET /api/v1/crm/leads/new-assignment and puts each lead on that
 executive's Call page, in the "New Assignment" category with stage "new".
 
+Connection: an admin pastes the CRM token in Settings (saved in
+integration_secrets, never shown again). A CRM Job ID + password in the
+server .env also works; then the server logs in by itself.
+
 Matching: the lead's `assigned_sr_job_id` is the employee's Employee ID here.
 A lead whose Job ID matches no active employee is not saved; admins see it in
 Settings as "unmatched" and it is tried again on the next sync.
@@ -24,6 +28,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.models.integration_secret import IntegrationSecret
 from app.models.lead import Lead
 from app.models.user import User
 from app.repositories.report_repo import ReportRepository
@@ -35,6 +40,7 @@ logger = logging.getLogger("uvicorn.error")
 
 SOURCE = "new_assignment"
 STAGE_NEW = "new"
+SECRET_NAME = "sunset_crm_token"
 PAGE_SIZE = 200
 MAX_PAGES = 50
 
@@ -48,8 +54,39 @@ class CrmError(Exception):
     pass
 
 
-def is_configured() -> bool:
-    return bool(settings.SUNSET_CRM_TOKEN or (settings.SUNSET_CRM_JOB_ID and settings.SUNSET_CRM_PASSWORD))
+def _env_login() -> bool:
+    return bool(settings.SUNSET_CRM_JOB_ID and settings.SUNSET_CRM_PASSWORD)
+
+
+async def saved_token(db: AsyncSession) -> Optional[str]:
+    row = await db.get(IntegrationSecret, SECRET_NAME)
+    return row.value if row and row.value else None
+
+
+async def connection(db: AsyncSession) -> Optional[str]:
+    """How the server reaches the CRM: "settings" (saved token), "server" (.env), or None."""
+    if await saved_token(db):
+        return "settings"
+    if settings.SUNSET_CRM_TOKEN or _env_login():
+        return "server"
+    return None
+
+
+async def save_token(db: AsyncSession, token: str, user_id: int) -> None:
+    row = await db.get(IntegrationSecret, SECRET_NAME)
+    if row:
+        row.value = token
+        row.updated_by_id = user_id
+    else:
+        db.add(IntegrationSecret(name=SECRET_NAME, value=token, updated_by_id=user_id))
+    await db.commit()
+
+
+async def remove_token(db: AsyncSession) -> None:
+    row = await db.get(IntegrationSecret, SECRET_NAME)
+    if row:
+        await db.delete(row)
+        await db.commit()
 
 
 def last_result() -> Optional[Dict[str, Any]]:
@@ -83,7 +120,7 @@ async def _get_token(client: httpx.AsyncClient, force: bool = False) -> str:
     if not (settings.SUNSET_CRM_JOB_ID and settings.SUNSET_CRM_PASSWORD):
         if settings.SUNSET_CRM_TOKEN:
             return settings.SUNSET_CRM_TOKEN
-        raise CrmError("CRM login is not set up on the server.")
+        raise CrmError("The CRM is not connected. Save the CRM token in Settings.")
     if not force and _token and time.time() < _token_exp - 60:
         return _token
     res = await client.post(
@@ -100,22 +137,40 @@ async def _get_token(client: httpx.AsyncClient, force: bool = False) -> str:
     return token
 
 
-async def fetch_new_assignment_leads() -> List[Dict[str, Any]]:
-    """Every lead in the CRM's New Assignment stage (all pages)."""
+def _client() -> httpx.AsyncClient:
+    return httpx.AsyncClient(base_url=settings.SUNSET_CRM_URL.rstrip("/"), timeout=httpx.Timeout(60.0, connect=15.0))
+
+
+async def check_token(token: str) -> None:
+    """Raise CrmError unless the CRM accepts this token for the New Assignment list."""
+    async with _client() as client:
+        res = await client.get(
+            "/api/v1/crm/leads/new-assignment",
+            params={"page": 1, "page_size": 1},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+    if res.status_code in (401, 403):
+        raise CrmError("The CRM did not accept this token.")
+    if res.status_code != 200:
+        raise CrmError(f"The CRM did not answer ({res.status_code}). Try again.")
+
+
+async def fetch_new_assignment_leads(token: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Every lead in the CRM's New Assignment stage (all pages). token = the one saved in Settings."""
     items: List[Dict[str, Any]] = []
-    async with httpx.AsyncClient(
-        base_url=settings.SUNSET_CRM_URL.rstrip("/"), timeout=httpx.Timeout(60.0, connect=15.0)
-    ) as client:
-        token = await _get_token(client)
+    async with _client() as client:
+        token = token or await _get_token(client)
         page = 1
         while page <= MAX_PAGES:
             params = {"page": page, "page_size": PAGE_SIZE, "order": "asc"}
             res = await client.get(
                 "/api/v1/crm/leads/new-assignment", params=params, headers={"Authorization": f"Bearer {token}"}
             )
-            if res.status_code == 401 and settings.SUNSET_CRM_JOB_ID:
+            if res.status_code == 401 and _env_login() and token == _token:
                 token = await _get_token(client, force=True)
                 continue
+            if res.status_code in (401, 403):
+                raise CrmError("The CRM did not accept the token. Save a new token in Settings.")
             if res.status_code != 200:
                 raise CrmError(f"CRM did not send the leads ({res.status_code}).")
             body = res.json()
@@ -234,7 +289,7 @@ async def run_sync(db: AsyncSession) -> Dict[str, Any]:
     async with _lock:
         started = datetime.now(timezone.utc)
         try:
-            items = await fetch_new_assignment_leads()
+            items = await fetch_new_assignment_leads(await saved_token(db))
             out = await save_leads(db, items)
             out["ok"] = True
             out["error"] = None
@@ -251,14 +306,14 @@ async def run_sync(db: AsyncSession) -> Dict[str, Any]:
 
 
 async def sync_loop() -> None:
-    """Background task started with the app (when CRM login is set and SUNSET_CRM_SYNC_MINUTES > 0)."""
+    """Background task started with the app (SUNSET_CRM_SYNC_MINUTES > 0); does nothing until the CRM is connected."""
     from app.db.session import AsyncSessionFactory
 
     await asyncio.sleep(20)
     while True:
         try:
             async with AsyncSessionFactory() as db:
-                out = await run_sync(db)
+                out = await run_sync(db) if await connection(db) else {"ok": True}
             if not out.get("ok"):
                 logger.warning("CRM New Assignment sync: %s", out.get("error"))
         except Exception:

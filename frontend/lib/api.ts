@@ -1514,6 +1514,12 @@ export const api = {
     status: async (): Promise<CrmSyncStatus> => request<CrmSyncStatus>("/crm-assignments/status"),
     syncNow: async (): Promise<CrmSyncResult> =>
       request<CrmSyncResult>("/crm-assignments/sync", { method: "POST" }),
+    /** Full admin: checks the token with the CRM, saves it, then syncs once */
+    saveToken: async (token: string): Promise<CrmSyncResult> =>
+      request<CrmSyncResult>("/crm-assignments/token", { method: "PUT", body: JSON.stringify({ token }) }),
+    removeToken: async (): Promise<void> => {
+      await request("/crm-assignments/token", { method: "DELETE" });
+    },
   },
 
   fairs: {

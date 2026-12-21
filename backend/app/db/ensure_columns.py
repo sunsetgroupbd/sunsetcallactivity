@@ -721,3 +721,16 @@ async def ensure_schema_updates(engine: AsyncEngine, is_sqlite: bool) -> None:
             await conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_leads_crm_lead_id ON leads(crm_lead_id)"))
     except Exception as e:
         logger.warning("Could not ensure leads CRM columns: %s", e)
+
+    # Tokens for outside services (Sunset CRM), saved from Settings
+    try:
+        from app.models.integration_secret import IntegrationSecret
+
+        async with engine.begin() as conn:
+            await conn.run_sync(
+                lambda sync_conn: IntegrationSecret.metadata.create_all(
+                    sync_conn, tables=[IntegrationSecret.__table__], checkfirst=True
+                )
+            )
+    except Exception as e:
+        logger.warning("Could not ensure integration_secrets table: %s", e)

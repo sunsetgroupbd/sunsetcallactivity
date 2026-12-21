@@ -20,6 +20,8 @@ export interface CrmSyncResult {
 
 export interface CrmSyncStatus {
   configured: boolean;
+  /** "settings" = token saved on the Settings page, "server" = set in the server .env */
+  connected_by: "settings" | "server" | null;
   every_minutes: number;
   last: CrmSyncResult | null;
 }

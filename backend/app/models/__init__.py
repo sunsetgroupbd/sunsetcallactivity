@@ -12,6 +12,7 @@ from app.models.notice import Notice, NoticeType, NoticeStatus, NoticePriority
 from app.models.milestone_checkpoint import MilestoneCheckpoint
 from app.models.team import Team
 from app.models.fair import Fair
+from app.models.integration_secret import IntegrationSecret
 from app.models.lead import Lead, LeadCallLog
 from app.models.outdoor_visit import OutdoorVisitLog
 from app.models.crm_lead_index import CrmPhoneIndex

@@ -38,7 +38,7 @@ async def lifespan(app: FastAPI):
     sync_task = None
     from app.services import crm_assignment_service
 
-    if crm_assignment_service.is_configured() and settings.SUNSET_CRM_SYNC_MINUTES > 0:
+    if settings.SUNSET_CRM_SYNC_MINUTES > 0:
         sync_task = asyncio.create_task(crm_assignment_service.sync_loop())
     yield
     if sync_task:

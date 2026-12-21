@@ -1,17 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import {
-  Calendar,
-  ArrowUpRight,
-  CheckCircle2,
-  Flame,
-  TrendingUp,
-  Download,
-  ZoomIn,
-  ZoomOut,
-  RotateCcw,
-} from "lucide-react";
+import { AlertTriangle, CheckCircle2, Download, TrendingUp } from "lucide-react";
 import { Card, CardContent, Skeleton } from "@/components/ui";
 import { FinancialTrendResponse } from "@/types";
 import { api } from "@/lib/api";
@@ -23,14 +13,26 @@ interface FinancialChartsProps {
   employeeId?: number | "all";
 }
 
+/** ৳ in lakh / crore so big amounts read at a glance (৳ 6.80 Cr, ৳ 12.5 L); small ones stay exact */
+function compactBDT(n: number): string {
+  const a = Math.abs(n);
+  if (a >= 1e7) return `৳ ${(n / 1e7).toFixed(2)} Cr`;
+  if (a >= 1e5) return `৳ ${(n / 1e5).toFixed(a >= 1e6 ? 1 : 2)} L`;
+  return formatBDT(n);
+}
+
+/** Cash received as a share of promises; nothing promised = "—" */
+function cashVsPromise(cash: number, promised: number): string {
+  return promised > 0 ? `${Math.round((cash / promised) * 100)}%` : "—";
+}
+
 export function FinancialCharts({ startDate, endDate, employeeId }: FinancialChartsProps) {
   const [data, setData] = useState<FinancialTrendResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
-  // Zoom & Filter state for Collections vs. Commitments
-  const [zoomLevel, setZoomLevel] = useState<number>(1);
+  // 7D / 14D / All for Collections vs Commitments
   const [timeWindow, setTimeWindow] = useState<"all" | "14d" | "7d">("all");
 
   // PNG download states & DOM refs
@@ -38,12 +40,6 @@ export function FinancialCharts({ startDate, endDate, employeeId }: FinancialCha
   const [downloadingPace, setDownloadingPace] = useState(false);
   const collectionsSvgRef = useRef<SVGSVGElement | null>(null);
   const paceGaugeSvgRef = useRef<SVGSVGElement | null>(null);
-  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
-
-  // Drag-to-scroll interaction when zoomed
-  const [isDragging, setIsDragging] = useState(false);
-  const [startX, setStartX] = useState(0);
-  const [scrollLeft, setScrollLeft] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -124,66 +120,29 @@ export function FinancialCharts({ startDate, endDate, employeeId }: FinancialCha
   const arcCircumference = Math.PI * arcRadius;
   const filledDashoffset = arcCircumference * (1 - gaugePercent / 100);
 
-  const getPaceBadge = (status?: string, pacePct?: number) => {
+  const getPaceBadge = (status?: string) => {
     if (status === "ahead_of_pace") {
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
-          <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" /> Ahead ({pacePct}%)
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700">
+          <CheckCircle2 className="w-3 h-3" /> Ahead of pace
         </span>
       );
     }
     if (status === "on_pace") {
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-teal-100 text-teal-800 border border-teal-300">
-          <TrendingUp className="w-3 h-3 text-teal-600 shrink-0" /> On Target ({pacePct}%)
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-teal-50 text-teal-700">
+          <TrendingUp className="w-3 h-3" /> On pace
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-300">
-        <Flame className="w-3 h-3 text-rose-500 shrink-0" /> Behind ({pacePct}%)
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700">
+        <AlertTriangle className="w-3 h-3" /> Behind pace
       </span>
     );
   };
 
-  // Zoom handlers
-  const handleZoomIn = () => {
-    setZoomLevel((prev) => Math.min(2.5, Number((prev + 0.25).toFixed(2))));
-  };
-
-  const handleZoomOut = () => {
-    setZoomLevel((prev) => Math.max(1, Number((prev - 0.25).toFixed(2))));
-  };
-
-  const handleResetZoom = () => {
-    setZoomLevel(1);
-    setTimeWindow("all");
-    setHoveredIndex(null);
-  };
-
-  // Mouse pan handlers for horizontal drag
-  const handleMouseDown = (e: React.MouseEvent) => {
-    if (zoomLevel <= 1 || !scrollContainerRef.current) return;
-    setIsDragging(true);
-    setStartX(e.pageX - scrollContainerRef.current.offsetLeft);
-    setScrollLeft(scrollContainerRef.current.scrollLeft);
-  };
-
-  const handleMouseLeaveOrUp = () => {
-    setIsDragging(false);
-  };
-
-  const handleMouseMove = (e: React.MouseEvent) => {
-    if (!isDragging || !scrollContainerRef.current) return;
-    e.preventDefault();
-    const x = e.pageX - scrollContainerRef.current.offsetLeft;
-    const walk = (x - startX) * 1.5;
-    scrollContainerRef.current.scrollLeft = scrollLeft - walk;
-  };
-
-  // Dynamic Chart Width based on zoom level
-  const baseWidth = 600;
-  const chartWidth = Math.round(baseWidth * zoomLevel);
+  const chartWidth = 600;
   const chartHeight = 195;
 
   // ── PNG Download: Collections vs Commitments ─────────────────────────────
@@ -299,7 +258,7 @@ export function FinancialCharts({ startDate, endDate, employeeId }: FinancialCha
       const convRate =
         data.total_commitments_bdt > 0
           ? `${Math.round((data.total_actual_collection_bdt / data.total_commitments_bdt) * 100)}%`
-          : "100% Cash";
+          : "—";
       ctx.fillText(convRate, 860, 655);
 
       // Watermark
@@ -498,571 +457,369 @@ export function FinancialCharts({ startDate, endDate, employeeId }: FinancialCha
     }
   };
 
+  const hasData = !loading && !error && !!data;
+  const mtd = data?.month_to_date_collected_bdt ?? 0;
+  const tone =
+    data?.pace_status === "ahead_of_pace" ? "#059669" : data?.pace_status === "on_pace" ? "#0d9488" : "#e11d48";
+  const hovered = hoveredIndex !== null ? trendPoints[hoveredIndex] : null;
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
-      {/* ── 1. Monthly Target Pace Tile (4 cols) ───────────────────────── */}
-      <Card className="lg:col-span-4 border border-slate-300 shadow-2xs flex flex-col justify-between bg-white rounded-xl overflow-hidden">
-        <div>
-          {/* Header with Title + Pace Badge + PNG Download */}
-          <div className="bg-emerald-900 text-white px-3.5 py-2.5 sm:px-4 sm:py-3 border-b border-emerald-800 flex items-center justify-between">
-            <h3 className="text-xs sm:text-sm font-bold text-white">
-              Monthly Target Pace
-            </h3>
-            <div className="flex items-center gap-1.5">
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-800/90 text-emerald-200 border border-emerald-700">
-                {data ? `${data.monthly_pace_pct}% Goal` : "Pace"}
-              </span>
-              <button
-                onClick={handleDownloadPacePng}
-                disabled={downloadingPace || loading || !data}
-                title="Download Monthly Pace chart as high-resolution PNG image"
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-800/90 hover:bg-emerald-700 text-emerald-100 hover:text-white border border-emerald-700 text-[11px] font-semibold transition-colors disabled:opacity-40 cursor-pointer"
-              >
-                <Download className="w-3 h-3 text-emerald-300 shrink-0" />
-                <span className="hidden sm:inline">PNG</span>
-              </button>
+      {/* ── 1. Monthly target pace ─────────────────────────────────────────── */}
+      <Card className="lg:col-span-4 border border-slate-200 shadow-2xs bg-white rounded-xl overflow-hidden">
+        <CardHeaderBar
+          title="Monthly Target"
+          subtitle="Collections this month"
+          onDownload={handleDownloadPacePng}
+          downloading={downloadingPace}
+          disabled={!hasData}
+        />
+
+        <CardContent className="px-4 pb-4 pt-1">
+          {loading ? (
+            <div className="py-6 space-y-3">
+              <Skeleton className="h-24 w-24 rounded-full mx-auto" />
+              <Skeleton className="h-4 w-36 mx-auto" />
+              <Skeleton className="h-14 w-full" />
             </div>
-          </div>
-
-          <CardContent className="p-3 sm:p-4 space-y-3.5">
-            {loading ? (
-              <div className="py-6 space-y-3">
-                <Skeleton className="h-24 w-24 rounded-full mx-auto" />
-                <Skeleton className="h-4 w-36 mx-auto" />
-                <Skeleton className="h-14 w-full" />
+          ) : error ? (
+            <div className="py-6 text-center text-xs text-rose-600 font-medium">{error}</div>
+          ) : !data ? null : (
+            <div className="space-y-4">
+              {/* Collected so far, out of the target */}
+              <div>
+                <div
+                  className="text-2xl font-bold text-slate-900 tracking-tight tabular-nums"
+                  title={formatBDT(mtd)}
+                >
+                  {compactBDT(mtd)}
+                </div>
+                <div className="text-xs text-slate-500" title={formatBDT(data.monthly_target_bdt)}>
+                  of {compactBDT(data.monthly_target_bdt)} target
+                </div>
               </div>
-            ) : error ? (
-              <div className="py-6 text-center text-xs text-rose-500 font-medium">{error}</div>
-            ) : !data ? null : (
-              <>
-                {/* Big Number KPI Callout */}
-                <div className="text-center pt-0.5">
-                  <div className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-                    {formatBDT(data.month_to_date_collected_bdt)}
-                  </div>
-                  <div className="text-[11px] sm:text-xs text-slate-500 font-medium mt-0.5 truncate">
-                    MTD Collections &bull; Target:{" "}
-                    <span className="font-bold text-slate-700">
-                      {formatBDT(data.monthly_target_bdt)}
-                    </span>
-                  </div>
-                </div>
 
-                {/* Speedometer Gauge */}
-                <div className="relative flex flex-col items-center justify-center -my-1">
-                  <svg
-                    ref={paceGaugeSvgRef}
-                    viewBox="0 0 180 95"
-                    className="w-40 sm:w-44 overflow-visible"
-                  >
-                    {/* Background Arc */}
-                    <path
-                      d="M 22 88 A 68 68 0 0 1 158 88"
-                      fill="none"
-                      stroke="#e2e8f0"
-                      strokeWidth="15"
-                      strokeLinecap="round"
-                    />
-
-                    {/* Progress Arc */}
-                    <path
-                      d="M 22 88 A 68 68 0 0 1 158 88"
-                      fill="none"
-                      stroke={
-                        data.pace_status === "ahead_of_pace"
-                          ? "#059669"
-                          : data.pace_status === "on_pace"
-                          ? "#0d9488"
-                          : "#e11d48"
-                      }
-                      strokeWidth="15"
-                      strokeLinecap="round"
-                      strokeDasharray={arcCircumference}
-                      strokeDashoffset={filledDashoffset}
-                      className="transition-all duration-700 ease-out"
-                    />
-
-                    {/* Expected Pace Target Marker on Arc */}
-                    {expectedGaugePercent > 0 && expectedGaugePercent < 100 && (() => {
-                      const angle = (expectedGaugePercent * Math.PI) / 100;
-                      const x1 = 90 - 58 * Math.cos(angle);
-                      const y1 = 88 - 58 * Math.sin(angle);
-                      const x2 = 90 - 78 * Math.cos(angle);
-                      const y2 = 88 - 78 * Math.sin(angle);
-                      return (
-                        <line
-                          x1={x1}
-                          y1={y1}
-                          x2={x2}
-                          y2={y2}
-                          stroke="#0f172a"
-                          strokeWidth="3"
-                          strokeLinecap="round"
-                        />
-                      );
-                    })()}
-                  </svg>
-
-                  {/* Centered % in Gauge */}
-                  <div className="absolute top-8 flex flex-col items-center text-center z-10 pointer-events-none">
-                    <span className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight leading-none">
-                      {data.monthly_pace_pct}%
-                    </span>
-                    <span className="text-[9px] text-slate-500 font-bold uppercase tracking-wider mt-0.5">
-                      Achieved
-                    </span>
-                  </div>
-
-                  <div className="mt-1 flex items-center justify-center">
-                    {getPaceBadge(data.pace_status, data.monthly_pace_pct)}
-                  </div>
-                </div>
-
-                {/* Month Progress Indicator */}
-                <div className="bg-slate-50 border border-slate-200/90 rounded-lg p-2.5 space-y-1.5 text-xs">
-                  <div className="flex items-center justify-between font-semibold">
-                    <span className="text-slate-700 flex items-center gap-1 text-[11px]">
-                      <Calendar className="w-3 h-3 text-slate-500" />
-                      Day {data.days_elapsed} of {data.days_in_month}
-                    </span>
-                    <span className="text-slate-600 font-bold text-[11px]">
-                      {data.days_remaining} days left
-                    </span>
-                  </div>
-
-                  <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-slate-800 rounded-full"
-                      style={{ width: `${Math.min(100, data.expected_pace_pct)}%` }}
-                    />
-                  </div>
-                  <div className="flex justify-between text-[10px] text-slate-500 font-medium">
-                    <span>Month Elapsed: {data.expected_pace_pct}%</span>
-                    <span>Expected: {data.expected_pace_pct}%</span>
-                  </div>
-                </div>
-
-                {/* Metric Tiles */}
-                <div className="grid grid-cols-2 gap-2 text-xs">
-                  <div className="p-2 sm:p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-                    <span className="text-[10px] font-bold text-slate-600 uppercase tracking-wider block mb-0.5">
-                      Current Rate
-                    </span>
-                    <div className="font-extrabold text-slate-900 truncate text-xs sm:text-[13px]">
-                      {formatBDT(data.daily_current_run_rate_bdt)}
-                      <span className="text-[10px] text-slate-500 font-normal"> /day</span>
-                    </div>
-                  </div>
-
-                  <div className="p-2 sm:p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-                    <span className="text-[10px] font-bold text-slate-600 uppercase tracking-wider block mb-0.5">
-                      Required Rate
-                    </span>
-                    <div className="font-extrabold text-slate-900 truncate text-xs sm:text-[13px]">
-                      {formatBDT(data.daily_run_rate_needed_bdt)}
-                      <span className="text-[10px] text-slate-500 font-normal"> /day</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Projected Finish Tile */}
-                <div className="p-2 sm:p-2.5 rounded-lg bg-slate-100 border border-slate-200 text-xs flex items-center justify-between">
-                  <span className="font-semibold text-slate-700 flex items-center gap-1 text-[11px]">
-                    <ArrowUpRight className="w-3.5 h-3.5 text-blue-700 shrink-0" />
-                    Forecast:
+              {/* Gauge: filled = achieved, tick = where we should be today */}
+              <div className="relative flex flex-col items-center">
+                <svg ref={paceGaugeSvgRef} viewBox="0 0 180 95" className="w-44 overflow-visible">
+                  <path
+                    d="M 22 88 A 68 68 0 0 1 158 88"
+                    fill="none"
+                    stroke="#e2e8f0"
+                    strokeWidth="13"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M 22 88 A 68 68 0 0 1 158 88"
+                    fill="none"
+                    stroke={tone}
+                    strokeWidth="13"
+                    strokeLinecap="round"
+                    strokeDasharray={arcCircumference}
+                    strokeDashoffset={filledDashoffset}
+                    className="transition-all duration-700 ease-out"
+                  />
+                  {expectedGaugePercent > 0 && expectedGaugePercent < 100 && (() => {
+                    const angle = (expectedGaugePercent * Math.PI) / 100;
+                    return (
+                      <line
+                        x1={90 - 59 * Math.cos(angle)}
+                        y1={88 - 59 * Math.sin(angle)}
+                        x2={90 - 77 * Math.cos(angle)}
+                        y2={88 - 77 * Math.sin(angle)}
+                        stroke="#0f172a"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                      />
+                    );
+                  })()}
+                </svg>
+                <div className="absolute top-9 flex flex-col items-center pointer-events-none">
+                  <span className="text-2xl font-bold text-slate-900 leading-none tabular-nums">
+                    {data.monthly_pace_pct}%
                   </span>
-                  <span className="font-extrabold text-slate-900 text-xs truncate">
-                    {formatBDT(data.projected_month_end_bdt)}{" "}
-                    <span className="text-[10px] text-slate-600 font-medium">
-                      ({data.projected_achievement_pct}%)
-                    </span>
-                  </span>
+                  <span className="text-[10px] text-slate-500 font-medium mt-1">achieved</span>
                 </div>
-              </>
-            )}
-          </CardContent>
-        </div>
+                <div className="mt-2 flex flex-col items-center gap-1 text-center">
+                  {mtd > 0 ? (
+                    <>
+                      {getPaceBadge(data.pace_status)}
+                      <span className="text-[11px] text-slate-500">
+                        Expected by today: <b className="text-slate-700">{data.expected_pace_pct}%</b>
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-[11px] text-slate-500">No collections recorded this month yet.</span>
+                  )}
+                </div>
+              </div>
+
+              {/* Days */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] text-slate-600">
+                  <span>
+                    Day <b className="text-slate-800">{data.days_elapsed}</b> of {data.days_in_month}
+                  </span>
+                  <span>{data.days_remaining} days left</span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                  <div className="h-full rounded-full bg-slate-400" style={{ width: `${Math.min(100, data.expected_pace_pct)}%` }} />
+                </div>
+              </div>
+
+              {/* Rates and forecast */}
+              <div className="grid grid-cols-3 divide-x divide-slate-200 rounded-lg border border-slate-200">
+                <Stat label="Daily average" value={data.daily_current_run_rate_bdt} />
+                <Stat label="Needed / day" value={data.daily_run_rate_needed_bdt} />
+                <Stat label="Month-end" value={data.projected_month_end_bdt} note={`${data.projected_achievement_pct}% of target`} />
+              </div>
+            </div>
+          )}
+        </CardContent>
       </Card>
 
-      {/* ── 2. Collections vs. Commitments Chart (8 cols) ───────────────── */}
-      <Card className="lg:col-span-8 border border-slate-300 shadow-2xs flex flex-col justify-between bg-white rounded-xl overflow-hidden">
-        <div>
-          {/* Header with Title + Controls (Presets, Zoom, Reset, PNG) */}
-          <div className="bg-emerald-900 text-white px-3.5 py-2.5 sm:px-4 sm:py-3 border-b border-emerald-800 flex flex-wrap items-center justify-between gap-2.5">
-            <h3 className="text-xs sm:text-sm font-bold text-white">
-              Collections vs. Commitments
-            </h3>
-
-            {/* Interactive Actions Group: Presets, Zoom Controls, PNG Download */}
-            <div className="flex items-center gap-2 flex-wrap select-none">
-              {/* Range Presets: All, 14D, 7D */}
-              <div className="flex items-center bg-emerald-800/90 rounded p-0.5 border border-emerald-700 text-[10px]">
-                {(["all", "14d", "7d"] as const).map((tw) => (
-                  <button
-                    key={tw}
-                    onClick={() => {
-                      setTimeWindow(tw);
-                      setHoveredIndex(null);
-                    }}
-                    className={`px-2 py-0.5 rounded font-bold transition-all ${
-                      timeWindow === tw
-                        ? "bg-emerald-600 text-white shadow-xs"
-                        : "text-emerald-100 hover:text-white"
-                    }`}
-                  >
-                    {tw === "all" ? "All" : tw.toUpperCase()}
-                  </button>
-                ))}
-              </div>
-
-              {/* Stepped Zoom Controls: [-] [150%] [+] [Reset] */}
-              <div className="flex items-center bg-emerald-800/90 rounded p-0.5 border border-emerald-700 text-[10px]">
-                <button
-                  onClick={handleZoomOut}
-                  disabled={zoomLevel <= 1}
-                  title="Zoom out"
-                  className="p-1 rounded text-emerald-100 hover:text-white disabled:opacity-30 disabled:hover:text-emerald-200"
-                >
-                  <ZoomOut className="w-3.5 h-3.5" />
-                </button>
-                <span className="px-1.5 font-mono text-[10px] font-bold text-emerald-100 select-none min-w-[34px] text-center">
-                  {Math.round(zoomLevel * 100)}%
-                </span>
-                <button
-                  onClick={handleZoomIn}
-                  disabled={zoomLevel >= 2.5}
-                  title="Zoom in (spread days wider)"
-                  className="p-1 rounded text-emerald-100 hover:text-white disabled:opacity-30 disabled:hover:text-emerald-200"
-                >
-                  <ZoomIn className="w-3.5 h-3.5" />
-                </button>
-                {(zoomLevel > 1 || timeWindow !== "all") && (
-                  <button
-                    onClick={handleResetZoom}
-                    title="Reset zoom scale and range"
-                    className="p-1 ml-0.5 text-emerald-200 hover:text-amber-300 transition-colors"
-                  >
-                    <RotateCcw className="w-3 h-3" />
-                  </button>
-                )}
-              </div>
-
-              {/* Download PNG Button */}
+      {/* ── 2. Collections vs commitments ──────────────────────────────────── */}
+      <Card className="lg:col-span-8 border border-slate-200 shadow-2xs bg-white rounded-xl overflow-hidden">
+        <CardHeaderBar
+          title="Collections vs Commitments"
+          subtitle="Cash received and promises recorded each day"
+          onDownload={handleDownloadCollectionsPng}
+          downloading={downloadingCollections}
+          disabled={!hasData}
+        >
+          <div className="flex items-center rounded-md border border-slate-200 bg-slate-50 p-0.5 text-[11px]">
+            {(["7d", "14d", "all"] as const).map((tw) => (
               <button
-                onClick={handleDownloadCollectionsPng}
-                disabled={downloadingCollections || loading || !data}
-                title="Download Collections chart as high-resolution PNG image"
-                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-800/90 hover:bg-emerald-700 text-emerald-100 hover:text-white border border-emerald-700 text-[11px] font-semibold transition-colors disabled:opacity-40"
+                key={tw}
+                type="button"
+                onClick={() => {
+                  setTimeWindow(tw);
+                  setHoveredIndex(null);
+                }}
+                className={`px-2 py-0.5 rounded font-semibold transition-colors ${
+                  timeWindow === tw ? "bg-white text-slate-900 shadow-xs" : "text-slate-500 hover:text-slate-800"
+                }`}
               >
-                <Download className="w-3 h-3 text-emerald-300 shrink-0" />
-                <span className="hidden sm:inline">PNG</span>
+                {tw === "all" ? "All" : tw.toUpperCase()}
               </button>
-            </div>
+            ))}
+          </div>
+        </CardHeaderBar>
+
+        <CardContent className="px-4 pb-4 pt-1">
+          {/* Legend */}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600 mb-1">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-emerald-600" /> Cash
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-amber-400" /> Commitment
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-3 h-0.5 bg-blue-600" /> Running total
+            </span>
           </div>
 
-          <CardContent className="p-3 sm:p-4">
-            {/* Chart Subheader: Legend and Zoom hint */}
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-2 pb-1.5 border-b border-slate-100">
-              <div className="flex items-center gap-3 text-[10px] sm:text-[11px] select-none">
-                <span className="inline-flex items-center gap-1 text-slate-600 font-semibold">
-                  <span className="w-2.5 h-2.5 bg-emerald-600 rounded-none shrink-0" />
-                  Cash
-                </span>
-                <span className="inline-flex items-center gap-1 text-slate-600 font-semibold">
-                  <span className="w-2.5 h-2.5 bg-amber-500 rounded-none shrink-0" />
-                  Commitment
-                </span>
-                <span className="inline-flex items-center gap-1 text-slate-600 font-semibold">
-                  <span className="w-3 h-0.5 bg-blue-600 shrink-0" />
-                  Cumulative
-                </span>
-              </div>
-
-              {zoomLevel > 1 && (
-                <span className="text-[10px] text-slate-400 font-medium">
-                  ↔ Drag or swipe horizontally to pan
-                </span>
-              )}
+          {loading ? (
+            <div className="py-8">
+              <Skeleton className="h-44 w-full" />
             </div>
+          ) : error ? (
+            <div className="py-10 text-center text-xs text-rose-600 font-medium">{error}</div>
+          ) : trendPoints.length === 0 ? (
+            <div className="py-10 text-center text-xs text-slate-400">No collections or commitments in this period.</div>
+          ) : (
+            <div className="space-y-3">
+              <svg
+                ref={collectionsSvgRef}
+                viewBox={`0 0 ${chartWidth} ${chartHeight}`}
+                className="w-full h-48 sm:h-52 overflow-visible bg-white select-none"
+                onMouseLeave={() => setHoveredIndex(null)}
+              >
+                {[0, 0.5, 1].map((ratio) => {
+                  const y = 165 - ratio * 135;
+                  return (
+                    <g key={ratio}>
+                      <line x1="45" y1={y} x2={chartWidth - 10} y2={y} stroke="#f1f5f9" strokeWidth="1" />
+                      <text x="40" y={y + 3} textAnchor="end" fill="#94a3b8" fontSize="9">
+                        {compactBDT(maxDailyValue * ratio)}
+                      </text>
+                    </g>
+                  );
+                })}
 
-            {loading ? (
-              <div className="py-10 space-y-3">
-                <Skeleton className="h-40 w-full" />
-                <div className="flex justify-between">
-                  <Skeleton className="h-4 w-16" />
-                  <Skeleton className="h-4 w-16" />
-                  <Skeleton className="h-4 w-16" />
-                </div>
-              </div>
-            ) : error ? (
-              <div className="py-10 text-center text-xs text-rose-500 font-medium">{error}</div>
-            ) : trendPoints.length === 0 ? (
-              <div className="py-10 text-center text-xs text-slate-400">
-                No financial activity data recorded for this date range.
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {/* Responsive SVG Chart with smooth horizontal touch-scroll and mouse-drag pan */}
-                <div
-                  ref={scrollContainerRef}
-                  onMouseDown={handleMouseDown}
-                  onMouseLeave={handleMouseLeaveOrUp}
-                  onMouseUp={handleMouseLeaveOrUp}
-                  onMouseMove={handleMouseMove}
-                  style={{
-                    cursor: zoomLevel > 1 ? (isDragging ? "grabbing" : "grab") : "default",
-                  }}
-                  className="relative w-full overflow-x-auto pb-1 scrollbar-thin select-none"
-                >
-                  <div
-                    style={{
-                      minWidth: `${Math.max(460, chartWidth)}px`,
-                      width: zoomLevel > 1 ? `${chartWidth}px` : "100%",
-                    }}
-                  >
-                    <svg
-                      ref={collectionsSvgRef}
-                      viewBox={`0 0 ${chartWidth} ${chartHeight}`}
-                      className="w-full h-48 sm:h-52 overflow-visible bg-white"
+                {trendPoints.length > 1 && (
+                  <path
+                    d={`M ${trendPoints
+                      .map((pt, idx) => {
+                        const x = 55 + (idx / (trendPoints.length - 1)) * (chartWidth - 75);
+                        const y = 165 - (pt.cumulative_collection_bdt / maxCumulativeValue) * 135;
+                        return `${x},${y}`;
+                      })
+                      .join(" L ")}`}
+                    fill="none"
+                    stroke="#2563eb"
+                    strokeWidth="2"
+                    strokeLinejoin="round"
+                  />
+                )}
+
+                {trendPoints.map((pt, idx) => {
+                  const count = trendPoints.length;
+                  const slot = (chartWidth - 70) / Math.max(1, count);
+                  const barWidth = Math.min(18, Math.max(3, slot * 0.32));
+                  const centerX = 55 + (count <= 1 ? (chartWidth - 70) / 2 : (idx / (count - 1)) * (chartWidth - 75));
+                  const actualH = (pt.actual_collection_bdt / maxDailyValue) * 135;
+                  const commitH = (pt.commitments_bdt / maxDailyValue) * 135;
+                  const isHovered = hoveredIndex === idx;
+                  const showLabel = count <= 14 || idx % Math.ceil(count / 10) === 0 || idx === count - 1;
+
+                  return (
+                    <g
+                      key={pt.date}
+                      className="cursor-pointer"
+                      onMouseEnter={() => setHoveredIndex(idx)}
+                      onClick={() => setHoveredIndex(isHovered ? null : idx)}
                     >
-                      {/* Gridlines */}
-                      {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
-                        const y = 165 - ratio * 135;
-                        const labelVal = maxDailyValue * ratio;
-                        return (
-                          <g key={ratio}>
-                            <line
-                              x1="45"
-                              y1={y}
-                              x2={chartWidth - 10}
-                              y2={y}
-                              stroke="#e2e8f0"
-                              strokeWidth="1"
-                            />
-                            <text
-                              x="40"
-                              y={y + 3.5}
-                              textAnchor="end"
-                              fill="#64748b"
-                              fontSize="9"
-                              fontFamily="ui-monospace, monospace"
-                              className="text-[9px] fill-slate-500 font-mono select-none font-semibold"
-                            >
-                              {formatBDT(labelVal)}
-                            </text>
-                          </g>
-                        );
-                      })}
-
-                      {/* Cumulative Line */}
-                      {trendPoints.length > 1 && (
-                        <path
-                          d={(() => {
-                            const points = trendPoints.map((pt, idx) => {
-                              const x =
-                                55 + (idx / (trendPoints.length - 1)) * (chartWidth - 75);
-                              const y =
-                                165 -
-                                (pt.cumulative_collection_bdt / maxCumulativeValue) * 135;
-                              return `${x},${y}`;
-                            });
-                            return `M ${points.join(" L ")}`;
-                          })()}
-                          fill="none"
-                          stroke="#2563eb"
-                          strokeWidth="2.5"
-                          strokeLinecap="square"
-                          strokeLinejoin="round"
+                      <rect x={centerX - slot / 2} y={20} width={slot} height={150} fill={isHovered ? "#f1f5f9" : "transparent"} />
+                      <rect
+                        x={centerX - barWidth - 1}
+                        y={165 - actualH}
+                        width={barWidth}
+                        height={Math.max(1, actualH)}
+                        rx="1.5"
+                        fill={isHovered ? "#047857" : "#059669"}
+                      />
+                      <rect
+                        x={centerX + 1}
+                        y={165 - commitH}
+                        width={barWidth}
+                        height={Math.max(1, commitH)}
+                        rx="1.5"
+                        fill={isHovered ? "#d97706" : "#fbbf24"}
+                      />
+                      {count > 1 && (
+                        <circle
+                          cx={centerX}
+                          cy={165 - (pt.cumulative_collection_bdt / maxCumulativeValue) * 135}
+                          r={isHovered ? 4 : 2}
+                          fill="#2563eb"
+                          stroke="#ffffff"
+                          strokeWidth="1.5"
                         />
                       )}
+                      {showLabel && (
+                        <text
+                          x={centerX}
+                          y="184"
+                          textAnchor="middle"
+                          fill={isHovered ? "#0f172a" : "#94a3b8"}
+                          fontSize="9"
+                          fontWeight={isHovered ? "bold" : "normal"}
+                        >
+                          {pt.label}
+                        </text>
+                      )}
+                    </g>
+                  );
+                })}
+              </svg>
 
-                      {/* Columns */}
-                      {trendPoints.map((pt, idx) => {
-                        const count = trendPoints.length;
-                        const availableWidth = (chartWidth - 70) / Math.max(1, count);
-                        const barWidth = Math.min(22, Math.max(3.5, availableWidth * 0.36));
-                        const centerX =
-                          55 +
-                          (count <= 1
-                            ? (chartWidth - 70) / 2
-                            : (idx / (count - 1)) * (chartWidth - 75));
-
-                        const actualH = (pt.actual_collection_bdt / maxDailyValue) * 135;
-                        const commitH = (pt.commitments_bdt / maxDailyValue) * 135;
-
-                        const isHovered = hoveredIndex === idx;
-
-                        const showLabel =
-                          zoomLevel >= 1.5 ||
-                          count <= 14 ||
-                          idx % Math.ceil(count / 10) === 0 ||
-                          idx === count - 1;
-
-                        return (
-                          <g
-                            key={pt.date}
-                            className="cursor-pointer"
-                            onMouseEnter={() => setHoveredIndex(idx)}
-                            onMouseLeave={() => setHoveredIndex(null)}
-                            onClick={() => setHoveredIndex(isHovered ? null : idx)}
-                          >
-                            {/* Tap/Hover guide column */}
-                            {isHovered && (
-                              <rect
-                                x={centerX - availableWidth / 2}
-                                y={20}
-                                width={availableWidth}
-                                height={145}
-                                fill="#f1f5f9"
-                                opacity="0.6"
-                              />
-                            )}
-
-                            {/* Actual Column (Emerald) */}
-                            <rect
-                              x={centerX - barWidth - 1}
-                              y={165 - actualH}
-                              width={barWidth}
-                              height={Math.max(1, actualH)}
-                              fill={isHovered ? "#047857" : "#059669"}
-                              className="transition-colors duration-150"
-                            />
-
-                            {/* Commitment Column (Amber) */}
-                            <rect
-                              x={centerX + 1}
-                              y={165 - commitH}
-                              width={barWidth}
-                              height={Math.max(1, commitH)}
-                              fill={isHovered ? "#b45309" : "#f59e0b"}
-                              className="transition-colors duration-150"
-                            />
-
-                            {/* Data point dot on Line */}
-                            {trendPoints.length > 1 && (
-                              <circle
-                                cx={centerX}
-                                cy={
-                                  165 -
-                                  (pt.cumulative_collection_bdt / maxCumulativeValue) * 135
-                                }
-                                r={isHovered ? 4.5 : 2.5}
-                                fill="#2563eb"
-                                stroke="#ffffff"
-                                strokeWidth="1.5"
-                              />
-                            )}
-
-                            {/* X-Axis Tick Label */}
-                            {showLabel && (
-                              <text
-                                x={centerX}
-                                y="184"
-                                textAnchor="middle"
-                                fill={isHovered ? "#0f172a" : "#64748b"}
-                                fontSize="9"
-                                fontFamily="ui-monospace, monospace"
-                                fontWeight={isHovered ? "bold" : "normal"}
-                                className={`text-[9px] font-mono select-none ${
-                                  isHovered
-                                    ? "fill-slate-900 font-bold"
-                                    : "fill-slate-500 font-medium"
-                                }`}
-                              >
-                                {pt.label}
-                              </text>
-                            )}
-                          </g>
-                        );
-                      })}
-                    </svg>
-                  </div>
-                </div>
-
-                {/* Interactive Tooltip Card on Tap/Hover */}
-                {hoveredIndex !== null && trendPoints[hoveredIndex] ? (
-                  <div className="p-2.5 bg-slate-900 text-white rounded-lg shadow-md border border-slate-700 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-bold text-white bg-slate-800 px-1.5 py-0.5 rounded text-[11px] border border-slate-700">
-                        {trendPoints[hoveredIndex].label}
-                      </span>
-                      <span className="text-slate-400 text-[10px] font-mono">
-                        {trendPoints[hoveredIndex].date}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-3 text-[11px] flex-wrap">
-                      <div className="flex items-center gap-1">
-                        <span className="w-2 h-2 bg-emerald-500 shrink-0" />
-                        <span className="text-slate-300">Cash:</span>
-                        <span className="font-bold text-emerald-400">
-                          {formatBDT(trendPoints[hoveredIndex].actual_collection_bdt)}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-1">
-                        <span className="w-2 h-2 bg-amber-400 shrink-0" />
-                        <span className="text-slate-300">Commit:</span>
-                        <span className="font-bold text-amber-300">
-                          {formatBDT(trendPoints[hoveredIndex].commitments_bdt)}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-1">
-                        <span className="w-2 h-2 bg-blue-500 shrink-0" />
-                        <span className="text-slate-300">Cum.:</span>
-                        <span className="font-bold text-blue-300">
-                          {formatBDT(trendPoints[hoveredIndex].cumulative_collection_bdt)}
-                        </span>
-                      </div>
-                    </div>
+              {/* Selected day (tap / hover) */}
+              <div className="min-h-[34px] rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+                {hovered ? (
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <span className="font-semibold text-slate-900">{hovered.label}</span>
+                    <span>
+                      Cash <b className="text-emerald-700">{formatBDT(hovered.actual_collection_bdt)}</b>
+                    </span>
+                    <span>
+                      Commitment <b className="text-amber-700">{formatBDT(hovered.commitments_bdt)}</b>
+                    </span>
+                    <span>
+                      Running total <b className="text-blue-700">{formatBDT(hovered.cumulative_collection_bdt)}</b>
+                    </span>
                   </div>
                 ) : (
-                  <p className="text-[10px] text-slate-400 text-center font-medium">
-                    Tap any date column to view exact receipts, commitments & cumulative progress
-                  </p>
+                  <span className="text-slate-400">Tap or point at a day to see its numbers.</span>
                 )}
+              </div>
 
-                {/* Mobile-Optimized 3-Column Strip */}
-                <div className="grid grid-cols-3 gap-1.5 sm:gap-2.5 pt-1 border-t border-slate-200">
-                  <div className="p-2 sm:p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-                    <span className="text-[9px] sm:text-[10px] text-slate-600 font-bold uppercase tracking-wider block truncate">
-                      Cash Collected
-                    </span>
-                    <span className="text-xs sm:text-base font-black text-emerald-700 block truncate">
-                      {formatBDT(data?.total_actual_collection_bdt ?? 0)}
-                    </span>
-                  </div>
-
-                  <div className="p-2 sm:p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-                    <span className="text-[9px] sm:text-[10px] text-slate-600 font-bold uppercase tracking-wider block truncate">
-                      Promises Recorded
-                    </span>
-                    <span className="text-xs sm:text-base font-black text-amber-600 block truncate">
-                      {formatBDT(data?.total_commitments_bdt ?? 0)}
-                    </span>
-                  </div>
-
-                  <div className="p-2 sm:p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-                    <span className="text-[9px] sm:text-[10px] text-slate-600 font-bold uppercase tracking-wider block truncate">
-                      Conversion
-                    </span>
-                    <span className="text-xs sm:text-base font-black text-blue-700 block truncate">
-                      {(data?.total_commitments_bdt ?? 0) > 0
-                        ? `${Math.round(
-                            ((data?.total_actual_collection_bdt ?? 0) /
-                              (data?.total_commitments_bdt ?? 1)) *
-                              100
-                          )}%`
-                        : "100% Cash"}
-                    </span>
+              {/* Period totals */}
+              <div className="grid grid-cols-3 divide-x divide-slate-200 rounded-lg border border-slate-200">
+                <Stat label="Cash collected" value={data?.total_actual_collection_bdt ?? 0} valueClass="text-emerald-700" />
+                <Stat label="Commitments" value={data?.total_commitments_bdt ?? 0} valueClass="text-amber-700" />
+                <div className="px-3 py-2 min-w-0">
+                  <div className="text-[10px] font-medium text-slate-500 truncate">Cash vs commitments</div>
+                  <div className="text-sm sm:text-base font-bold text-slate-900 truncate tabular-nums">
+                    {cashVsPromise(data?.total_actual_collection_bdt ?? 0, data?.total_commitments_bdt ?? 0)}
                   </div>
                 </div>
               </div>
-            )}
-          </CardContent>
-        </div>
+            </div>
+          )}
+        </CardContent>
       </Card>
+    </div>
+  );
+}
+
+/** Card title row: white, title + one-line subtitle, extra controls, PNG download */
+function CardHeaderBar({
+  title,
+  subtitle,
+  onDownload,
+  downloading,
+  disabled,
+  children,
+}: {
+  title: string;
+  subtitle: string;
+  onDownload: () => void;
+  downloading: boolean;
+  disabled: boolean;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-2 px-4 pt-3.5 pb-2">
+      <div className="min-w-0">
+        <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
+        <p className="text-[11px] text-slate-500 truncate">{subtitle}</p>
+      </div>
+      <div className="flex shrink-0 items-center gap-1.5">
+        {children}
+        <button
+          type="button"
+          onClick={onDownload}
+          disabled={downloading || disabled}
+          title="Download as PNG image"
+          aria-label="Download as PNG image"
+          className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-800 disabled:opacity-40"
+        >
+          <Download className={`h-3.5 w-3.5 ${downloading ? "animate-pulse" : ""}`} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** One figure in a divided strip; full amount on hover */
+function Stat({
+  label,
+  value,
+  note,
+  valueClass = "text-slate-900",
+}: {
+  label: string;
+  value: number;
+  note?: string;
+  valueClass?: string;
+}) {
+  return (
+    <div className="px-3 py-2 min-w-0" title={formatBDT(value)}>
+      <div className="text-[10px] font-medium text-slate-500 truncate">{label}</div>
+      <div className={`text-sm sm:text-base font-bold truncate tabular-nums ${valueClass}`}>{compactBDT(value)}</div>
+      {note && <div className="text-[10px] text-slate-500 truncate">{note}</div>}
     </div>
   );
 }

@@ -3,9 +3,18 @@
 import { useMemo, useState } from "react";
 import { Check, Search, Users } from "lucide-react";
 import { cn, formatEmployeeId } from "@/lib/utils";
-import type { User } from "@/types";
+import type { User, UserRole } from "@/types";
 
 export type TargetScope = { mode: "all" } | { mode: "pick"; ids: number[] };
+
+const ROLE: Record<UserRole, { label: string; cls: string }> = {
+  tl: { label: "TL", cls: "bg-indigo-50 text-indigo-700 border-indigo-200" },
+  co: { label: "CO", cls: "bg-amber-50 text-amber-800 border-amber-200" },
+  employee: { label: "Exec", cls: "bg-slate-50 text-slate-600 border-slate-200" },
+  sub_admin: { label: "Sub-Admin", cls: "bg-sky-50 text-sky-700 border-sky-200" },
+  admin: { label: "Admin", cls: "bg-rose-50 text-rose-700 border-rose-200" },
+};
+const roleOf = (e: User) => ROLE[e.role] ?? ROLE.employee;
 
 /**
  * Who a new target is for: everyone (the default target) or picked employees,
@@ -40,7 +49,11 @@ export function TargetScopePicker({
     const s = q.trim().toLowerCase().replace(/^#/, "");
     if (!s) return active;
     return active.filter(
-      (e) => e.full_name.toLowerCase().includes(s) || String(e.id).includes(s) || (e.team_name ?? "").toLowerCase().includes(s)
+      (e) =>
+        e.full_name.toLowerCase().includes(s) ||
+        String(e.id).includes(s) ||
+        (e.team_name ?? "").toLowerCase().includes(s) ||
+        roleOf(e).label.toLowerCase() === s
     );
   }, [active, q]);
 
@@ -93,7 +106,7 @@ export function TargetScopePicker({
                 type="search"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-                placeholder="Search name, ID or team"
+                placeholder="Search name, ID, team or role (TL, CO)"
                 className="h-8 w-full rounded-md border border-slate-300 bg-white pl-7 pr-2 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-green-600"
               />
             </div>
@@ -170,6 +183,9 @@ export function TargetScopePicker({
                         {on && <Check className="h-3 w-3" />}
                       </span>
                       <span className="min-w-0 flex-1 truncate font-semibold text-slate-800">{e.full_name}</span>
+                      <span className={cn("shrink-0 rounded border px-1 py-px text-[10px] font-bold", roleOf(e).cls)}>
+                        {roleOf(e).label}
+                      </span>
                       <span className="shrink-0 text-[10.5px] text-slate-500">
                         {formatEmployeeId(e.id)}
                         {e.team_name ? ` · ${e.team_name}` : ""}

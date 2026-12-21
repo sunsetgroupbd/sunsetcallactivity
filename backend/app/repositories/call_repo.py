@@ -40,6 +40,7 @@ class CallActivityRepository:
             "personal": ["personal", "Personal"],
             "other_not_reached": ["other_not_reached", "Other & Not Reached"],
             "new_cold_leads": ["new_cold_leads", "New Cold Leads"],
+            "new_assignment": ["new_assignment", "New Assignment"],
         }
         candidates = aliases_map.get(lead_category, [lead_category])
         result = await self.db.execute(

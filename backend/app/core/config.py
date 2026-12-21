@@ -67,6 +67,15 @@ class Settings(BaseSettings):
     CRM_PASSWORD_FIELD: str = "password"
     CRM_AUTH_TOKEN: str = ""
 
+    # ── Sunset CRM: New Assignment leads (crm.sunsetgroup.tech) ───────────────
+    # The server logs in with a CRM Job ID + password and pulls the leads that are
+    # in the CRM's "New Assignment" stage. Put these only in the server's .env.
+    SUNSET_CRM_URL: str = "https://crm.sunsetgroup.tech"
+    SUNSET_CRM_JOB_ID: str = ""
+    SUNSET_CRM_PASSWORD: str = ""
+    SUNSET_CRM_TOKEN: str = ""  # optional fixed token, for a quick test only (it expires)
+    SUNSET_CRM_SYNC_MINUTES: int = 5  # 0 = no automatic sync (admins can still press Sync now)
+
     @property
     def allowed_origins_list(self) -> List[str]:
         origins = [o.strip() for o in self.ALLOWED_ORIGINS.split(",") if o.strip()]

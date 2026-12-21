@@ -128,7 +128,8 @@ export type LeadCategory =
   | "reference"
   | "personal"
   | "other_not_reached"
-  | "new_cold_leads";
+  | "new_cold_leads"
+  | "new_assignment";
 
 export const LEAD_CATEGORIES: { key: LeadCategory; label: string }[] = [
   { key: "high_potential", label: "High Potential" },
@@ -140,6 +141,7 @@ export const LEAD_CATEGORIES: { key: LeadCategory; label: string }[] = [
   { key: "personal", label: "Personal" },
   { key: "other_not_reached", label: "Other & Not Reached" },
   { key: "new_cold_leads", label: "New Cold Leads" },
+  { key: "new_assignment", label: "New Assignment" },
 ];
 
 export interface CallActivityEntry {
@@ -814,8 +816,10 @@ export interface CustomerDetailResponse {
 
 // ─── Lead-wise Calling Workflow Types ──────────────────────────────────────────
 
-export type WorkflowLeadSource = "fb_lead" | "fair_lead" | "cold_lead" | "reference" | "personal";
-export type WorkflowLeadStatus = "hp" | "p" | "fup" | "ni" | "nr";
+/** new_assignment = leads the Sunset CRM assigned (pulled by the server) */
+export type WorkflowLeadSource = "fb_lead" | "fair_lead" | "cold_lead" | "reference" | "personal" | "new_assignment";
+/** new = New Assignment lead not called yet (never a call result) */
+export type WorkflowLeadStatus = "new" | "hp" | "p" | "fup" | "ni" | "nr";
 
 export interface LeadCallLog {
   id: number;
@@ -860,6 +864,11 @@ export interface WorkflowLead {
   onboard_response?: string | null;
   fair_id?: number | null;
   fair_name?: string | null;
+  /** New Assignment leads: details from the Sunset CRM */
+  crm_lead_code?: string | null;
+  crm_source?: string | null;
+  crm_project?: string | null;
+  crm_area?: string | null;
 }
 
 export interface LeadOnboardResponse {
@@ -901,6 +910,7 @@ export interface BulkRevokeDelegatePayload {
 }
 
 export interface LeadStatusCounts {
+  new?: number;
   hp: number;
   p: number;
   fup: number;
@@ -915,6 +925,7 @@ export interface LeadSummaryResponse {
   cold_lead: LeadStatusCounts;
   reference: LeadStatusCounts;
   personal?: LeadStatusCounts;
+  new_assignment?: LeadStatusCounts;
   total_active_leads: number;
   today_calls_made: number;
 }

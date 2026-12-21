@@ -204,6 +204,7 @@ class LeadRepository:
             "cold_lead": {"hp": 0, "p": 0, "fup": 0, "ni": 0, "nr": 0, "total": 0},
             "reference": {"hp": 0, "p": 0, "fup": 0, "ni": 0, "nr": 0, "total": 0},
             "personal": {"hp": 0, "p": 0, "fup": 0, "ni": 0, "nr": 0, "total": 0},
+            "new_assignment": {"new": 0, "hp": 0, "p": 0, "fup": 0, "ni": 0, "nr": 0, "total": 0},
         }
 
         total_active = 0
@@ -250,10 +251,10 @@ class LeadRepository:
         self.db.add(call_log)
 
         # Update Lead status & metadata
-        # If the lead is already HP, P, or FUP and this call was NR (Not Reached),
+        # If the lead is already New (New Assignment), HP, P, or FUP and this call was NR (Not Reached),
         # keep the lead's stage intact while still logging the NR call attempt.
         current_stage = (lead.status or "").lower().strip()
-        if not (to_status == "nr" and current_stage in ("hp", "p", "fup")):
+        if not (to_status == "nr" and current_stage in ("new", "hp", "p", "fup")):
             lead.status = to_status
         lead.last_called_at = now
         lead.total_calls_count = (lead.total_calls_count or 0) + 1

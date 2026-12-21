@@ -3,6 +3,7 @@ Sunset Group Daily Call Activity Dashboard — FastAPI Backend
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 
@@ -32,7 +33,16 @@ async def lifespan(app: FastAPI):
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
     await ensure_schema_updates(engine, settings.is_sqlite)
+
+    # Pull New Assignment leads from the Sunset CRM every few minutes
+    sync_task = None
+    from app.services import crm_assignment_service
+
+    if crm_assignment_service.is_configured() and settings.SUNSET_CRM_SYNC_MINUTES > 0:
+        sync_task = asyncio.create_task(crm_assignment_service.sync_loop())
     yield
+    if sync_task:
+        sync_task.cancel()
 
 
 app = FastAPI(

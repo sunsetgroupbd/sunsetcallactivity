@@ -78,6 +78,10 @@ class LeadRead(BaseModel):
     onboard_response: Optional[str] = None
     fair_id: Optional[int] = None
     fair_name: Optional[str] = None
+    crm_lead_code: Optional[str] = None
+    crm_source: Optional[str] = None
+    crm_project: Optional[str] = None
+    crm_area: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -122,6 +126,7 @@ class BulkRevokeDelegatePayload(BaseModel):
 
 
 class LeadStatusCounts(BaseModel):
+    new: int = 0
     hp: int = 0
     p: int = 0
     fup: int = 0
@@ -136,6 +141,7 @@ class LeadSummaryResponse(BaseModel):
     cold_lead: LeadStatusCounts
     reference: LeadStatusCounts
     personal: LeadStatusCounts = Field(default_factory=LeadStatusCounts)
+    new_assignment: LeadStatusCounts = Field(default_factory=LeadStatusCounts)
     total_active_leads: int = 0
     today_calls_made: int = 0
 

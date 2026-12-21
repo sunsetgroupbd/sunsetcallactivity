@@ -62,6 +62,7 @@ import type {
 } from "@/types/monthly-tracker";
 import type { CallLogListResponse } from "@/types/call-logs";
 import type { AppCallItem, AppReportResponse, AppUsageItem } from "@/types/app-activity";
+import type { CrmSyncResult, CrmSyncStatus } from "@/types/crm-assignment";
 import type {
   Fair,
   FairLeadDetail,
@@ -1506,6 +1507,13 @@ export const api = {
         body: JSON.stringify({ month, twd }),
       });
     },
+  },
+
+  /** Sunset CRM New Assignment sync (admin / sub admin) */
+  crmAssignments: {
+    status: async (): Promise<CrmSyncStatus> => request<CrmSyncStatus>("/crm-assignments/status"),
+    syncNow: async (): Promise<CrmSyncResult> =>
+      request<CrmSyncResult>("/crm-assignments/sync", { method: "POST" }),
   },
 
   fairs: {

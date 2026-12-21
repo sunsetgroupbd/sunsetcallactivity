@@ -29,6 +29,7 @@ import {
 } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { FairsSection } from "@/components/settings/fairs-section";
+import { CrmSyncSection } from "@/components/settings/crm-sync-section";
 import { DailyTarget, User } from "@/types";
 import { formatBDT, getDhakaToday, formatReadableDate, formatEmployeeId } from "@/lib/utils";
 
@@ -777,6 +778,8 @@ function SettingsContent() {
 
         {/* ── Fairs (executives pick one when saving fair numbers) ─────────── */}
         <FairsSection />
+
+        <CrmSyncSection />
 
         {/* ── Lead Onboarding Integration (Clean & Minimal) ───────────────── */}
         <Card>

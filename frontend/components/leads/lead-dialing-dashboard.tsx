@@ -40,6 +40,8 @@ import {
   Send,
   Rocket,
   Tent,
+  Inbox,
+  MapPin,
 } from "lucide-react";
 import {
   WorkflowLead,
@@ -72,6 +74,14 @@ const SOURCES: {
   badgeActiveBg: string;
   iconColor: string;
 }[] = [
+  {
+    key: "new_assignment",
+    label: "New Assignment",
+    icon: Inbox,
+    activeBg: "bg-rose-600 border-rose-600 text-white",
+    badgeActiveBg: "bg-rose-700 text-white border-rose-500",
+    iconColor: "text-rose-600",
+  },
   {
     key: "fb_lead",
     label: "FB Lead",
@@ -137,6 +147,20 @@ const STATUSES: { key: WorkflowLeadStatus; label: string; fullLabel: string; bad
     chipBg: "border-amber-500 bg-amber-50 text-amber-900",
   },
 ];
+
+// New Assignment leads start here; a call moves them to HP / P / FUP / NI (NR keeps them New)
+const NEW_STATUS = {
+  key: "new" as WorkflowLeadStatus,
+  label: "NEW",
+  fullLabel: "New",
+  badgeClass: "bg-rose-500/15 text-rose-700 border-rose-300",
+  chipBg: "border-rose-500 bg-rose-50 text-rose-900",
+};
+const BADGE_STATUSES = [NEW_STATUS, ...STATUSES];
+
+/** The call result to pre-select: a New lead has no result yet */
+const outcomeFor = (status?: WorkflowLeadStatus | null): WorkflowLeadStatus =>
+  !status || status === "new" ? "fup" : status;
 
 const ALL_OUTCOME_STATUSES: {
   key: WorkflowLeadStatus;
@@ -322,11 +346,19 @@ export function LeadDialingDashboard({
   // Channel of the call whose outcome modal is open (WhatsApp calls count as WP Calls)
   const activeCallChannelRef = useRef<"phone" | "whatsapp">("phone");
 
+  // Jump to New Assignment once if there are uncalled CRM leads
+  const openedNewRef = useRef(false);
+
   // ─── 1. Fetch Summary Counts ───────────────────────────────────────────────
   const fetchSummary = useCallback(async () => {
     try {
       const data = await api.leadWorkflow.getSummary(selectedEmployeeId);
       setSummary(data);
+      if (!openedNewRef.current && (data.new_assignment?.new || 0) > 0) {
+        openedNewRef.current = true;
+        setSelectedSource("new_assignment");
+        setSelectedStatus("all");
+      }
     } catch (err: any) {
       console.error("Failed to load lead summary:", err);
     }
@@ -406,7 +438,7 @@ export function LeadDialingDashboard({
         // Open After-Call Status Modal automatically
         activeCallChannelRef.current = pending.channel;
         setActiveCallLead(pending.lead);
-        setSelectedOutcomeStatus(pending.lead.status || "fup");
+        setSelectedOutcomeStatus(outcomeFor(pending.lead.status));
         setCallDurationSeconds(elapsed > 0 ? elapsed : undefined);
         setCallNotes("");
         setCallOutcomeModalOpen(true);
@@ -491,7 +523,7 @@ export function LeadDialingDashboard({
   const handleOpenOutcomeManually = (lead: WorkflowLead) => {
     activeCallChannelRef.current = "phone";
     setActiveCallLead(lead);
-    setSelectedOutcomeStatus(lead.status || "fup");
+    setSelectedOutcomeStatus(outcomeFor(lead.status));
     setCallDurationSeconds(undefined);
     setCallNotes("");
     setCallOutcomeModalOpen(true);
@@ -920,8 +952,8 @@ export function LeadDialingDashboard({
         </div>
       </div>
 
-      {/* ── 1. Category Switcher (5 Sources) ─────────────────────────────────── */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3">
+      {/* ── 1. Category Switcher (Sources) ─────────────────────────────────────── */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
         {SOURCES.map((src) => {
           const isSelected = selectedSource === src.key;
           const counts = summary ? summary[src.key] : null;
@@ -979,7 +1011,7 @@ export function LeadDialingDashboard({
                     isSelected ? "text-white/85" : "text-slate-500"
                   )}
                 >
-                  HP: {counts?.hp || 0} • P: {counts?.p || 0} • FUP: {counts?.fup || 0}
+                  {src.key === "new_assignment" ? `New: ${counts?.new || 0} • ` : ""}HP: {counts?.hp || 0} • P: {counts?.p || 0} • FUP: {counts?.fup || 0}
                 </span>
               </div>
             </button>
@@ -1055,9 +1087,9 @@ export function LeadDialingDashboard({
             </button>
 
             {/* HP, P, FUP Chips */}
-            {STATUSES.map((st) => {
+            {(selectedSource === "new_assignment" ? BADGE_STATUSES : STATUSES).map((st) => {
               const isActive = selectedStatus === st.key;
-              const count = currentCategoryCounts ? currentCategoryCounts[st.key] : 0;
+              const count = currentCategoryCounts ? currentCategoryCounts[st.key as keyof typeof currentCategoryCounts] || 0 : 0;
 
               return (
                 <button
@@ -1162,7 +1194,7 @@ export function LeadDialingDashboard({
             <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl overflow-hidden">
             {leads.map((lead) => {
               const statusBadge =
-                STATUSES.find((s) => s.key === lead.status) || {
+                BADGE_STATUSES.find((s) => s.key === lead.status) || {
                   label: lead.status?.toUpperCase() || "NEW",
                   badgeClass: "bg-slate-100 text-slate-700 border-slate-200",
                 };
@@ -1212,6 +1244,26 @@ export function LeadDialingDashboard({
                         </span>
                       )}
                     </div>
+
+                    {/* CRM details stay on the card after the lead moves to its own category */}
+                    {(lead.crm_project || lead.crm_area || lead.crm_source || lead.crm_lead_code) && (
+                      <div className="flex items-center gap-1.5 flex-wrap text-[10.5px] font-semibold">
+                        {lead.crm_project && (
+                          <span className="flex items-center gap-1 text-rose-800 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded-full">
+                            <Building2 className="w-3 h-3" />
+                            {lead.crm_project}
+                          </span>
+                        )}
+                        {lead.crm_area && (
+                          <span className="flex items-center gap-1 text-slate-700 bg-slate-100 px-1.5 py-0.5 rounded-full">
+                            <MapPin className="w-3 h-3" />
+                            {lead.crm_area}
+                          </span>
+                        )}
+                        {lead.crm_source && <span className="text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded-full">{lead.crm_source}</span>}
+                        {lead.crm_lead_code && <span className="text-slate-400 font-mono">{lead.crm_lead_code}</span>}
+                      </div>
+                    )}
 
                     <div className="flex items-center gap-3 text-[11px] text-slate-500 flex-wrap">
                       <span className="flex items-center gap-1">
@@ -1681,7 +1733,7 @@ export function LeadDialingDashboard({
                     }
                     className="w-full p-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900"
                   >
-                    {SOURCES.map((s) => (
+                    {SOURCES.filter((s) => s.key !== "new_assignment").map((s) => (
                       <option key={s.key} value={s.key}>
                         {s.label}
                       </option>
@@ -1844,7 +1896,7 @@ export function LeadDialingDashboard({
                     {historyModalLead.name || historyModalLead.phone}
                   </span>
                   {(() => {
-                    const st = STATUSES.find((s) => s.key === historyModalLead.status);
+                    const st = BADGE_STATUSES.find((s) => s.key === historyModalLead.status);
                     return (
                       <span
                         className={cn(

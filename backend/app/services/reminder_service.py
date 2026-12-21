@@ -29,6 +29,8 @@ class ReminderService:
     @staticmethod
     def _normalize_category(cat: str) -> str:
         s = cat.lower().strip()
+        if "assign" in s:
+            return "new_assignment"
         if "high" in s:
             return "high_potential"
         if "potential" in s:

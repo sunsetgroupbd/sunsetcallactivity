@@ -40,6 +40,20 @@ from app.schemas.user import UserRead
 logger = logging.getLogger(__name__)
 
 
+def crm_source_to_lead_source(crm_source: Optional[str]) -> str:
+    """Category a New Assignment lead moves to after its first connected call, from the CRM's source name."""
+    s = (crm_source or "").lower()
+    if "facebook" in s or "fb" in s or "meta" in s:
+        return "fb_lead"
+    if "fair" in s:
+        return "fair_lead"
+    if "ref" in s:
+        return "reference"
+    if "personal" in s:
+        return "personal"
+    return "cold_lead"
+
+
 def get_dhaka_date_and_time() -> Tuple[date, datetime, int]:
     """Returns (dhaka_today, dhaka_now_datetime, dhaka_hour)."""
     dhaka_now = datetime.now(timezone.utc) + timedelta(hours=6)
@@ -56,6 +70,8 @@ class LeadService:
     @staticmethod
     def _map_source_to_call_category(source: str) -> str:
         s = (source or "").lower().strip()
+        if "assign" in s:
+            return "new_assignment"
         if "fb" in s or "facebook" in s:
             return "facebook"
         if "fair" in s:
@@ -140,6 +156,10 @@ class LeadService:
             onboard_response=getattr(l, "onboard_response", None),
             fair_id=getattr(l, "fair_id", None),
             fair_name=l.fair.name if getattr(l, "fair", None) else None,
+            crm_lead_code=getattr(l, "crm_lead_code", None),
+            crm_source=getattr(l, "crm_source", None),
+            crm_project=getattr(l, "crm_project", None),
+            crm_area=getattr(l, "crm_area", None),
         )
 
     async def list_leads(
@@ -235,6 +255,11 @@ class LeadService:
 
         old_status = lead.status
         new_status = outcome.new_status.lower().strip()
+        if new_status not in ("hp", "p", "fup", "ni", "nr"):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Choose HP, P, FUP, NI or NR for this call.",
+            )
         notes = (outcome.notes or "").strip()
 
         # Validation: Remarks / Customer Feedback is mandatory for HP, P, FUP, NI. Only NR is optional.
@@ -243,6 +268,9 @@ class LeadService:
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="Call Remarks / Customer Feedback is mandatory when call is connected (HP, P, FUP, NI). Only Not Reached (NR) can be saved without remarks.",
             )
+
+        # The call is counted under the category the lead was in when it was dialed
+        call_source = lead.source
 
         # 1. Save Call Log & update Lead status
         await self.lead_repo.log_call(
@@ -254,10 +282,17 @@ class LeadService:
             notes=notes if notes else None,
         )
 
+        # A New Assignment lead leaves the New Assignment tab after its first connected call
+        # and goes to its own category (CRM source Facebook -> FB Lead, Fair -> Fair Lead, ...).
+        # Not reached (NR) keeps it in New Assignment.
+        if lead.source == "new_assignment" and new_status != "nr":
+            lead.source = crm_source_to_lead_source(getattr(lead, "crm_source", None))
+            await self.db.flush()
+
         # 2. Automatic Reporting Bridge: Auto-update today's DailyActivityReport for the person who actually made the call
         await self._auto_update_daily_call_report(
             executive_id=current_user.id,
-            lead_source=lead.source,
+            lead_source=call_source,
             new_status=new_status,
             via_whatsapp=(outcome.channel or "").lower().strip() == "whatsapp",
         )

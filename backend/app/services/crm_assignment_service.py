@@ -1,0 +1,266 @@
+"""
+New Assignment leads from the Sunset CRM (crm.sunsetgroup.tech).
+
+The CRM assigns a lead to a sales executive (SR). Every few minutes this server
+reads GET /api/v1/crm/leads/new-assignment and puts each lead on that
+executive's Call page, in the "New Assignment" category with stage "new".
+
+Matching: the lead's `assigned_sr_job_id` is the employee's Employee ID here.
+A lead whose Job ID matches no active employee is not saved; admins see it in
+Settings as "unmatched" and it is tried again on the next sync.
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import logging
+import time
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional, Set
+
+import httpx
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import settings
+from app.models.lead import Lead
+from app.models.user import User
+from app.repositories.report_repo import ReportRepository
+from app.services.call_service import sync_live_lead_counts_to_report
+from app.services.fair_service import normalize_bd_mobile
+from app.services.lead_service import get_dhaka_date_and_time
+
+logger = logging.getLogger("uvicorn.error")
+
+SOURCE = "new_assignment"
+STAGE_NEW = "new"
+PAGE_SIZE = 200
+MAX_PAGES = 50
+
+_lock = asyncio.Lock()
+_token: Optional[str] = None
+_token_exp: float = 0.0
+_last_result: Optional[Dict[str, Any]] = None
+
+
+class CrmError(Exception):
+    pass
+
+
+def is_configured() -> bool:
+    return bool(settings.SUNSET_CRM_TOKEN or (settings.SUNSET_CRM_JOB_ID and settings.SUNSET_CRM_PASSWORD))
+
+
+def last_result() -> Optional[Dict[str, Any]]:
+    return _last_result
+
+
+def _jwt_exp(token: str) -> float:
+    """Expiry time of a JWT (no signature check, we only need to know when to log in again)."""
+    try:
+        part = token.split(".")[1]
+        part += "=" * (-len(part) % 4)
+        return float(json.loads(base64.urlsafe_b64decode(part)).get("exp") or 0)
+    except Exception:
+        return 0.0
+
+
+def _pick_token(body: Any) -> Optional[str]:
+    if isinstance(body, dict):
+        for key in ("access_token", "token", "accessToken"):
+            if isinstance(body.get(key), str):
+                return body[key]
+        for key in ("data", "tokens", "result"):
+            found = _pick_token(body.get(key))
+            if found:
+                return found
+    return None
+
+
+async def _get_token(client: httpx.AsyncClient, force: bool = False) -> str:
+    global _token, _token_exp
+    if not (settings.SUNSET_CRM_JOB_ID and settings.SUNSET_CRM_PASSWORD):
+        if settings.SUNSET_CRM_TOKEN:
+            return settings.SUNSET_CRM_TOKEN
+        raise CrmError("CRM login is not set up on the server.")
+    if not force and _token and time.time() < _token_exp - 60:
+        return _token
+    res = await client.post(
+        "/api/v1/auth/login",
+        json={"job_id": settings.SUNSET_CRM_JOB_ID, "password": settings.SUNSET_CRM_PASSWORD},
+    )
+    if res.status_code != 200:
+        raise CrmError(f"CRM login failed ({res.status_code}). Check the CRM Job ID and password in the server .env.")
+    token = _pick_token(res.json())
+    if not token:
+        raise CrmError("CRM login worked but sent no token.")
+    _token = token
+    _token_exp = _jwt_exp(token) or time.time() + 25 * 60
+    return token
+
+
+async def fetch_new_assignment_leads() -> List[Dict[str, Any]]:
+    """Every lead in the CRM's New Assignment stage (all pages)."""
+    items: List[Dict[str, Any]] = []
+    async with httpx.AsyncClient(
+        base_url=settings.SUNSET_CRM_URL.rstrip("/"), timeout=httpx.Timeout(60.0, connect=15.0)
+    ) as client:
+        token = await _get_token(client)
+        page = 1
+        while page <= MAX_PAGES:
+            params = {"page": page, "page_size": PAGE_SIZE, "order": "asc"}
+            res = await client.get(
+                "/api/v1/crm/leads/new-assignment", params=params, headers={"Authorization": f"Bearer {token}"}
+            )
+            if res.status_code == 401 and settings.SUNSET_CRM_JOB_ID:
+                token = await _get_token(client, force=True)
+                continue
+            if res.status_code != 200:
+                raise CrmError(f"CRM did not send the leads ({res.status_code}).")
+            body = res.json()
+            batch = body.get("items") or []
+            items.extend(b for b in batch if isinstance(b, dict))
+            total = int(body.get("total") or 0)
+            if not batch or len(items) >= total:
+                break
+            page += 1
+    return items
+
+
+def _text(v: Any, limit: int) -> Optional[str]:
+    s = str(v).strip() if v is not None else ""
+    return s[:limit] or None
+
+
+def _employee_id(job_id: Any) -> Optional[int]:
+    s = str(job_id or "").strip()
+    return int(s) if s.isdigit() else None
+
+
+async def save_leads(db: AsyncSession, items: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Create or update dashboard leads from CRM New Assignment items."""
+    today, _, _ = get_dhaka_date_and_time()
+    result: Dict[str, Any] = {"received": len(items), "created": 0, "updated": 0, "unmatched": [], "invalid": 0}
+
+    ids = [str(i.get("id")) for i in items if i.get("id")]
+    existing: Dict[str, Lead] = {}
+    for start in range(0, len(ids), 500):
+        rows = (await db.execute(select(Lead).where(Lead.crm_lead_id.in_(ids[start:start + 500])))).scalars().all()
+        existing.update({r.crm_lead_id: r for r in rows})
+
+    emp_ids = {e for e in (_employee_id(i.get("assigned_sr_job_id")) for i in items) if e is not None}
+    active: Set[int] = set()
+    if emp_ids:
+        active = set(
+            (await db.execute(select(User.id).where(User.id.in_(emp_ids), User.is_active.is_(True)))).scalars().all()
+        )
+
+    touched: Set[int] = set()
+    for it in items:
+        crm_id = _text(it.get("id"), 64)
+        if not crm_id:
+            result["invalid"] += 1
+            continue
+        emp = _employee_id(it.get("assigned_sr_job_id"))
+        if emp is None or emp not in active:
+            result["unmatched"].append(
+                {
+                    "lead_code": _text(it.get("lead_code"), 50),
+                    "job_id": _text(it.get("assigned_sr_job_id"), 30),
+                    "sr_name": _text(it.get("assigned_sr_name"), 200),
+                }
+            )
+            continue
+
+        name = _text(it.get("name"), 200) or ""
+        details = {
+            "crm_lead_code": _text(it.get("lead_code"), 50),
+            "crm_source": _text(it.get("source_name"), 100),
+            "crm_project": _text(it.get("project_name"), 150),
+            "crm_area": _text(it.get("area_name"), 150),
+        }
+        lead = existing.get(crm_id)
+        if lead:
+            changed = False
+            for key, val in details.items():
+                if getattr(lead, key) != val:
+                    setattr(lead, key, val)
+                    changed = True
+            if name and not (lead.name or "").strip():
+                lead.name = name
+                changed = True
+            # The CRM moved the lead to someone else before it was called: follow the CRM
+            if lead.status == STAGE_NEW and lead.assigned_to_id != emp:
+                touched.add(lead.assigned_to_id)
+                lead.assigned_to_id = emp
+                touched.add(emp)
+                changed = True
+            if changed:
+                result["updated"] += 1
+            continue
+
+        phone = normalize_bd_mobile(it.get("mobile")) or _text(it.get("mobile"), 50)
+        if not phone:
+            result["invalid"] += 1
+            continue
+        db.add(
+            Lead(
+                name=name,
+                phone=phone,
+                source=SOURCE,
+                status=STAGE_NEW,
+                assigned_to_id=emp,
+                lead_date=today,
+                crm_lead_id=crm_id,
+                **details,
+            )
+        )
+        result["created"] += 1
+        touched.add(emp)
+
+    await db.flush()
+    report_repo = ReportRepository(db)
+    for emp in touched:
+        report = await report_repo.get_or_create(emp, today)
+        await sync_live_lead_counts_to_report(db, emp, report)
+    await db.commit()
+    return result
+
+
+async def run_sync(db: AsyncSession) -> Dict[str, Any]:
+    """Pull and save once. Never runs twice at the same time."""
+    global _last_result
+    async with _lock:
+        started = datetime.now(timezone.utc)
+        try:
+            items = await fetch_new_assignment_leads()
+            out = await save_leads(db, items)
+            out["ok"] = True
+            out["error"] = None
+        except (CrmError, httpx.HTTPError) as e:
+            await db.rollback()
+            out = {"ok": False, "error": str(e) or e.__class__.__name__}
+        except Exception:
+            await db.rollback()
+            logger.exception("CRM New Assignment sync failed")
+            out = {"ok": False, "error": "Sync failed on the server. See the server log."}
+        out["synced_at"] = started.isoformat()
+        _last_result = out
+        return out
+
+
+async def sync_loop() -> None:
+    """Background task started with the app (when CRM login is set and SUNSET_CRM_SYNC_MINUTES > 0)."""
+    from app.db.session import AsyncSessionFactory
+
+    await asyncio.sleep(20)
+    while True:
+        try:
+            async with AsyncSessionFactory() as db:
+                out = await run_sync(db)
+            if not out.get("ok"):
+                logger.warning("CRM New Assignment sync: %s", out.get("error"))
+        except Exception:
+            logger.exception("CRM New Assignment sync loop error")
+        await asyncio.sleep(max(1, settings.SUNSET_CRM_SYNC_MINUTES) * 60)

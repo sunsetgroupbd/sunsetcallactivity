@@ -699,3 +699,25 @@ async def ensure_schema_updates(engine: AsyncEngine, is_sqlite: bool) -> None:
             await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_leads_fair_id ON leads(fair_id)"))
     except Exception as e:
         logger.warning("Could not ensure fairs table / leads.fair_id: %s", e)
+
+    # Sunset CRM New Assignment leads: CRM link and the details shown on the lead card
+    try:
+        crm_cols = {
+            "crm_lead_id": "VARCHAR(64)",
+            "crm_lead_code": "VARCHAR(50)",
+            "crm_source": "VARCHAR(100)",
+            "crm_project": "VARCHAR(150)",
+            "crm_area": "VARCHAR(150)",
+        }
+        async with engine.begin() as conn:
+            if is_sqlite:
+                lead_cols = {row[1] for row in (await conn.execute(text("PRAGMA table_info(leads)"))).fetchall()}
+                for col, typ in crm_cols.items():
+                    if lead_cols and col not in lead_cols:
+                        await conn.execute(text(f"ALTER TABLE leads ADD COLUMN {col} {typ}"))
+            else:
+                for col, typ in crm_cols.items():
+                    await conn.execute(text(f"ALTER TABLE leads ADD COLUMN IF NOT EXISTS {col} {typ};"))
+            await conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_leads_crm_lead_id ON leads(crm_lead_id)"))
+    except Exception as e:
+        logger.warning("Could not ensure leads CRM columns: %s", e)

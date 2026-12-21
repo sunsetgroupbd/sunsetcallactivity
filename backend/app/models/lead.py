@@ -32,7 +32,9 @@ class Lead(Base):
         - cold_lead (Cold Lead)
         - reference (Reference)
         - personal (Personal)
+        - new_assignment (New Assignment, pulled from the Sunset CRM)
     Statuses:
+        - new (New Assignment, not called yet)
         - hp (High Potential)
         - p (Potential)
         - fup (Follow Up)
@@ -82,6 +84,12 @@ class Lead(Base):
     fair_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey("fairs.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    # New Assignment leads pulled from the Sunset CRM (source "new_assignment")
+    crm_lead_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, unique=True, index=True)
+    crm_lead_code: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    crm_source: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    crm_project: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
+    crm_area: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

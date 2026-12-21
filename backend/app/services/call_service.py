@@ -44,6 +44,8 @@ class CallService:
     @staticmethod
     def _normalize_category(cat: str) -> str:
         s = cat.lower().strip()
+        if "assign" in s:
+            return "new_assignment"
         if "high" in s:
             return "high_potential"
         if "potential" in s:
@@ -128,6 +130,7 @@ class CallService:
             "personal",
             "other_not_reached",
             "new_cold_leads",
+            "new_assignment",
         ]
 
         entries_by_cat: dict[str, CallActivityEntry] = {}
@@ -174,6 +177,7 @@ class CallService:
             "personal": "Personal",
             "other_not_reached": "Other & Not Reached",
             "new_cold_leads": "New Cold Leads",
+            "new_assignment": "New Assignment",
         }
 
         for cat in all_cats:
@@ -302,6 +306,7 @@ async def sync_live_lead_counts_to_report(
         "personal": 0,
         "other_not_reached": 0,
         "new_cold_leads": 0,
+        "new_assignment": 0,
     }
 
     for src, st in rows:
@@ -317,7 +322,9 @@ async def sync_live_lead_counts_to_report(
         elif status_val in ("nr", "ni"):
             counts["other_not_reached"] += 1
 
-        if "fb" in s or "facebook" in s:
+        if "assign" in s:
+            counts["new_assignment"] += 1
+        elif "fb" in s or "facebook" in s:
             counts["facebook"] += 1
         elif "fair" in s:
             counts["fair_leads"] += 1

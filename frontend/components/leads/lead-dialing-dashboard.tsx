@@ -348,6 +348,7 @@ export function LeadDialingDashboard({
 
   // Jump to New Assignment once if there are uncalled CRM leads
   const openedNewRef = useRef(false);
+  const [checkingCrm, setCheckingCrm] = useState(false);
 
   // ─── 1. Fetch Summary Counts ───────────────────────────────────────────────
   const fetchSummary = useCallback(async () => {
@@ -425,6 +426,30 @@ export function LeadDialingDashboard({
         .catch((err) => console.warn("Could not fetch executives list:", err));
     }
   }, [isAdmin]);
+
+  // "Check new leads": ask the server to pull from the CRM now, then reload
+  const handleCheckNewLeads = async () => {
+    setCheckingCrm(true);
+    const before = summary?.new_assignment?.new || 0;
+    let msg: string;
+    try {
+      const res = await api.crmAssignments.refresh();
+      const data = await api.leadWorkflow.getSummary(selectedEmployeeId);
+      setSummary(data);
+      const added = (data.new_assignment?.new || 0) - before;
+      msg = !res.ok
+        ? res.error || "Could not reach the CRM right now."
+        : added > 0
+          ? `✓ ${added} new lead${added > 1 ? "s" : ""} from the CRM`
+          : "No new leads right now";
+    } catch {
+      msg = "Could not check the CRM. Try again.";
+    }
+    await fetchLeads();
+    setCheckingCrm(false);
+    setSuccessToast(msg);
+    setTimeout(() => setSuccessToast(null), 3500);
+  };
 
   // ─── 3. Android Call Detection Event Listeners ─────────────────────────────
   useEffect(() => {
@@ -1116,6 +1141,19 @@ export function LeadDialingDashboard({
                 </button>
               );
             })}
+
+            {selectedSource === "new_assignment" && (
+              <button
+                type="button"
+                onClick={handleCheckNewLeads}
+                disabled={checkingCrm}
+                className="px-3 py-1.5 rounded-xl text-xs font-bold border border-rose-300 bg-rose-50 text-rose-800 hover:bg-rose-100 transition flex items-center gap-1.5 disabled:opacity-60"
+                title="Get leads the CRM assigned to you just now"
+              >
+                <RefreshCw className={cn("w-3.5 h-3.5", checkingCrm && "animate-spin")} />
+                <span>{checkingCrm ? "Checking…" : "Check new leads"}</span>
+              </button>
+            )}
           </div>
 
           {/* Search box */}

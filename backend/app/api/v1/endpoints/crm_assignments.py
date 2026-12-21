@@ -1,6 +1,7 @@
 """Sunset CRM New Assignment sync: connection, status and a manual Sync now.
 
-Status and Sync now: admin and sub admin. Saving or removing the CRM token:
+Check new leads (POST /refresh): any logged-in user; reads the CRM at most once a
+minute for everyone together. Status and Sync now: admin and sub admin. Saving or removing the CRM token:
 full admin only. The token is never sent back.
 """
 from __future__ import annotations
@@ -13,7 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.permissions import require_admin, require_delete_admin
+from app.core.permissions import get_current_user, require_admin, require_delete_admin
 from app.db.session import get_db
 from app.models.user import User
 from app.services import crm_assignment_service as crm
@@ -41,6 +42,17 @@ async def sync_now(db: AsyncSession = Depends(get_db), _: User = Depends(require
     if not await crm.connection(db):
         return {"ok": False, "error": "The CRM is not connected. Save the CRM token in Settings."}
     return await crm.run_sync(db)
+
+
+@router.post("/refresh")
+async def check_new_leads(db: AsyncSession = Depends(get_db), _: User = Depends(get_current_user)) -> Dict[str, Any]:
+    """Call page "Check new leads": pull from the CRM unless someone did in the last minute."""
+    if not await crm.connection(db):
+        return {"ok": False, "skipped": False, "error": "The CRM is not connected yet. Ask the administrator."}
+    out = await crm.run_sync(db, min_gap=crm.MIN_GAP_SECONDS)
+    # Employees only need to know whether it worked; the counts and unmatched list are for admins
+    error = None if out.get("ok") else "Could not reach the CRM right now. Try again in a minute."
+    return {"ok": bool(out.get("ok")), "skipped": bool(out.get("skipped")), "error": error}
 
 
 @router.put("/token")

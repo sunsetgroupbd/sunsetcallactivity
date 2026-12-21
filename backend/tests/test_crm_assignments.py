@@ -201,3 +201,42 @@ async def test_sync_endpoints_and_saved_token(
 
     assert (await client.delete("/api/v1/crm-assignments/token", headers=ah)).status_code == 200
     assert (await client.get("/api/v1/crm-assignments/status", headers=ah)).json()["configured"] is False
+
+
+@pytest.mark.asyncio
+async def test_employee_check_new_leads_reads_crm_once_a_minute(
+    client: AsyncClient, no_commit, employee_user, monkeypatch
+):
+    eh = await emp_headers(client, employee_user)
+    monkeypatch.setattr(crm.settings, "SUNSET_CRM_JOB_ID", "")
+    monkeypatch.setattr(crm.settings, "SUNSET_CRM_PASSWORD", "")
+    monkeypatch.setattr(crm.settings, "SUNSET_CRM_TOKEN", "")
+    monkeypatch.setattr(crm, "_last_ok_at", 0.0)
+
+    r = await client.post("/api/v1/crm-assignments/refresh", headers=eh)
+    assert r.status_code == 200 and r.json()["ok"] is False  # not connected
+
+    calls = []
+
+    async def fake_fetch(token=None):
+        calls.append(1)
+        return [_item("e1", employee_user.id)]
+
+    monkeypatch.setattr(crm.settings, "SUNSET_CRM_TOKEN", "test-token")
+    monkeypatch.setattr(crm, "fetch_new_assignment_leads", fake_fetch)
+
+    r = await client.post("/api/v1/crm-assignments/refresh", headers=eh)
+    assert r.json() == {"ok": True, "skipped": False, "error": None}
+    # Pressed again (by anyone) within a minute: the CRM is not read again
+    r = await client.post("/api/v1/crm-assignments/refresh", headers=eh)
+    assert r.json()["skipped"] is True
+    assert len(calls) == 1
+
+    # The lead is on the employee's Call page
+    r = await client.get("/api/v1/leads-workflow/summary", headers=eh)
+    assert r.json()["new_assignment"]["new"] == 1
+
+    # A minute later it reads the CRM again
+    monkeypatch.setattr(crm, "_last_ok_at", crm.time.monotonic() - 61)
+    r = await client.post("/api/v1/crm-assignments/refresh", headers=eh)
+    assert r.json()["skipped"] is False and len(calls) == 2

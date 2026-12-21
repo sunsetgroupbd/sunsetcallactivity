@@ -1514,6 +1514,9 @@ export const api = {
     status: async (): Promise<CrmSyncStatus> => request<CrmSyncStatus>("/crm-assignments/status"),
     syncNow: async (): Promise<CrmSyncResult> =>
       request<CrmSyncResult>("/crm-assignments/sync", { method: "POST" }),
+    /** Anyone: Call page "Check new leads" (the server reads the CRM at most once a minute) */
+    refresh: async (): Promise<{ ok: boolean; skipped: boolean; error: string | null }> =>
+      request("/crm-assignments/refresh", { method: "POST" }),
     /** Full admin: checks the token with the CRM, saves it, then syncs once */
     saveToken: async (token: string): Promise<CrmSyncResult> =>
       request<CrmSyncResult>("/crm-assignments/token", { method: "PUT", body: JSON.stringify({ token }) }),

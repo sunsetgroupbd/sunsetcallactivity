@@ -97,7 +97,7 @@ export function CustomerPicker({
                   type="button"
                   onClick={() => setStage(st.key)}
                   className={cn(
-                    "rounded-lg border px-3 py-1.5 text-xs font-extrabold transition-colors cursor-pointer",
+                    "min-w-0 truncate rounded-lg border px-1 py-1.5 text-xs font-extrabold transition-colors cursor-pointer sm:px-3",
                     on ? "border-slate-900 bg-slate-900 text-white" : st.chip || "border-slate-200 bg-white text-slate-700"
                   )}
                 >

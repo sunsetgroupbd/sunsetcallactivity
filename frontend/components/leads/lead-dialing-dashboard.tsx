@@ -885,8 +885,8 @@ export function LeadDialingDashboard({
       {/* ── Top Bar: Title & Action Buttons ────────────────────────────────── */}
       {/* phone: row 1 = refresh · share · transfer, row 2 = Fair Leads · New Lead */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white p-3 sm:p-4 rounded-2xl border border-slate-200 shadow-2xs">
-        <h2 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
-          <PhoneCall className="w-5 h-5 text-emerald-600" />
+        <h2 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2 min-w-0">
+          <PhoneCall className="w-5 h-5 shrink-0 text-emerald-600" />
           <span>Lead Dialing & Calling Workflow</span>
         </h2>
 
@@ -910,11 +910,11 @@ export function LeadDialingDashboard({
             <button
               type="button"
               onClick={handleOpenBulkDelegateModal}
-              className="h-9 px-3 flex-1 sm:flex-none justify-center whitespace-nowrap text-slate-700 hover:text-slate-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-xl transition text-xs font-semibold flex items-center gap-1.5"
+              className="h-9 px-2.5 sm:px-3 min-w-0 flex-1 sm:flex-none justify-center whitespace-nowrap text-slate-700 hover:text-slate-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-xl transition text-xs font-semibold flex items-center gap-1.5"
               title="Share your leads with a colleague while on leave or absent"
             >
               <Share2 className="w-3.5 h-3.5 shrink-0 text-amber-700" />
-              <span className="sm:hidden">Share (Leave)</span>
+              <span className="sm:hidden truncate">Share (Leave)</span>
               <span className="hidden sm:inline">Share Leads (Leave)</span>
             </button>
 
@@ -924,11 +924,12 @@ export function LeadDialingDashboard({
                 <button
                   type="button"
                   onClick={() => handleOpenTransferModal()}
-                  className="h-9 px-3 flex-1 sm:flex-none justify-center whitespace-nowrap text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-xl transition text-xs font-bold flex items-center gap-1.5 shadow-2xs"
+                  className="h-9 px-2.5 sm:px-3 min-w-0 flex-1 sm:flex-none justify-center whitespace-nowrap text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-xl transition text-xs font-bold flex items-center gap-1.5 shadow-2xs"
                   title="Transfer/Handover leads permanently when an employee switches jobs or resigns (Admin/Sub-Admin only)"
                 >
                   <ArrowRightLeft className="w-3.5 h-3.5 shrink-0 text-indigo-600" />
-                  <span>Transfer Leads</span>
+                  <span className="sm:hidden truncate">Transfer</span>
+                  <span className="hidden sm:inline">Transfer Leads</span>
                 </button>
                 <button
                   type="button"
@@ -1049,44 +1050,47 @@ export function LeadDialingDashboard({
       <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
         {/* Leads View Filter */}
         <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5 flex-wrap">
-          <div className="flex items-center gap-1.5 text-xs">
-            <span className="font-bold text-slate-500 text-[11px] uppercase tracking-wider mr-1">View:</span>
+          <div className="grid w-full grid-cols-3 gap-1.5 text-xs sm:flex sm:w-auto sm:items-center">
+            <span className="hidden sm:inline font-bold text-slate-500 text-[11px] uppercase tracking-wider mr-1">View:</span>
             <button
               type="button"
               onClick={() => setDelegationFilter("all")}
               className={cn(
-                "px-2.5 py-1 rounded-lg font-bold text-xs transition",
+                "px-2 sm:px-2.5 py-1.5 sm:py-1 rounded-lg font-bold text-xs transition truncate",
                 delegationFilter === "all"
                   ? "bg-slate-900 text-white"
                   : "bg-slate-100 text-slate-600 hover:bg-slate-200"
               )}
             >
-              All Leads
+              <span className="sm:hidden">All</span>
+              <span className="hidden sm:inline">All Leads</span>
             </button>
             <button
               type="button"
               onClick={() => setDelegationFilter("owned_only")}
               className={cn(
-                "px-2.5 py-1 rounded-lg font-bold text-xs transition",
+                "px-2 sm:px-2.5 py-1.5 sm:py-1 rounded-lg font-bold text-xs transition truncate",
                 delegationFilter === "owned_only"
                   ? "bg-slate-900 text-white"
                   : "bg-slate-100 text-slate-600 hover:bg-slate-200"
               )}
             >
-              My Own Leads
+              <span className="sm:hidden">My Own</span>
+              <span className="hidden sm:inline">My Own Leads</span>
             </button>
             <button
               type="button"
               onClick={() => setDelegationFilter("delegated_to_me")}
               className={cn(
-                "px-2.5 py-1 rounded-lg font-bold text-xs transition flex items-center gap-1.5",
+                "px-2 sm:px-2.5 py-1.5 sm:py-1 rounded-lg font-bold text-xs transition flex items-center justify-center gap-1 sm:gap-1.5 min-w-0",
                 delegationFilter === "delegated_to_me"
                   ? "bg-blue-600 text-white"
                   : "bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200"
               )}
             >
-              <UserCheck className="w-3.5 h-3.5" />
-              <span>Shared with Me</span>
+              <UserCheck className="w-3.5 h-3.5 shrink-0" />
+              <span className="sm:hidden truncate">Shared</span>
+              <span className="hidden sm:inline">Shared with Me</span>
             </button>
           </div>
         </div>
@@ -1192,8 +1196,8 @@ export function LeadDialingDashboard({
           <div className="space-y-2">
             {/* Bulk Selection Bar (Admin & Sub-Admin Only) */}
             {isSupervisor && leads.length > 0 && (
-              <div className="flex items-center justify-between gap-3 bg-slate-50 border border-slate-200 px-3.5 py-2 rounded-xl text-xs">
-                <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs">
+                <div className="flex items-center gap-2 min-w-0">
                   <input
                     type="checkbox"
                     id="select-all-leads"
@@ -1262,7 +1266,7 @@ export function LeadDialingDashboard({
                   {/* Customer Info */}
                   <div className="flex-1 min-w-0 space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className={cn("text-sm font-bold truncate", lead.name?.trim() ? "text-slate-900" : "text-slate-400 italic")}>
+                      <span className={cn("text-sm font-bold truncate min-w-0 max-w-full", lead.name?.trim() ? "text-slate-900" : "text-slate-400 italic")}>
                         {lead.name?.trim() || "Name pending"}
                       </span>
                       <span
@@ -1394,7 +1398,7 @@ export function LeadDialingDashboard({
                         <MessageSquare className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
                         <div className="min-w-0 flex-1">
                           <span className="font-bold text-slate-800">Latest Remark: </span>
-                          <span className="italic text-slate-700">&quot;{lead.call_logs[0].notes}&quot;</span>
+                          <span className="italic text-slate-700 [overflow-wrap:anywhere]">&quot;{lead.call_logs[0].notes}&quot;</span>
                           {lead.call_logs[0].called_at && (
                             <span className="text-[10px] text-slate-400 block mt-0.5">
                               by {lead.call_logs[0].caller_name || "Executive"} •{" "}
@@ -1409,7 +1413,7 @@ export function LeadDialingDashboard({
                         </div>
                       </div>
                     ) : lead.notes ? (
-                      <p className="text-[11px] text-slate-600 italic bg-amber-50/60 p-1.5 rounded-lg border border-amber-100/60 mt-1">
+                      <p className="text-[11px] text-slate-600 italic bg-amber-50/60 p-1.5 rounded-lg border border-amber-100/60 mt-1 [overflow-wrap:anywhere]">
                         &quot;{lead.notes}&quot;
                       </p>
                     ) : null}

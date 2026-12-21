@@ -334,7 +334,8 @@ function MeetingTimeDailyContent() {
         )}
 
         {/* ── Tabs (same style as Call Activity) ───────────────────────────── */}
-        <div className="flex items-center gap-1.5 rounded-2xl border border-slate-200 bg-white p-1.5 sm:gap-2">
+        {/* phones: 4 equal tabs, icon over a short label, nothing wider than the screen */}
+        <div className="grid grid-cols-4 gap-1 rounded-2xl border border-slate-200 bg-white p-1.5 sm:flex sm:items-center sm:gap-2">
           {TABS.map((t) => {
             const Icon = t.icon;
             const on = tab === t.key;
@@ -344,12 +345,12 @@ function MeetingTimeDailyContent() {
                 type="button"
                 onClick={() => setTab(t.key)}
                 className={cn(
-                  "flex flex-1 items-center justify-center gap-1.5 rounded-xl px-1.5 py-2 text-xs font-bold transition-all sm:px-3 sm:py-2.5 sm:text-sm cursor-pointer",
+                  "flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-[11px] font-bold transition-all sm:flex-1 sm:flex-row sm:gap-1.5 sm:px-3 sm:py-2.5 sm:text-sm cursor-pointer",
                   on ? `${t.active} shadow-sm` : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                 )}
               >
                 <Icon className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
-                <span className="sm:hidden">{t.short}</span>
+                <span className="sm:hidden max-w-full truncate">{t.short}</span>
                 <span className="hidden sm:inline">{t.label}</span>
               </button>
             );

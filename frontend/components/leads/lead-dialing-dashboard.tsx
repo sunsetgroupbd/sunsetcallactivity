@@ -953,7 +953,7 @@ export function LeadDialingDashboard({
       </div>
 
       {/* ── 1. Category Switcher (Sources) ─────────────────────────────────────── */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
         {SOURCES.map((src) => {
           const isSelected = selectedSource === src.key;
           const counts = summary ? summary[src.key] : null;
@@ -969,37 +969,25 @@ export function LeadDialingDashboard({
                 setSelectedStatus("all"); // reset status filter when switching source
               }}
               className={cn(
-                "p-3.5 rounded-2xl border text-left transition-all relative overflow-hidden flex flex-col justify-between group",
+                "px-2.5 py-2 rounded-xl border text-left transition-all relative overflow-hidden flex flex-col gap-1 group",
                 isSelected
                   ? src.activeBg + " shadow-md"
                   : "bg-white hover:bg-slate-50 text-slate-800 border-slate-200"
               )}
             >
-              <div className="flex items-center justify-between w-full">
+              {/* Row 1: icon, name, lead count */}
+              <div className="flex items-center gap-1.5 w-full min-w-0">
                 <div
                   className={cn(
-                    "w-8 h-8 rounded-xl flex items-center justify-center transition-colors",
+                    "w-6 h-6 shrink-0 rounded-lg flex items-center justify-center transition-colors",
                     isSelected ? "bg-white/20 text-white" : "bg-slate-100 " + src.iconColor
                   )}
                 >
-                  <Icon className="w-4.5 h-4.5" />
+                  <Icon className="w-3.5 h-3.5" />
                 </div>
                 <span
                   className={cn(
-                    "text-xs font-extrabold px-2.5 py-0.5 rounded-full border",
-                    isSelected
-                      ? src.badgeActiveBg
-                      : "bg-slate-100 text-slate-700 border-slate-200"
-                  )}
-                >
-                  {total} Leads
-                </span>
-              </div>
-
-              <div className="mt-3">
-                <span
-                  className={cn(
-                    "text-xs sm:text-sm font-bold block",
+                    "flex-1 min-w-0 truncate text-xs sm:text-[13px] font-bold",
                     isSelected ? "text-white" : "text-slate-900"
                   )}
                 >
@@ -1007,13 +995,26 @@ export function LeadDialingDashboard({
                 </span>
                 <span
                   className={cn(
-                    "text-[11px] block truncate mt-0.5 font-medium",
-                    isSelected ? "text-white/85" : "text-slate-500"
+                    "shrink-0 text-[11px] font-extrabold px-1.5 py-0.5 rounded-full border tabular-nums",
+                    isSelected
+                      ? src.badgeActiveBg
+                      : "bg-slate-100 text-slate-700 border-slate-200"
                   )}
+                  title={`${total} leads`}
                 >
-                  {src.key === "new_assignment" ? `New: ${counts?.new || 0} • ` : ""}HP: {counts?.hp || 0} • P: {counts?.p || 0} • FUP: {counts?.fup || 0}
+                  {total}
                 </span>
               </div>
+
+              {/* Row 2: stage counts */}
+              <span
+                className={cn(
+                  "text-[10.5px] block truncate font-medium",
+                  isSelected ? "text-white/85" : "text-slate-500"
+                )}
+              >
+                {src.key === "new_assignment" ? `New: ${counts?.new || 0} • ` : ""}HP: {counts?.hp || 0} • P: {counts?.p || 0} • FUP: {counts?.fup || 0}
+              </span>
             </button>
           );
         })}

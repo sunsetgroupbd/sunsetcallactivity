@@ -1013,6 +1013,9 @@ export const api = {
         body: JSON.stringify(data),
       });
     },
+    /** Same target for several employees; a same-date target of theirs is updated, not duplicated */
+    createTargetsBulk: async (data: Partial<DailyTarget> & { employee_ids: number[] }): Promise<DailyTarget[]> =>
+      request<DailyTarget[]>("/targets/bulk", { method: "POST", body: JSON.stringify(data) }),
     updateTarget: async (
       targetId: number,
       data: Partial<DailyTarget>

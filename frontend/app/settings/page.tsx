@@ -30,6 +30,7 @@ import {
 import { api, ApiError } from "@/lib/api";
 import { FairsSection } from "@/components/settings/fairs-section";
 import { CrmSyncSection } from "@/components/settings/crm-sync-section";
+import { TargetScopePicker, type TargetScope } from "@/components/settings/target-scope-picker";
 import { DailyTarget, User } from "@/types";
 import { formatBDT, getDhakaToday, formatReadableDate, formatEmployeeId } from "@/lib/utils";
 
@@ -45,6 +46,8 @@ function SettingsContent() {
 
   // Target Form fields
   const [targetEmployeeId, setTargetEmployeeId] = useState<number | "global">("global");
+  // New target: everyone, or picked employees (one or many)
+  const [targetScope, setTargetScope] = useState<TargetScope>({ mode: "all" });
   const [targetDate, setTargetDate] = useState<string>("");
   const [dialedTarget, setDialedTarget] = useState<string>("250");
   const [connectedTarget, setConnectedTarget] = useState<string>("100");
@@ -124,36 +127,26 @@ function SettingsContent() {
     loadData();
   }, [loadData]);
 
-  const openCreateTarget = () => {
-    const today = getDhakaToday();
-    setEditingTarget(null);
-    setTargetEmployeeId("global");
-    setTargetDate(today);
-    setDialedTarget("250");
-    setConnectedTarget("100");
-    setCallDurationTarget("120");
-    setOutdoorTarget("3");
-    setMeetingTarget("180");
-    setSalesTarget("16667");
-    setTbTarget("6667");
-    setEmiTarget("10000");
-    setTargetInputMode("daily");
-    setFormError(null);
-    setIsTargetModalOpen(true);
-  };
-
-  const openEditTarget = (t: DailyTarget) => {
-    const today = getDhakaToday();
-    setEditingTarget(t);
-    setTargetEmployeeId(t.employee_id ? t.employee_id : "global");
-    setTargetDate(t.target_date || t.effective_from || today);
+  // Put a target's numbers in the form (null = the built-in defaults)
+  const fillTargetFields = (t: DailyTarget | null) => {
+    if (!t) {
+      setDialedTarget("250");
+      setConnectedTarget("100");
+      setCallDurationTarget("120");
+      setOutdoorTarget("3");
+      setMeetingTarget("180");
+      setSalesTarget("16667");
+      setTbTarget("6667");
+      setEmiTarget("10000");
+      return;
+    }
     setDialedTarget(t.dialed_calls_target ? String(t.dialed_calls_target) : "");
     setConnectedTarget(t.connected_calls_target ? String(t.connected_calls_target) : "");
     setCallDurationTarget(t.call_duration_minutes_target ? String(t.call_duration_minutes_target) : "");
-    
+
     const outdoorVal = t.outdoor_visits_target ?? t.outdoor_visit_target;
     setOutdoorTarget(outdoorVal ? String(outdoorVal) : "");
-    
+
     let meetingVal = t.meeting_minutes_target;
     if (meetingVal == null && t.meeting_hours_target != null) {
       meetingVal = Math.round(Number(t.meeting_hours_target) * 60);
@@ -166,8 +159,33 @@ function SettingsContent() {
     const tbVal = t.tb_target ?? t.collection_amount_target;
     setTbTarget(tbVal ? String(tbVal) : "");
 
-    const emiVal = t.emi_target;
-    setEmiTarget(emiVal ? String(emiVal) : "");
+    setEmiTarget(t.emi_target ? String(t.emi_target) : "");
+  };
+
+  const openCreateTarget = () => {
+    const today = getDhakaToday();
+    setEditingTarget(null);
+    setTargetEmployeeId("global");
+    setTargetScope({ mode: "all" });
+    setTargetDate(today);
+    // Start from today's default (global) target, so changing one number keeps the rest
+    const currentGlobal =
+      targets
+        .filter((t) => t.employee_id == null && (t.effective_from || t.target_date || "") <= today)
+        .sort((a, b) => (b.effective_from || b.target_date || "").localeCompare(a.effective_from || a.target_date || ""))[0] ??
+      null;
+    fillTargetFields(currentGlobal);
+    setTargetInputMode("daily");
+    setFormError(null);
+    setIsTargetModalOpen(true);
+  };
+
+  const openEditTarget = (t: DailyTarget) => {
+    const today = getDhakaToday();
+    setEditingTarget(t);
+    setTargetEmployeeId(t.employee_id ? t.employee_id : "global");
+    setTargetDate(t.target_date || t.effective_from || today);
+    fillTargetFields(t);
     setTargetInputMode("daily");
     setFormError(null);
     setIsTargetModalOpen(true);
@@ -179,8 +197,14 @@ function SettingsContent() {
     setFormError(null);
 
     const effDate = targetDate || getDhakaToday();
+    const picked = !editingTarget && targetScope.mode === "pick" ? targetScope.ids : null;
+    if (picked && picked.length === 0) {
+      setFormError("Pick at least one employee, or choose All employees.");
+      setFormSubmitting(false);
+      return;
+    }
     const payload: Partial<DailyTarget> = {
-      employee_id: targetEmployeeId === "global" ? null : Number(targetEmployeeId),
+      employee_id: editingTarget && targetEmployeeId !== "global" ? Number(targetEmployeeId) : null,
       effective_from: effDate,
       target_date: effDate,
       dialed_calls_target: dialedTarget ? parseInt(dialedTarget, 10) : null,
@@ -206,6 +230,13 @@ function SettingsContent() {
         setStatusMessage({
           type: "success",
           text: "Daily target successfully updated.",
+        });
+      } else if (picked) {
+        await api.settings.createTargetsBulk({ ...payload, employee_ids: picked });
+        setTargets(await api.settings.getTargets());
+        setStatusMessage({
+          type: "success",
+          text: `Target saved for ${picked.length} employee${picked.length > 1 ? "s" : ""}.`,
         });
       } else {
         const created = await api.settings.createTarget(payload);
@@ -949,44 +980,28 @@ function SettingsContent() {
               </button>
             </div>
 
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+                Target for
+              </label>
+              {editingTarget ? (
+                <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800">
+                  {targetEmployeeId === "global"
+                    ? "All employees (default target)"
+                    : (() => {
+                        const emp = employees.find((e) => e.id === targetEmployeeId);
+                        return emp ? `${emp.full_name} (${formatEmployeeId(emp.id)})` : `Employee ${targetEmployeeId}`;
+                      })()}
+                </div>
+              ) : (
+                <TargetScopePicker employees={employees} value={targetScope} onChange={setTargetScope} />
+              )}
+            </div>
+
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
-                  Scope
-                </label>
-                <select
-                  value={targetEmployeeId}
-                  onChange={(e) =>
-                    setTargetEmployeeId(
-                      e.target.value === "global" ? "global" : Number(e.target.value)
-                    )
-                  }
-                  className="w-full border border-slate-300 rounded px-3 py-2 text-xs font-semibold text-slate-800 focus:ring-1 focus:ring-green-600 focus:outline-none bg-white"
-                >
-                  <option value="global">Global Default (All Employees)</option>
-                  {employees.map((emp) => {
-                    const roleTag =
-                      emp.role === "tl"
-                        ? "TL"
-                        : emp.role === "co"
-                        ? "CO"
-                        : emp.role === "admin"
-                        ? "Admin"
-                        : emp.role === "sub_admin"
-                        ? "Sub-Admin"
-                        : "Exec";
-                    return (
-                      <option key={emp.id} value={emp.id}>
-                        {emp.full_name} ({formatEmployeeId(emp.id)} • {roleTag})
-                      </option>
-                    );
-                  })}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
-                  Target Date
+                  Starts from
                 </label>
                 <input
                   type="date"
@@ -995,6 +1010,9 @@ function SettingsContent() {
                   className="w-full border border-slate-300 rounded px-3 py-2 text-xs font-semibold text-slate-800 focus:ring-1 focus:ring-green-600 focus:outline-none"
                 />
               </div>
+              <p className="self-end pb-2 text-[11px] leading-snug text-slate-500">
+                Applies from this date until a newer target is set.
+              </p>
             </div>
 
             <div className="grid grid-cols-2 gap-3">

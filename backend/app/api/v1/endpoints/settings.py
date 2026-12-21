@@ -5,14 +5,16 @@ from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.permissions import get_current_user, require_admin, require_delete_admin
 from app.db.session import get_db
+from app.models.targets import DailyTargets
 from app.models.user import User
 from app.repositories.settings_repo import SettingsRepository
 from app.repositories.targets_repo import TargetsRepository
-from app.schemas.targets import TargetsCreate, TargetsRead, TargetsUpdate
+from app.schemas.targets import TargetsBulkCreate, TargetsCreate, TargetsRead, TargetsUpdate
 from app.schemas.settings import AllSettings, NamespaceSettings, SettingRead, SettingUpsert
 from fastapi import HTTPException
 
@@ -108,6 +110,48 @@ async def create_targets(
     repo = TargetsRepository(db)
     target = DailyTargets(**data.model_dump())
     return await repo.create(target)
+
+
+@router.post("/targets/bulk", response_model=list[TargetsRead])
+async def create_targets_bulk(
+    data: TargetsBulkCreate,
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Give the picked employees the same target from one date. An employee who
+    already has a target starting that date gets it updated, not a second row.
+    All saved together, or none."""
+    ids = sorted(set(data.employee_ids))
+    found = set((await db.execute(select(User.id).where(User.id.in_(ids)))).scalars().all())
+    missing = [i for i in ids if i not in found]
+    if missing:
+        raise HTTPException(status_code=422, detail=f"Employee not found: {', '.join(map(str, missing))}")
+
+    values = data.model_dump(exclude={"employee_ids", "employee_id"})
+    existing = {
+        t.employee_id: t
+        for t in (
+            await db.execute(
+                select(DailyTargets).where(
+                    DailyTargets.employee_id.in_(ids), DailyTargets.effective_from == data.effective_from
+                )
+            )
+        ).scalars().all()
+    }
+    saved: list[DailyTargets] = []
+    for emp_id in ids:
+        row = existing.get(emp_id)
+        if row:
+            for field, value in values.items():
+                setattr(row, field, value)
+        else:
+            row = DailyTargets(employee_id=emp_id, **values)
+            db.add(row)
+        saved.append(row)
+    await db.commit()
+    for row in saved:
+        await db.refresh(row)
+    return saved
 
 
 @router.put("/targets/{target_id}", response_model=TargetsRead)

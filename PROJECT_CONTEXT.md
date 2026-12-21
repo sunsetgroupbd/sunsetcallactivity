@@ -241,6 +241,7 @@ Computed in `DashboardService` (report summary & KPIs). Configurable in `/settin
 ### F. Targets & KPI
 * `daily_targets` (per employee, or `employee_id = NULL` for company default) with `effective_from`. Newest target ID wins ties.
 * Fields: `sales_target`, `tb_target`, `emi_target` (3 separate financial targets), `dialed_calls_target`, `connected_calls_target`, `outdoor_visit_target`, `meeting_hours_target`. Defaults: 200 dialed, 100 connected, 500k monthly sales.
+* **Setting targets (Settings → Targets)**: a new target is for **All employees** (the default row) or **Pick employees** (`components/settings/target-scope-picker.tsx`: one or many, search name / ID / team, select a whole team, select all shown). Picked employees each get their own row via `POST /targets/bulk` (`employee_ids` + the target fields), all in one transaction; an employee who already has a target starting that same date gets it updated, not duplicated. The form opens filled with today's default target, because an employee's own row replaces the default for **every** field (calls, meeting, sales, TB, EMI), not only the one changed. Editing a row keeps its employee.
 * **Monthly targets with shortfall carry-forward**: unmet daily financial target rolls into the next day's target within the same month.
 * Dashboard: Daily KPI target vs actual, team leaderboard with dynamic ranking/medals and category champions (admin), private personal targets (employees), Monthly Target Pace gauge, Cash vs Commitments trend chart (admin/sub-admin only, zoom + PNG download).
 
@@ -581,7 +582,7 @@ Shared frontend modules: `lib/api.ts` (API client), `lib/auth-context.tsx`, `lib
 | `/reports/{id}/sales-collections`, `/sales-collections/*` | `sales_collections.py` | entries, commitments pipeline |
 | `/dashboard` | `dashboard.py` | `summary`, `call-trends`, `lead-breakdown`, `sales-collection`, `employee-performance`, `performance-leaderboard`, `financial-trend` |
 | `/employees` | `employees.py` | CRUD, `bulk-upload` |
-| `/settings`, `/targets` | `settings.py` | namespaced settings, targets CRUD |
+| `/settings`, `/targets` | `settings.py` | namespaced settings, targets CRUD, `POST /targets/bulk` (same target for picked employees) |
 | `/reminders` | `reminders.py` | reminders feed |
 | `/notices` | `notices.py` | list, `text`, `pdf`, `{id}/review`, delete |
 | `/teams` | `teams.py` | CRUD, `{id}/assign` |

@@ -69,6 +69,12 @@ class TargetsCreate(TargetsBase):
     pass
 
 
+class TargetsBulkCreate(TargetsBase):
+    """Same target for several employees at once (each gets their own row)."""
+
+    employee_ids: list[int] = Field(..., min_length=1, max_length=500)
+
+
 class TargetsUpdate(BaseModel):
     effective_from: Optional[date] = None
     sales_target: Optional[Decimal] = None

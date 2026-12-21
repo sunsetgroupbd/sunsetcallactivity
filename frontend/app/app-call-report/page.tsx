@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, PhoneIncoming, PhoneMissed, PhoneOutgoing, RefreshCw, Search, ShieldAlert, Smartphone, Trash2, X } from "lucide-react";
+import { AlertTriangle, PhoneIncoming, PhoneMissed, PhoneOutgoing, Printer, RefreshCw, Search, ShieldAlert, Smartphone, Trash2, X } from "lucide-react";
 import { DashboardLayout } from "@/components/layout/dashboard-layout";
 import { Skeleton } from "@/components/ui";
 import { TrackerEmployeeSelect, useTrackerEmployees } from "@/components/reports/tracker-employee-select";
+import { AppCallPrint, type AppCallPrintJob } from "@/components/reports/app-call-print";
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getDhakaToday } from "@/lib/utils";
@@ -87,6 +88,10 @@ export default function AppCallReportPage() {
   const [deleting, setDeleting] = useState<string | null>(null);
   const employees = useTrackerEmployees();
   const [employeeId, setEmployeeId] = useState("");
+  const [printMenu, setPrintMenu] = useState(false);
+  const [preparing, setPreparing] = useState(false);
+  const [printJob, setPrintJob] = useState<AppCallPrintJob | null>(null);
+  const endPrint = useCallback(() => setPrintJob(null), []);
 
   // Today's date is read in an effect (not during render) so the page can be prerendered
   const [today, setToday] = useState("");
@@ -199,6 +204,44 @@ export default function AppCallReportPage() {
       setError(err instanceof ApiError ? err.message : "Failed to delete app data.");
     } finally {
       setDeleting(null);
+    }
+  };
+
+  // Print what is on screen (same dates, employee and search); with calls = every call of each person
+  const startPrint = async (withCalls: boolean) => {
+    setPrintMenu(false);
+    if (rows.length === 0) return;
+    setPreparing(true);
+    setError(null);
+    try {
+      let calls: Record<string, AppCallItem[]> | null = null;
+      const truncated: string[] = [];
+      if (withCalls) {
+        calls = {};
+        const queue = [...rows];
+        // a few at a time so a big team does not flood the server
+        const worker = async () => {
+          for (let r = queue.shift(); r; r = queue.shift()) {
+            const res = await api.appActivity.calls({ sim_number: r.sim_number, date_from: from, date_to: to });
+            calls![r.sim_number] = res.items;
+            if (res.truncated) truncated.push(r.sim_number);
+          }
+        };
+        await Promise.all(Array.from({ length: Math.min(4, rows.length) }, worker));
+      }
+      setPrintJob({
+        id: Date.now(),
+        from,
+        to,
+        who: employeeId ? `${rows[0].employee_name}${rows[0].employee_id ? ` (ID ${rows[0].employee_id})` : ""}` : "All Employees",
+        rows,
+        calls,
+        truncated,
+      });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not load the calls to print.");
+    } finally {
+      setPreparing(false);
     }
   };
 
@@ -353,6 +396,33 @@ export default function AppCallReportPage() {
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
               Refresh
             </button>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setPrintMenu((v) => !v)}
+                disabled={preparing || rows.length === 0}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                {preparing ? "Preparing…" : "Print"}
+              </button>
+              {printMenu && (
+                <div className="absolute right-0 z-20 mt-1 w-52 overflow-hidden rounded-lg border border-slate-200 bg-white text-xs shadow-lg">
+                  <button type="button" onClick={() => startPrint(false)} className="block w-full px-3 py-2.5 text-left hover:bg-slate-50">
+                    <span className="font-semibold text-slate-900">Summary</span>
+                    <span className="block text-[11px] text-slate-500">One line per employee</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => startPrint(true)}
+                    className="block w-full border-t border-slate-100 px-3 py-2.5 text-left hover:bg-slate-50"
+                  >
+                    <span className="font-semibold text-slate-900">Summary + all calls</span>
+                    <span className="block text-[11px] text-slate-500">Every call of each employee</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
 
         </div>
@@ -505,6 +575,7 @@ export default function AppCallReportPage() {
           </details>
         )}
       </div>
+      {printJob && <AppCallPrint key={printJob.id} job={printJob} onDone={endPrint} />}
     </DashboardLayout>
   );
 }

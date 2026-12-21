@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, PhoneIncoming, PhoneMissed, PhoneOutgoing, RefreshCw, Search, ShieldAlert, Smartphone, Trash2, X } from "lucide-react";
 import { DashboardLayout } from "@/components/layout/dashboard-layout";
 import { Skeleton } from "@/components/ui";
+import { TrackerEmployeeSelect, useTrackerEmployees } from "@/components/reports/tracker-employee-select";
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getDhakaToday } from "@/lib/utils";
@@ -84,6 +85,8 @@ export default function AppCallReportPage() {
   // Deleting app data is for full Admins only (the API refuses Sub Admins too)
   const canDelete = user?.role === "admin";
   const [deleting, setDeleting] = useState<string | null>(null);
+  const employees = useTrackerEmployees();
+  const [employeeId, setEmployeeId] = useState("");
 
   // Today's date is read in an effect (not during render) so the page can be prerendered
   const [today, setToday] = useState("");
@@ -141,9 +144,21 @@ export default function AppCallReportPage() {
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const list = data?.rows ?? [];
+    const all = data?.rows ?? [];
+    const list = employeeId ? all.filter((r) => String(r.employee_id ?? "") === employeeId) : all;
     return q ? list.filter((r) => r.employee_name.toLowerCase().includes(q) || r.sim_number.includes(q) || String(r.employee_id ?? "") === q.replace(/^#/, "")) : list;
-  }, [data, search]);
+  }, [data, search, employeeId]);
+
+  // One employee picked: open their call list straight away
+  useEffect(() => {
+    if (!employeeId) {
+      setSelected(null);
+      return;
+    }
+    const row = (data?.rows ?? []).find((r) => String(r.employee_id ?? "") === employeeId) ?? null;
+    setDetailCalls(null);
+    setSelected(row);
+  }, [employeeId, data]);
 
   const totals = useMemo(() => {
     const t = { outgoing: 0, connected: 0, talk: 0, missed: 0 };
@@ -319,6 +334,7 @@ export default function AppCallReportPage() {
                 aria-label="To date"
               />
             </div>
+            <TrackerEmployeeSelect employees={employees} value={employeeId} onChange={setEmployeeId} allowAll />
             <div className="relative flex-1 min-w-[160px]">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
@@ -356,8 +372,14 @@ export default function AppCallReportPage() {
         ) : rows.length === 0 ? (
           <div className="rounded-2xl border border-slate-200 bg-white px-4 py-12 text-center">
             <Smartphone className="mx-auto mb-2 h-8 w-8 text-slate-300" />
-            <p className="text-sm font-semibold text-slate-700">No data from the app for this period</p>
-            <p className="mt-1 text-xs text-slate-500">Data appears after the Sunset app on a company phone syncs.</p>
+            <p className="text-sm font-semibold text-slate-700">
+              {employeeId ? "No data from this employee's phone for this period" : "No data from the app for this period"}
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              {employeeId
+                ? "Check that the Sunset app is on their company phone and their SIM number is in the Phone field on the Employees page."
+                : "Data appears after the Sunset app on a company phone syncs."}
+            </p>
           </div>
         ) : (
           <>
@@ -438,7 +460,7 @@ export default function AppCallReportPage() {
         )}
 
         {/* Numbers that match no employee */}
-        {data && data.unmatched.length > 0 && (
+        {data && !employeeId && data.unmatched.length > 0 && (
           <div className="rounded-2xl sm:rounded-xl border border-amber-200 bg-amber-50/60 p-3">
             <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900">
               <AlertTriangle className="h-4 w-4" />
@@ -474,7 +496,7 @@ export default function AppCallReportPage() {
         )}
 
         {/* Staff who have not synced yet */}
-        {data && data.no_app.length > 0 && (
+        {data && !employeeId && data.no_app.length > 0 && (
           <details className="rounded-2xl sm:rounded-xl border border-slate-200 bg-white p-3">
             <summary className="cursor-pointer select-none text-xs font-semibold text-slate-700">
               No data from the app yet ({data.no_app.length})

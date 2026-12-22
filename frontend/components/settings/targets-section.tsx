@@ -79,6 +79,8 @@ export function TargetsSection({
   const [date, setDate] = useState("");
   const [values, setValues] = useState<Record<string, string>>({});
   const [monthly, setMonthly] = useState(false);
+  // What the admin typed in Monthly mode, so typing is never rounded away mid-number
+  const [monthlyText, setMonthlyText] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deleteRow, setDeleteRow] = useState<DailyTarget | null>(null);
@@ -102,6 +104,7 @@ export function TargetsSection({
     // Start from today's default, so changing one number keeps the rest
     fill(rows.find((t) => t.employee_id == null && dateOf(t) <= today) ?? null);
     setMonthly(false);
+    setMonthlyText({});
     setError(null);
     setOpen(true);
   };
@@ -111,6 +114,7 @@ export function TargetsSection({
     setDate(dateOf(t) || getDhakaToday());
     fill(t);
     setMonthly(false);
+    setMonthlyText({});
     setError(null);
     setOpen(true);
   };
@@ -328,7 +332,10 @@ export function TargetsSection({
                 <button
                   key={String(m)}
                   type="button"
-                  onClick={() => setMonthly(m)}
+                  onClick={() => {
+                    setMonthly(m);
+                    setMonthlyText({});
+                  }}
                   className={cn(
                     "flex-1 rounded-md px-3 py-1 text-center transition-all",
                     monthly === m ? "bg-white font-bold text-emerald-900 shadow-xs" : "text-slate-600 hover:text-slate-900"
@@ -362,7 +369,9 @@ export function TargetsSection({
           <div className={cn("grid gap-3", cfg.fields.length === 3 ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2")}>
             {cfg.fields.map((f) => {
               const daily = values[f.key] ?? "";
-              const shown = monthly && daily ? String(Math.round(parseFloat(daily) * 30)) : daily;
+              const shown = monthly
+                ? monthlyText[f.key] ?? (daily ? String(Math.round(parseFloat(daily) * 30)) : "")
+                : daily;
               return (
                 <div key={f.key} className="min-w-0">
                   <label className="mb-1 block truncate text-xs font-semibold uppercase tracking-wider text-slate-700">
@@ -376,9 +385,11 @@ export function TargetsSection({
                     value={shown}
                     onChange={(e) => {
                       const v = e.target.value;
+                      if (monthly) setMonthlyText((prev) => ({ ...prev, [f.key]: v }));
                       setValues((prev) => ({
                         ...prev,
-                        [f.key]: monthly && v ? String(Math.round(parseFloat(v) / 30)) : v,
+                        // monthly ÷ 30, kept to 2 decimals so the month total stays right
+                        [f.key]: monthly && v ? String(Math.round((parseFloat(v) / 30) * 100) / 100) : v,
                       }));
                     }}
                     className={inputCls}

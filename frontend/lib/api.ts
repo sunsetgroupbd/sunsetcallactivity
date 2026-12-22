@@ -1013,20 +1013,28 @@ export const api = {
         body: JSON.stringify(data),
       });
     },
-    /** Same target for several employees; a same-date target of theirs is updated, not duplicated */
-    createTargetsBulk: async (data: Partial<DailyTarget> & { employee_ids: number[] }): Promise<DailyTarget[]> =>
+    /**
+     * Same target for picked employees (employee_ids null = all employees / the default).
+     * A same-date target is updated, not duplicated. With kind, only call or only sales numbers are saved.
+     */
+    createTargetsBulk: async (
+      data: Partial<DailyTarget> & { employee_ids: number[] | null; kind?: "call" | "sales" }
+    ): Promise<DailyTarget[]> =>
       request<DailyTarget[]>("/targets/bulk", { method: "POST", body: JSON.stringify(data) }),
+    /** With kind, only that kind's numbers change (the other kind on the same row is kept) */
     updateTarget: async (
       targetId: number,
-      data: Partial<DailyTarget>
+      data: Partial<DailyTarget>,
+      kind?: "call" | "sales"
     ): Promise<DailyTarget> => {
-      return request<DailyTarget>(`/targets/${targetId}`, {
+      return request<DailyTarget>(`/targets/${targetId}${kind ? `?kind=${kind}` : ""}`, {
         method: "PUT",
         body: JSON.stringify(data),
       });
     },
-    deleteTarget: async (targetId: number): Promise<void> => {
-      return request<void>(`/targets/${targetId}`, {
+    /** With kind, only that kind's numbers are removed */
+    deleteTarget: async (targetId: number, kind?: "call" | "sales"): Promise<void> => {
+      return request<void>(`/targets/${targetId}${kind ? `?kind=${kind}` : ""}`, {
         method: "DELETE",
       });
     },

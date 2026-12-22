@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -69,10 +69,17 @@ class TargetsCreate(TargetsBase):
     pass
 
 
-class TargetsBulkCreate(TargetsBase):
-    """Same target for several employees at once (each gets their own row)."""
+TargetKind = Literal["call", "sales"]
 
-    employee_ids: list[int] = Field(..., min_length=1, max_length=500)
+
+class TargetsBulkCreate(TargetsBase):
+    """Same target for several employees at once (each gets their own row).
+
+    employee_ids None = the global default. kind "call" or "sales" saves only
+    that group's fields and leaves the other group as it is; None saves all."""
+
+    employee_ids: Optional[list[int]] = Field(None, min_length=1, max_length=500)
+    kind: Optional[TargetKind] = None
 
 
 class TargetsUpdate(BaseModel):

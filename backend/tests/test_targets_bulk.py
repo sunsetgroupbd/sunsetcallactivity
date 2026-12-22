@@ -61,3 +61,70 @@ async def test_bulk_targets_rules(client: AsyncClient, no_commit, admin_user, em
         "/api/v1/targets/bulk", json={"employee_ids": [employee_user.id], "effective_from": DAY}, headers=eh
     )
     assert r.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_call_and_sales_targets_are_separate(
+    client: AsyncClient, db, no_commit, admin_user, employee_user
+):
+    from app.repositories.targets_repo import TargetsRepository
+
+    ah = await admin_headers(client, admin_user)
+    # Global: calls from Dec 1, sales from Dec 5
+    r = await client.post(
+        "/api/v1/targets/bulk",
+        json={"kind": "call", "effective_from": DAY, "dialed_calls_target": 200, "connected_calls_target": 80},
+        headers=ah,
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()[0]["employee_id"] is None
+    r = await client.post(
+        "/api/v1/targets/bulk",
+        json={"kind": "sales", "effective_from": "2026-12-05", "sales_target": 10000, "dialed_calls_target": 999},
+        headers=ah,
+    )
+    assert r.status_code == 200 and r.json()[0]["dialed_calls_target"] is None  # call field ignored
+
+    # Employee gets own sales target only; calls still come from global
+    r = await client.post(
+        "/api/v1/targets/bulk",
+        json={"kind": "sales", "employee_ids": [employee_user.id], "effective_from": "2026-12-10", "sales_target": 50000},
+        headers=ah,
+    )
+    assert r.status_code == 200
+    repo = TargetsRepository(db)
+    t = await repo.get_effective_target(date(2026, 12, 15), employee_user.id)
+    assert float(t.sales_target) == 50000 and t.dialed_calls_target == 200 and t.connected_calls_target == 80
+    assert t.effective_from == date(2026, 12, 10)
+    t = await repo.get_effective_target(date(2026, 12, 3), employee_user.id)
+    assert t.sales_target is None and t.dialed_calls_target == 200
+
+    # Same date, other kind: kept on the same row, sales untouched
+    r = await client.post(
+        "/api/v1/targets/bulk",
+        json={"kind": "call", "employee_ids": [employee_user.id], "effective_from": "2026-12-10", "dialed_calls_target": 300},
+        headers=ah,
+    )
+    row = r.json()[0]
+    assert float(row["sales_target"]) == 50000 and row["dialed_calls_target"] == 300
+
+    # Delete only the call part: row stays with sales
+    r = await client.delete(f"/api/v1/targets/{row['id']}?kind=call", headers=ah)
+    assert r.status_code == 204
+    mine = (await client.get(f"/api/v1/targets?employee_id={employee_user.id}", headers=ah)).json()
+    assert len(mine) == 1 and mine[0]["dialed_calls_target"] is None and float(mine[0]["sales_target"]) == 50000
+
+    # Move the sales part to a new date via edit
+    r = await client.put(
+        f"/api/v1/targets/{row['id']}?kind=sales",
+        json={"effective_from": "2026-12-12", "sales_target": 40000},
+        headers=ah,
+    )
+    assert r.status_code == 200, r.text
+    mine = (await client.get(f"/api/v1/targets?employee_id={employee_user.id}", headers=ah)).json()
+    assert len(mine) == 1 and mine[0]["effective_from"] == "2026-12-12" and float(mine[0]["sales_target"]) == 40000
+
+    # Delete the sales part: row is gone
+    r = await client.delete(f"/api/v1/targets/{mine[0]['id']}?kind=sales", headers=ah)
+    assert r.status_code == 204
+    assert (await client.get(f"/api/v1/targets?employee_id={employee_user.id}", headers=ah)).json() == []

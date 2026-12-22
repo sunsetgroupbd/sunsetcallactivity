@@ -14,7 +14,7 @@ const ROLE: Record<UserRole, { label: string; cls: string }> = {
   sub_admin: { label: "Sub-Admin", cls: "bg-sky-50 text-sky-700 border-sky-200" },
   admin: { label: "Admin", cls: "bg-rose-50 text-rose-700 border-rose-200" },
 };
-const roleOf = (e: User) => ROLE[e.role] ?? ROLE.employee;
+export const roleOf = (e: User) => ROLE[e.role] ?? ROLE.employee;
 
 /**
  * Who a new target is for: everyone (the default target) or picked employees,

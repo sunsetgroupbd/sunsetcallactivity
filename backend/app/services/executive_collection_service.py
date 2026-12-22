@@ -38,6 +38,7 @@ from sqlalchemy.orm import selectinload
 from app.models.report import DailyActivityReport
 from app.models.sales_collection import SalesCollectionEntry
 from app.models.targets import DailyTargets
+from app.repositories.targets_repo import SALES_FIELDS
 from app.models.team import Team
 from app.models.user import User, UserRole
 from app.schemas.executive_collection_report import (
@@ -393,7 +394,12 @@ class ExecutiveCollectionService:
             )
             .order_by(DailyTargets.effective_from.desc(), DailyTargets.id.desc())
         )
-        rows = list((await self.db.execute(stmt)).scalars().all())  # newest first
+        # newest first; only rows that set a sales target (call targets are separate)
+        rows = [
+            t
+            for t in (await self.db.execute(stmt)).scalars().all()
+            if any(getattr(t, f) is not None for f in SALES_FIELDS)
+        ]
 
         by_emp: Dict[Optional[int], List[DailyTargets]] = {}
         for t in rows:

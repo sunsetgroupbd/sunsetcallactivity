@@ -20,7 +20,7 @@ import base64
 import json
 import logging
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional, Set
 
 import httpx
@@ -28,6 +28,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.models.fair import Fair
 from app.models.integration_secret import IntegrationSecret
 from app.models.lead import Lead
 from app.models.user import User
@@ -42,6 +43,7 @@ SOURCE = "new_assignment"
 STAGE_NEW = "new"
 SECRET_NAME = "sunset_crm_token"
 PAGE_SIZE = 200
+FAIRS_PATH = "/api/v1/crm/config/campaigns"  # fairs are made as Campaigns in the CRM
 MAX_PAGES = 50
 
 _lock = asyncio.Lock()
@@ -159,24 +161,22 @@ async def check_token(token: str) -> None:
         raise CrmError(f"The CRM did not answer ({res.status_code}). Try again.")
 
 
-async def fetch_new_assignment_leads(token: Optional[str] = None) -> List[Dict[str, Any]]:
-    """Every lead in the CRM's New Assignment stage (all pages). token = the one saved in Settings."""
+async def _fetch_all(path: str, what: str, token: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Every item of a paged CRM list. token = the one saved in Settings."""
     items: List[Dict[str, Any]] = []
     async with _client() as client:
         token = token or await _get_token(client)
         page = 1
         while page <= MAX_PAGES:
             params = {"page": page, "page_size": PAGE_SIZE, "order": "asc"}
-            res = await client.get(
-                "/api/v1/crm/leads/new-assignment", params=params, headers={"Authorization": f"Bearer {token}"}
-            )
+            res = await client.get(path, params=params, headers={"Authorization": f"Bearer {token}"})
             if res.status_code == 401 and _env_login() and token == _token:
                 token = await _get_token(client, force=True)
                 continue
             if res.status_code in (401, 403):
                 raise CrmError("The CRM did not accept the token. Save a new token in Settings.")
             if res.status_code != 200:
-                raise CrmError(f"CRM did not send the leads ({res.status_code}).")
+                raise CrmError(f"CRM did not send the {what} ({res.status_code}).")
             body = res.json()
             batch = body.get("items") or []
             items.extend(b for b in batch if isinstance(b, dict))
@@ -185,6 +185,73 @@ async def fetch_new_assignment_leads(token: Optional[str] = None) -> List[Dict[s
                 break
             page += 1
     return items
+
+
+async def fetch_new_assignment_leads(token: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Every lead in the CRM's New Assignment stage (all pages)."""
+    return await _fetch_all("/api/v1/crm/leads/new-assignment", "leads", token)
+
+
+async def fetch_fairs(token: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Fairs made in the CRM (its Campaigns list)."""
+    return await _fetch_all(FAIRS_PATH, "fairs", token)
+
+
+def _date(v: Any) -> Optional[date]:
+    try:
+        return date.fromisoformat(str(v)[:10]) if v else None
+    except ValueError:
+        return None
+
+
+def _is_fair(it: Dict[str, Any]) -> bool:
+    """A campaign tied to a non-fair source (e.g. Facebook) is not a fair."""
+    src = (it.get("source_name") or "").strip().lower()
+    return not src or "fair" in src
+
+
+async def save_fairs(db: AsyncSession, items: List[Dict[str, Any]]) -> Dict[str, int]:
+    """Create or update fairs from the CRM. Returns {crm id: fair id} for every CRM fair.
+
+    Name, dates and description follow the CRM. A fair removed (or turned off)
+    in the CRM is hidden here; its leads keep it. Hiding one here stays hidden. Missing dates fall back to the
+    day it was made in the CRM."""
+    today, _, _ = get_dhaka_date_and_time()
+    have = {f.crm_id: f for f in (await db.execute(select(Fair).where(Fair.crm_id.is_not(None)))).scalars().all()}
+    seen: Dict[str, Fair] = {}
+    for it in items:
+        crm_id = _text(it.get("id"), 64)
+        name = _text(it.get("name"), 150)
+        if not crm_id or not name or not _is_fair(it):
+            continue
+        start = _date(it.get("start_date")) or _date(it.get("created_at")) or today
+        end = _date(it.get("end_date")) or start
+        if end < start:
+            end = start
+        values = {
+            "name": name,
+            "start_date": start,
+            "end_date": end,
+            "description": _text(it.get("description"), 2000),
+            "is_active": it.get("is_active") is not False,
+        }
+        fair = have.get(crm_id)
+        if fair is None:
+            fair = Fair(crm_id=crm_id, **values)
+            db.add(fair)
+        else:
+            # Turned off in the CRM hides it; turned on keeps the admin's Show / Hide choice here
+            if values["is_active"]:
+                values.pop("is_active")
+            for key, val in values.items():
+                if getattr(fair, key) != val:
+                    setattr(fair, key, val)
+        seen[crm_id] = fair
+    for crm_id, fair in have.items():
+        if crm_id not in seen and fair.is_active:
+            fair.is_active = False
+    await db.flush()
+    return {k: f.id for k, f in seen.items()}
 
 
 def _text(v: Any, limit: int) -> Optional[str]:
@@ -197,8 +264,13 @@ def _employee_id(job_id: Any) -> Optional[int]:
     return int(s) if s.isdigit() else None
 
 
-async def save_leads(db: AsyncSession, items: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Create or update dashboard leads from CRM New Assignment items."""
+async def save_leads(
+    db: AsyncSession, items: List[Dict[str, Any]], fair_ids: Optional[Dict[str, int]] = None
+) -> Dict[str, Any]:
+    """Create or update dashboard leads from CRM New Assignment items.
+
+    fair_ids: {CRM campaign id: fair id}; a lead from a CRM fair gets that fair."""
+    fair_ids = fair_ids or {}
     today, _, _ = get_dhaka_date_and_time()
     result: Dict[str, Any] = {"received": len(items), "created": 0, "updated": 0, "unmatched": [], "invalid": 0}
 
@@ -239,9 +311,13 @@ async def save_leads(db: AsyncSession, items: List[Dict[str, Any]]) -> Dict[str,
             "crm_project": _text(it.get("project_name"), 150),
             "crm_area": _text(it.get("area_name"), 150),
         }
+        fair_id = fair_ids.get(str(it.get("campaign_id") or ""))
         lead = existing.get(crm_id)
         if lead:
             changed = False
+            if fair_id and lead.fair_id is None:
+                lead.fair_id = fair_id
+                changed = True
             for key, val in details.items():
                 if getattr(lead, key) != val:
                     setattr(lead, key, val)
@@ -272,6 +348,7 @@ async def save_leads(db: AsyncSession, items: List[Dict[str, Any]]) -> Dict[str,
                 assigned_to_id=emp,
                 lead_date=today,
                 crm_lead_id=crm_id,
+                fair_id=fair_id,
                 **details,
             )
         )
@@ -299,8 +376,19 @@ async def run_sync(db: AsyncSession, min_gap: float = 0) -> Dict[str, Any]:
             return {"ok": True, "error": None, "skipped": True}
         started = datetime.now(timezone.utc)
         try:
-            items = await fetch_new_assignment_leads(await saved_token(db))
-            out = await save_leads(db, items)
+            token = await saved_token(db)
+            # Fairs first, so new leads get their fair. A fairs error does not stop the leads.
+            fair_ids: Dict[str, int] = {}
+            fairs_error: Optional[str] = None
+            try:
+                fair_ids = await save_fairs(db, await fetch_fairs(token))
+            except (CrmError, httpx.HTTPError) as e:
+                fairs_error = str(e) or e.__class__.__name__
+                logger.warning("CRM fairs sync: %s", fairs_error)
+            items = await fetch_new_assignment_leads(token)
+            out = await save_leads(db, items, fair_ids)
+            out["fairs"] = len(fair_ids)
+            out["fairs_error"] = fairs_error
             out["ok"] = True
             out["error"] = None
         except (CrmError, httpx.HTTPError) as e:

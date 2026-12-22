@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Optional
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, String, func
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base_class import Base
@@ -19,6 +19,10 @@ class Fair(Base):
     end_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     place: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # Why the fair is held (from the CRM's description)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Set when the fair comes from the Sunset CRM (its campaign id); the CRM owns name and dates
+    crm_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, unique=True)
     created_by_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )

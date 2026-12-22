@@ -109,6 +109,7 @@ export function FairsSection() {
     try {
       const payload = { ...form, name: form.name.trim(), place: form.place?.trim() || null };
       if (editing === "new") await api.fairs.create(payload);
+      else if (editing?.crm_id) await api.fairs.update(editing.id, { is_active: form.is_active });
       else if (editing) await api.fairs.update(editing.id, payload);
       setEditing(null);
       await load();
@@ -136,6 +137,8 @@ export function FairsSection() {
 
   if (!allowed) return null;
 
+  const fromCrm = editing !== null && editing !== "new" && !!editing.crm_id;
+
   const fairs = data?.fairs ?? [];
   const noFair = data?.no_fair;
 
@@ -148,7 +151,7 @@ export function FairsSection() {
               <Tent className="h-4 w-4 text-amber-600" />
               Fairs
             </CardTitle>
-            <p className="mt-0.5 text-xs text-slate-500">Fairs executives pick when they save fair numbers, and the leads each fair brought</p>
+            <p className="mt-0.5 text-xs text-slate-500">Fairs executives pick when they save fair numbers, and the leads each fair brought. Fairs made in the CRM show here on their own.</p>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -215,16 +218,26 @@ export function FairsSection() {
                       <div className="flex items-center gap-1.5">
                         <h3 className="truncate text-sm font-bold text-slate-900">{f.name}</h3>
                         <span className={cn("shrink-0 rounded-full px-2 py-px text-[10px] font-bold", ph.chip)}>{ph.label}</span>
+                        {f.crm_id && (
+                          <span className="shrink-0 rounded-full bg-rose-50 px-2 py-px text-[10px] font-bold text-rose-700 ring-1 ring-rose-200" title="Made in the CRM">
+                            CRM
+                          </span>
+                        )}
                       </div>
                       <div className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
                         <span className="flex items-center gap-1 whitespace-nowrap"><CalendarDays className="h-3 w-3 shrink-0" />{dates(f)}</span>
                         {f.place && <span className="flex min-w-0 items-center gap-1 break-words"><MapPin className="h-3 w-3 shrink-0" />{f.place}</span>}
                       </div>
+                      {f.description && (
+                        <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-slate-600 [overflow-wrap:anywhere]" title={f.description}>
+                          {f.description}
+                        </p>
+                      )}
                     </div>
                     <button type="button" onClick={() => openEdit(f)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-500 active:bg-slate-100 cursor-pointer" title="Edit">
                       <Pencil className="h-4 w-4" />
                     </button>
-                    {canDelete && (
+                    {canDelete && !f.crm_id && (
                       <button type="button" onClick={() => setToDelete(f)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-400 active:bg-rose-50 hover:text-rose-600 cursor-pointer" title="Delete">
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -251,6 +264,12 @@ export function FairsSection() {
 
       <Modal isOpen={editing !== null} onClose={() => setEditing(null)} title={editing === "new" ? "New fair" : "Edit fair"} maxWidth="max-w-md">
         <div className="space-y-3 p-4">
+          {fromCrm && (
+            <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+              Made in the CRM. Change the name and dates in the CRM; here you can only show or hide it.
+            </p>
+          )}
+          <fieldset disabled={fromCrm} className="space-y-3 disabled:opacity-60">
           <label className="block space-y-1">
             <span className="text-xs font-bold text-slate-700">Fair name</span>
             <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. REHAB Housing Fair" className={inputCls} />
@@ -269,6 +288,7 @@ export function FairsSection() {
             <span className="text-xs font-bold text-slate-700">Place</span>
             <input value={form.place ?? ""} onChange={(e) => setForm({ ...form, place: e.target.value })} placeholder="e.g. ICCB, Dhaka" className={inputCls} />
           </label>
+          </fieldset>
           <label className="flex items-center justify-between rounded-xl border border-slate-200 px-3 py-2.5">
             <span>
               <span className="block text-sm font-semibold text-slate-800">Show to executives</span>

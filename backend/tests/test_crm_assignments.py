@@ -18,6 +18,16 @@ def no_commit(monkeypatch, db):
     monkeypatch.setattr(db, "commit", db.flush)
 
 
+@pytest.fixture(autouse=True)
+def no_crm_fairs(monkeypatch):
+    """Never call the real CRM for fairs in tests."""
+
+    async def none(token=None):
+        return []
+
+    monkeypatch.setattr(crm, "fetch_fairs", none)
+
+
 def _item(crm_id: str, job_id, mobile="01712345678", name="Rahim Uddin", **extra):
     return {
         "id": crm_id,
@@ -240,3 +250,41 @@ async def test_employee_check_new_leads_reads_crm_once_a_minute(
     monkeypatch.setattr(crm, "_last_ok_at", crm.time.monotonic() - 61)
     r = await client.post("/api/v1/crm-assignments/refresh", headers=eh)
     assert r.json()["skipped"] is False and len(calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_crm_fairs_synced_and_given_to_leads(client: AsyncClient, no_commit, db, admin_user, employee_user):
+    from app.models.fair import Fair
+
+    fairs = [
+        {"id": "c1", "name": "REHAB Fair", "description": "Winter housing fair",
+         "start_date": "2026-12-20", "end_date": "2026-12-23", "is_active": True},
+        {"id": "c2", "name": "Shemanto", "start_date": None, "end_date": None, "created_at": "2026-12-22T06:24:17"},
+        {"id": "c3", "name": "FB Winter Ads", "source_name": "Facebook"},  # not a fair
+    ]
+    ids = await crm.save_fairs(db, fairs)
+    assert set(ids) == {"c1", "c2"}
+    rehab = await db.get(Fair, ids["c1"])
+    assert rehab.description == "Winter housing fair" and str(rehab.end_date) == "2026-12-23"
+    shemanto = await db.get(Fair, ids["c2"])
+    assert str(shemanto.start_date) == "2026-12-22" == str(shemanto.end_date)  # no dates: day it was made
+
+    await crm.save_leads(db, [_item("f1", employee_user.id, source_name="Lead Fair", campaign_id="c1")], ids)
+    lead = (await db.execute(select(Lead).where(Lead.crm_lead_id == "f1"))).scalar_one()
+    assert lead.fair_id == ids["c1"]
+
+    # Renamed in the CRM: follows; removed from the CRM: hidden, not deleted
+    fairs[0]["name"] = "REHAB Housing Fair"
+    await crm.save_fairs(db, [fairs[0]])
+    assert rehab.name == "REHAB Housing Fair" and shemanto.is_active is False
+
+    # Name and dates are the CRM's; hiding it here is allowed
+    ah = await admin_headers(client, admin_user)
+    r = await client.put(f"/api/v1/fairs/{rehab.id}", json={"name": "Other"}, headers=ah)
+    assert r.status_code == 400
+    r = await client.put(f"/api/v1/fairs/{rehab.id}", json={"is_active": False}, headers=ah)
+    assert r.status_code == 200 and r.json()["crm_id"] == "c1"
+    assert (await client.delete(f"/api/v1/fairs/{rehab.id}", headers=ah)).status_code == 400
+    await crm.save_fairs(db, [fairs[0]])
+    await db.refresh(rehab)
+    assert rehab.is_active is False  # the admin's Hide is kept

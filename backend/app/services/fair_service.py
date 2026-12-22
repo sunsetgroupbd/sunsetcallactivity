@@ -93,6 +93,8 @@ class FairService:
     async def update_fair(self, fair_id: int, data: FairUpdate) -> Fair:
         fair = await self._get_fair(fair_id)
         sent = data.model_fields_set
+        if fair.crm_id and sent & {"name", "start_date", "end_date"}:
+            raise HTTPException(status_code=400, detail="This fair comes from the CRM. Change its name and dates in the CRM.")
         if "name" in sent and data.name:
             fair.name = data.name.strip()
         if "start_date" in sent and data.start_date:
@@ -111,6 +113,8 @@ class FairService:
 
     async def delete_fair(self, fair_id: int) -> None:
         fair = await self._get_fair(fair_id)
+        if fair.crm_id:
+            raise HTTPException(status_code=400, detail="This fair comes from the CRM. Delete it in the CRM, or hide it here.")
         # its leads stay, as fair leads with no fair chosen
         await self.db.execute(update(Lead).where(Lead.fair_id == fair_id).values(fair_id=None))
         await self.db.delete(fair)

@@ -1280,8 +1280,8 @@ export function LeadDialingDashboard({
                       <span className="text-[10.5px] text-slate-500 font-mono bg-slate-100 px-1.5 py-0.2 rounded">
                         {lead.phone}
                       </span>
-                      {lead.source === "fair_lead" && (
-                        <span className="flex items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-full">
+                      {(lead.source === "fair_lead" || lead.fair_name) && (
+                        <span className="flex min-w-0 max-w-full items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-full [overflow-wrap:anywhere]">
                           <Tent className="w-3 h-3" />
                           {lead.fair_name || "No fair"}
                         </span>

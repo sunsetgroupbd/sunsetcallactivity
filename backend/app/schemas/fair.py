@@ -39,6 +39,8 @@ class FairRead(BaseModel):
     end_date: date
     place: Optional[str] = None
     is_active: bool = True
+    description: Optional[str] = None
+    crm_id: Optional[str] = None  # set = comes from the Sunset CRM (name and dates are edited there)
 
     model_config = {"from_attributes": True}
 

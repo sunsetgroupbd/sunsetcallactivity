@@ -8,6 +8,10 @@ export interface Fair {
   end_date: string;
   place?: string | null;
   is_active: boolean;
+  /** Why the fair is held (from the CRM) */
+  description?: string | null;
+  /** Set when the fair comes from the Sunset CRM: name and dates are changed there */
+  crm_id?: string | null;
 }
 
 export interface FairPayload {

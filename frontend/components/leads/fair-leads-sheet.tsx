@@ -43,6 +43,21 @@ function fairDates(f: Fair): string {
     : `${formatReadableDate(f.start_date)} – ${formatReadableDate(f.end_date)}`;
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** Short from–to for the chip next to the name: "17–31 Dec", "28 Dec – 3 Jan", "17 Dec" */
+function shortDates(f: Fair): string {
+  const part = (d: string) => {
+    const [, m, day] = d.split("-").map(Number);
+    return { day, mon: MONTHS[(m || 1) - 1] ?? "" };
+  };
+  const a = part(f.start_date);
+  const b = part(f.end_date);
+  if (f.start_date === f.end_date) return `${a.day} ${a.mon}`;
+  if (a.mon === b.mon && f.start_date.slice(0, 4) === f.end_date.slice(0, 4)) return `${a.day}–${b.day} ${a.mon}`;
+  return `${a.day} ${a.mon} – ${b.day} ${b.mon}`;
+}
+
 function errText(err: unknown, fallback: string): string {
   return err instanceof ApiError ? err.message : fallback;
 }
@@ -677,19 +692,27 @@ function FairOption({ fair, selected, onSelect }: { fair: Fair; selected: boolea
         <Tent className="h-4 w-4" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-bold text-slate-900">{fair.name}</span>
-        <span className="flex flex-wrap items-center gap-x-2 text-[11px] text-slate-500">
-          <span className="flex items-center gap-1">
-            <CalendarDays className="h-3 w-3" />
-            {fairDates(fair)}
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="min-w-0 truncate text-sm font-bold text-slate-900">{fair.name}</span>
+          <span
+            className="flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full bg-amber-50 px-1.5 py-px text-[10px] font-semibold text-amber-800 ring-1 ring-amber-200"
+            title={fairDates(fair)}
+          >
+            <CalendarDays className="h-2.5 w-2.5" />
+            {shortDates(fair)}
           </span>
-          {fair.place && (
-            <span className="flex items-center gap-1">
-              <MapPin className="h-3 w-3" />
-              {fair.place}
-            </span>
-          )}
         </span>
+        {(fair.place || fair.description) && (
+          <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 text-[11px] text-slate-500">
+            {fair.place && (
+              <span className="flex min-w-0 items-center gap-1">
+                <MapPin className="h-3 w-3 shrink-0" />
+                <span className="truncate">{fair.place}</span>
+              </span>
+            )}
+            {fair.description && <span className="min-w-0 truncate">{fair.description}</span>}
+          </span>
+        )}
       </span>
       {selected && <Check className="h-5 w-5 shrink-0 text-emerald-700" />}
     </button>

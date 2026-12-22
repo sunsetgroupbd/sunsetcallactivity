@@ -722,6 +722,22 @@ async def ensure_schema_updates(engine: AsyncEngine, is_sqlite: bool) -> None:
     except Exception as e:
         logger.warning("Could not ensure leads CRM columns: %s", e)
 
+    # Fairs from the Sunset CRM: CRM id and the fair's description
+    try:
+        fair_cols = {"description": "TEXT", "crm_id": "VARCHAR(64)"}
+        async with engine.begin() as conn:
+            if is_sqlite:
+                have = {row[1] for row in (await conn.execute(text("PRAGMA table_info(fairs)"))).fetchall()}
+                for col, typ in fair_cols.items():
+                    if have and col not in have:
+                        await conn.execute(text(f"ALTER TABLE fairs ADD COLUMN {col} {typ}"))
+            else:
+                for col, typ in fair_cols.items():
+                    await conn.execute(text(f"ALTER TABLE fairs ADD COLUMN IF NOT EXISTS {col} {typ};"))
+            await conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_fairs_crm_id ON fairs(crm_id)"))
+    except Exception as e:
+        logger.warning("Could not ensure fairs CRM columns: %s", e)
+
     # Tokens for outside services (Sunset CRM), saved from Settings
     try:
         from app.models.integration_secret import IntegrationSecret

@@ -9,7 +9,7 @@ import { AppCallPrint, type AppCallPrintJob } from "@/components/reports/app-cal
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getDhakaToday } from "@/lib/utils";
-import type { AppCallItem, AppEmployeeRow, AppReportResponse } from "@/types/app-activity";
+import type { AppCallItem, AppCallTotals, AppEmployeeRow, AppReportResponse } from "@/types/app-activity";
 
 const TITLE = "App Call Report";
 const SUBTITLE = "Calls sent by the Sunset phone app";
@@ -64,9 +64,12 @@ function Health({ row }: { row: AppEmployeeRow }) {
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+/** Every call on the phone: outgoing + incoming + missed + rejected */
+const totalCalls = (c: AppCallTotals) => c.outgoing + c.incoming + c.missed + (c.rejected ?? 0);
+
+function Stat({ label, value, className }: { label: string; value: string; className?: string }) {
   return (
-    <div className="rounded-2xl sm:rounded-xl border border-slate-200 bg-white px-3 py-2.5 sm:px-4 sm:py-3">
+    <div className={`rounded-2xl sm:rounded-xl border border-slate-200 bg-white px-3 py-2.5 sm:px-4 sm:py-3 ${className ?? ""}`}>
       <div className="text-[10px] sm:text-[11px] font-medium text-slate-500 truncate">{label}</div>
       <div className="text-base sm:text-xl font-bold text-slate-900 mt-0.5 truncate">{value}</div>
     </div>
@@ -166,8 +169,9 @@ export default function AppCallReportPage() {
   }, [employeeId, data]);
 
   const totals = useMemo(() => {
-    const t = { outgoing: 0, connected: 0, talk: 0, missed: 0 };
+    const t = { total: 0, outgoing: 0, connected: 0, talk: 0, missed: 0 };
     for (const r of rows) {
+      t.total += totalCalls(r.calls);
       t.outgoing += r.calls.outgoing;
       t.connected += r.calls.connected;
       t.talk += r.calls.talk_sec;
@@ -430,7 +434,8 @@ export default function AppCallReportPage() {
         {error && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</div>}
 
         {/* Summary */}
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5 sm:gap-3">
+          <Stat label="Total calls" value={String(totals.total)} className="col-span-2 sm:col-span-1" />
           <Stat label="Outgoing calls" value={String(totals.outgoing)} />
           <Stat label="Connected" value={String(totals.connected)} />
           <Stat label="Talk time" value={dur(totals.talk)} />
@@ -474,7 +479,7 @@ export default function AppCallReportPage() {
                       </span>
                     </div>
                     <div className="mt-1 text-[11px] text-slate-600">
-                      {r.calls.outgoing} out · {r.calls.connected} connected · {r.calls.incoming} in · {r.calls.missed} missed
+                      <b className="text-slate-900">{totalCalls(r.calls)} total</b> · {r.calls.outgoing} out · {r.calls.connected} connected · {r.calls.incoming} in · {r.calls.missed} missed
                     </div>
                     <div className="mt-1.5">
                       <Health row={r} />
@@ -492,6 +497,7 @@ export default function AppCallReportPage() {
                   <tr>
                     <th className="px-3 py-2 text-left">ID</th>
                     <th className="px-3 py-2 text-left">Employee</th>
+                    <th className="px-3 py-2 text-right">Total calls</th>
                     <th className="px-3 py-2 text-right">Outgoing</th>
                     <th className="px-3 py-2 text-right">Connected</th>
                     <th className="px-3 py-2 text-right">Incoming</th>
@@ -511,6 +517,7 @@ export default function AppCallReportPage() {
                       >
                         <td className="px-3 py-2 tabular-nums text-slate-500">{r.employee_id ?? "—"}</td>
                         <td className="px-3 py-2 font-semibold text-slate-900">{r.employee_name}</td>
+                        <td className="px-3 py-2 text-right font-bold tabular-nums text-slate-900">{totalCalls(r.calls)}</td>
                         <td className="px-3 py-2 text-right tabular-nums">{r.calls.outgoing}</td>
                         <td className="px-3 py-2 text-right tabular-nums">{r.calls.connected}</td>
                         <td className="px-3 py-2 text-right tabular-nums">{r.calls.incoming}</td>

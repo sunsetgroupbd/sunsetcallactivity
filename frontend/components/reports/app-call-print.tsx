@@ -2,7 +2,10 @@
 
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
-import type { AppCallItem, AppEmployeeRow } from "@/types/app-activity";
+import type { AppCallItem, AppCallTotals, AppEmployeeRow } from "@/types/app-activity";
+
+/** Every call on the phone: outgoing + incoming + missed + rejected */
+const totalCalls = (c: AppCallTotals) => c.outgoing + c.incoming + c.missed + (c.rejected ?? 0);
 
 export interface AppCallPrintJob {
   /** new for every Print press, so printing again always opens the dialog */
@@ -96,13 +99,14 @@ export function AppCallPrint({ job, onDone }: { job: AppCallPrintJob; onDone: ()
 
   const totals = job.rows.reduce(
     (t, r) => ({
+      total: t.total + totalCalls(r.calls),
       outgoing: t.outgoing + r.calls.outgoing,
       connected: t.connected + r.calls.connected,
       incoming: t.incoming + r.calls.incoming,
       missed: t.missed + r.calls.missed,
       talk: t.talk + r.calls.talk_sec,
     }),
-    { outgoing: 0, connected: 0, incoming: 0, missed: 0, talk: 0 }
+    { total: 0, outgoing: 0, connected: 0, incoming: 0, missed: 0, talk: 0 }
   );
 
   return createPortal(
@@ -131,6 +135,7 @@ export function AppCallPrint({ job, onDone }: { job: AppCallPrintJob; onDone: ()
             <th>ID</th>
             <th>Employee</th>
             <th>SIM</th>
+            <th className="n">Total</th>
             <th className="n">Outgoing</th>
             <th className="n">Connected</th>
             <th className="n">Incoming</th>
@@ -144,6 +149,7 @@ export function AppCallPrint({ job, onDone }: { job: AppCallPrintJob; onDone: ()
               <td>{r.employee_id ?? "—"}</td>
               <td>{r.employee_name}</td>
               <td>0{r.sim_number}</td>
+              <td className="n"><b>{totalCalls(r.calls)}</b></td>
               <td className="n">{r.calls.outgoing}</td>
               <td className="n">{r.calls.connected}</td>
               <td className="n">{r.calls.incoming}</td>
@@ -156,6 +162,7 @@ export function AppCallPrint({ job, onDone }: { job: AppCallPrintJob; onDone: ()
           <tfoot>
             <tr>
               <td colSpan={3}>Total ({job.rows.length})</td>
+              <td className="n">{totals.total}</td>
               <td className="n">{totals.outgoing}</td>
               <td className="n">{totals.connected}</td>
               <td className="n">{totals.incoming}</td>
@@ -175,7 +182,7 @@ export function AppCallPrint({ job, onDone }: { job: AppCallPrintJob; onDone: ()
                 {r.employee_name}
                 {r.employee_id ? ` · ID ${r.employee_id}` : ""} · 0{r.sim_number}
                 <span className="muted" style={{ fontWeight: "normal" }}>
-                  {"  "}— {r.calls.outgoing} out · {r.calls.connected} connected · {r.calls.incoming} in · {r.calls.missed} missed · talk {dur(r.calls.talk_sec)}
+                  {"  "}— {totalCalls(r.calls)} total · {r.calls.outgoing} out · {r.calls.connected} connected · {r.calls.incoming} in · {r.calls.missed} missed · talk {dur(r.calls.talk_sec)}
                 </span>
               </h2>
               {list.length === 0 ? (

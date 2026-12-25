@@ -19,6 +19,7 @@ import {
 import { api, ApiError } from "@/lib/api";
 import { FairsSection } from "@/components/settings/fairs-section";
 import { CrmSyncSection } from "@/components/settings/crm-sync-section";
+import { MeetingFeedSection } from "@/components/settings/meeting-feed-section";
 import { TargetsSection } from "@/components/settings/targets-section";
 import { DailyTarget, User } from "@/types";
 
@@ -332,6 +333,7 @@ function SettingsContent() {
         <FairsSection />
 
         <CrmSyncSection />
+        <MeetingFeedSection />
 
         {/* ── Lead Onboarding Integration (Clean & Minimal) ───────────────── */}
         <Card>

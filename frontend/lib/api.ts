@@ -75,6 +75,15 @@ import type {
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000/api/v1";
+/** The backend's public base URL (shown to admins, e.g. for the CRM meeting feed) */
+export const API_BASE_URL = API_BASE;
+
+export interface MeetingFeedStatus {
+  configured: boolean;
+  /** last 4 characters of the key */
+  hint: string | null;
+  updated_at: string | null;
+}
 
 class ApiError extends Error {
   status: number;
@@ -1533,6 +1542,17 @@ export const api = {
       request<CrmSyncResult>("/crm-assignments/token", { method: "PUT", body: JSON.stringify({ token }) }),
     removeToken: async (): Promise<void> => {
       await request("/crm-assignments/token", { method: "DELETE" });
+    },
+  },
+
+  /** Settings: API key the Sunset CRM uses to read meetings (GET /integrations/meetings) */
+  meetingFeed: {
+    status: async (): Promise<MeetingFeedStatus> => request<MeetingFeedStatus>("/integrations/meeting-feed"),
+    /** Full admin. New key, shown only in this answer; the old key stops working */
+    newKey: async (): Promise<MeetingFeedStatus & { key: string }> =>
+      request("/integrations/meeting-feed/key", { method: "POST" }),
+    removeKey: async (): Promise<void> => {
+      await request("/integrations/meeting-feed/key", { method: "DELETE" });
     },
   },
 

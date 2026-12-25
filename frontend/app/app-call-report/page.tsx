@@ -169,13 +169,14 @@ export default function AppCallReportPage() {
   }, [employeeId, data]);
 
   const totals = useMemo(() => {
-    const t = { total: 0, outgoing: 0, connected: 0, talk: 0, missed: 0 };
+    const t = { total: 0, outgoing: 0, connected: 0, talk: 0, missed: 0, rejected: 0 };
     for (const r of rows) {
       t.total += totalCalls(r.calls);
       t.outgoing += r.calls.outgoing;
       t.connected += r.calls.connected;
       t.talk += r.calls.talk_sec;
       t.missed += r.calls.missed;
+      t.rejected += r.calls.rejected ?? 0;
     }
     return t;
   }, [rows]);
@@ -434,12 +435,13 @@ export default function AppCallReportPage() {
         {error && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</div>}
 
         {/* Summary */}
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5 sm:gap-3">
-          <Stat label="Total calls" value={String(totals.total)} className="col-span-2 sm:col-span-1" />
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-6 sm:gap-3">
+          <Stat label="Total calls" value={String(totals.total)} />
           <Stat label="Outgoing calls" value={String(totals.outgoing)} />
           <Stat label="Connected" value={String(totals.connected)} />
           <Stat label="Talk time" value={dur(totals.talk)} />
           <Stat label="Missed" value={String(totals.missed)} />
+          <Stat label="Rejected" value={String(totals.rejected)} />
         </div>
 
         {loading && !data ? (
@@ -479,7 +481,7 @@ export default function AppCallReportPage() {
                       </span>
                     </div>
                     <div className="mt-1 text-[11px] text-slate-600">
-                      <b className="text-slate-900">{totalCalls(r.calls)} total</b> · {r.calls.outgoing} out · {r.calls.connected} connected · {r.calls.incoming} in · {r.calls.missed} missed
+                      <b className="text-slate-900">{totalCalls(r.calls)} total</b> · {r.calls.outgoing} out · {r.calls.connected} connected · {r.calls.incoming} in · {r.calls.missed} missed · {r.calls.rejected ?? 0} rejected
                     </div>
                     <div className="mt-1.5">
                       <Health row={r} />
@@ -502,6 +504,7 @@ export default function AppCallReportPage() {
                     <th className="px-3 py-2 text-right">Connected</th>
                     <th className="px-3 py-2 text-right">Incoming</th>
                     <th className="px-3 py-2 text-right">Missed</th>
+                    <th className="px-3 py-2 text-right">Rejected</th>
                     <th className="px-3 py-2 text-right">Talk time</th>
                     <th className="px-3 py-2 text-left">Phone status · last sync</th>
                   </tr>
@@ -522,6 +525,7 @@ export default function AppCallReportPage() {
                         <td className="px-3 py-2 text-right tabular-nums">{r.calls.connected}</td>
                         <td className="px-3 py-2 text-right tabular-nums">{r.calls.incoming}</td>
                         <td className="px-3 py-2 text-right tabular-nums">{r.calls.missed}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{r.calls.rejected ?? 0}</td>
                         <td className="px-3 py-2 text-right font-bold tabular-nums text-slate-900">{dur(r.calls.talk_sec)}</td>
                         <td className="px-3 py-2">
                           <Health row={r} />

@@ -36,6 +36,12 @@ const callTime = dhaka({ day: "2-digit", month: "short", hour: "numeric", minute
 const printedAt = dhaka({ day: "2-digit", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
 const dayFmt = dhaka({ day: "2-digit", month: "short", year: "numeric" });
 
+/** When the phone last synced (same time the report page shows) */
+function lastSync(r: AppEmployeeRow): string {
+  const t = r.last_seen_at;
+  return t ? callTime.format(new Date(t)) : "Never";
+}
+
 const TYPE: Record<AppCallItem["call_type"], string> = {
   outgoing: "Out",
   incoming: "In",
@@ -104,9 +110,10 @@ export function AppCallPrint({ job, onDone }: { job: AppCallPrintJob; onDone: ()
       connected: t.connected + r.calls.connected,
       incoming: t.incoming + r.calls.incoming,
       missed: t.missed + r.calls.missed,
+      rejected: t.rejected + (r.calls.rejected ?? 0),
       talk: t.talk + r.calls.talk_sec,
     }),
-    { total: 0, outgoing: 0, connected: 0, incoming: 0, missed: 0, talk: 0 }
+    { total: 0, outgoing: 0, connected: 0, incoming: 0, missed: 0, rejected: 0, talk: 0 }
   );
 
   return createPortal(
@@ -140,7 +147,9 @@ export function AppCallPrint({ job, onDone }: { job: AppCallPrintJob; onDone: ()
             <th className="n">Connected</th>
             <th className="n">Incoming</th>
             <th className="n">Missed</th>
+            <th className="n">Rejected</th>
             <th className="n">Talk time</th>
+            <th>Last sync</th>
           </tr>
         </thead>
         <tbody>
@@ -154,7 +163,9 @@ export function AppCallPrint({ job, onDone }: { job: AppCallPrintJob; onDone: ()
               <td className="n">{r.calls.connected}</td>
               <td className="n">{r.calls.incoming}</td>
               <td className="n">{r.calls.missed}</td>
+              <td className="n">{r.calls.rejected ?? 0}</td>
               <td className="n">{dur(r.calls.talk_sec)}</td>
+              <td style={{ whiteSpace: "nowrap" }}>{lastSync(r)}</td>
             </tr>
           ))}
         </tbody>
@@ -167,7 +178,9 @@ export function AppCallPrint({ job, onDone }: { job: AppCallPrintJob; onDone: ()
               <td className="n">{totals.connected}</td>
               <td className="n">{totals.incoming}</td>
               <td className="n">{totals.missed}</td>
+              <td className="n">{totals.rejected}</td>
               <td className="n">{dur(totals.talk)}</td>
+              <td />
             </tr>
           </tfoot>
         )}
@@ -182,7 +195,7 @@ export function AppCallPrint({ job, onDone }: { job: AppCallPrintJob; onDone: ()
                 {r.employee_name}
                 {r.employee_id ? ` · ID ${r.employee_id}` : ""} · 0{r.sim_number}
                 <span className="muted" style={{ fontWeight: "normal" }}>
-                  {"  "}— {totalCalls(r.calls)} total · {r.calls.outgoing} out · {r.calls.connected} connected · {r.calls.incoming} in · {r.calls.missed} missed · talk {dur(r.calls.talk_sec)}
+                  {"  "}— {totalCalls(r.calls)} total · {r.calls.outgoing} out · {r.calls.connected} connected · {r.calls.incoming} in · {r.calls.missed} missed · {r.calls.rejected ?? 0} rejected · talk {dur(r.calls.talk_sec)} · last sync {lastSync(r)}
                 </span>
               </h2>
               {list.length === 0 ? (

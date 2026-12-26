@@ -72,7 +72,7 @@ import type {
   FairReport,
   PhoneCheckResult,
 } from "@/types/fair";
-import type { LeadExchangeRun, LeadExchangeSummary } from "@/types/lead-exchange";
+import type { JunkLeadsResponse, LeadExchangeRun, LeadExchangeSummary } from "@/types/lead-exchange";
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000/api/v1";
@@ -1553,6 +1553,8 @@ export const api = {
     summary: async (days = 7): Promise<LeadExchangeSummary> =>
       request<LeadExchangeSummary>(`/lead-exchange/summary?days=${days}`),
     run: async (): Promise<LeadExchangeRun> => request<LeadExchangeRun>("/lead-exchange/run", { method: "POST" }),
+    /** Junk page: junk leads waiting to be given, and the latest given */
+    junk: async (limit = 200): Promise<JunkLeadsResponse> => request<JunkLeadsResponse>(`/lead-exchange/junk?limit=${limit}`),
     /** Share junk leads among picked employees (count = how many in total; default all) */
     assignJunk: async (employee_ids: number[], count?: number): Promise<{ given: number; by_employee: Record<string, number> }> =>
       request("/lead-exchange/junk/assign", { method: "POST", body: JSON.stringify({ employee_ids, count }) }),

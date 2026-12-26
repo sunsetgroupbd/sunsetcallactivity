@@ -27,6 +27,7 @@ import {
   PhoneForwarded,
   Smartphone,
   CalendarCheck,
+  Recycle,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useNoticesBadge } from "@/lib/use-notices-badge";
@@ -62,6 +63,7 @@ export function Sidebar({
       ? [
           { name: "Lead Pipeline", href: "/lead-pipeline", icon: GitFork },
           { name: "CRM Leads", href: "/leads", icon: Database },
+          { name: "Junk Leads", href: "/junk-leads", icon: Recycle },
           { name: "Performance Report", href: "/reports/performance", icon: Target },
           { name: "Performance Inputs", href: "/reports/performance/inputs", icon: ClipboardEdit },
           { name: "Meeting Report", href: "/reports/meetings", icon: CalendarCheck },

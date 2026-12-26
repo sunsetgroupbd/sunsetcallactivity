@@ -334,7 +334,7 @@ function SettingsContent() {
         <FairsSection />
 
         <CrmSyncSection />
-        <LeadExchangeSection employees={employees} />
+        <LeadExchangeSection />
         <MeetingFeedSection />
 
         {/* ── Lead Onboarding Integration (Clean & Minimal) ───────────────── */}

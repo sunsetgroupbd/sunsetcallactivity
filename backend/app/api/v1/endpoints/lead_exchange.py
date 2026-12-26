@@ -128,6 +128,65 @@ async def summary(
     }
 
 
+@router.get("/junk")
+async def junk_leads(
+    limit: int = Query(200, ge=1, le=1000),
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    """Junk page: leads waiting to be given out, and the latest ones given."""
+    holder = aliased(User)
+    waiting = (
+        await db.execute(
+            select(Lead, holder.full_name)
+            .outerjoin(holder, holder.id == Lead.assigned_to_id)
+            .where(Lead.junk_at.is_not(None), Lead.junk_given_at.is_(None), Lead.is_active.is_(True))
+            .order_by(Lead.junk_at, Lead.id)
+            .limit(limit)
+        )
+    ).all()
+    frm, to = aliased(User), aliased(User)
+    given = (
+        await db.execute(
+            select(LeadExchange, Lead.name, Lead.phone, frm.full_name, to.full_name)
+            .join(Lead, Lead.id == LeadExchange.lead_id)
+            .outerjoin(frm, frm.id == LeadExchange.from_employee_id)
+            .outerjoin(to, to.id == LeadExchange.to_employee_id)
+            .where(LeadExchange.kind.in_(("junk", "junk_admin")))
+            .order_by(LeadExchange.created_at.desc(), LeadExchange.id.desc())
+            .limit(50)
+        )
+    ).all()
+    return {
+        "waiting": [
+            {
+                "id": lead.id,
+                "name": lead.name or None,
+                "phone": lead.phone,
+                "source": lead.source,
+                "holder_name": name,
+                "total_calls": lead.total_calls_count or 0,
+                "exchange_count": lead.exchange_count or 0,
+                "junk_at": lead.junk_at.isoformat() if lead.junk_at else None,
+            }
+            for lead, name in waiting
+        ],
+        "given": [
+            {
+                "id": e.id,
+                "lead_id": e.lead_id,
+                "lead_name": name or None,
+                "lead_phone": phone,
+                "from_name": a,
+                "to_name": b,
+                "kind": e.kind,
+                "at": e.created_at.isoformat() if e.created_at else None,
+            }
+            for e, name, phone, a, b in given
+        ],
+    }
+
+
 @router.post("/run")
 async def run_now(_: User = Depends(require_admin), db: AsyncSession = Depends(get_db)) -> Dict[str, Any]:
     return await ex.run_all(db)

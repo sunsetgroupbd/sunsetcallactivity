@@ -209,6 +209,8 @@ async def test_admin_endpoints(client: AsyncClient, db, no_commit, admin_user, e
     await db.flush()
     r = await client.get("/api/v1/lead-exchange/summary", headers=ah)
     assert r.status_code == 200 and r.json()["junk_pool"] == 1 and r.json()["rules"]["dial_hours"] == 14
+    r = await client.get("/api/v1/lead-exchange/junk", headers=ah)
+    assert r.status_code == 200 and [x["id"] for x in r.json()["waiting"]] == [lead.id] and r.json()["given"] == []
     assert (await client.post("/api/v1/lead-exchange/run", headers=ah)).json()["ok"] is True
     r = await client.post("/api/v1/lead-exchange/junk/assign", json={"employee_ids": [99999999]}, headers=ah)
     assert r.status_code == 422

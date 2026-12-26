@@ -1,4 +1,4 @@
-/** Lead Exchange and Junk leads: GET /lead-exchange/summary, POST /lead-exchange/run, POST /lead-exchange/junk/assign */
+/** Lead Exchange and Junk leads: GET /lead-exchange/summary, GET /lead-exchange/junk, POST /lead-exchange/run, POST /lead-exchange/junk/assign */
 
 export type ExchangeKind = "team" | "company" | "ni" | "junk" | "junk_admin";
 
@@ -11,6 +11,23 @@ export interface LeadExchangeRow {
   to_name: string | null;
   kind: ExchangeKind;
   at: string | null;
+}
+
+/** A junk lead not given out yet */
+export interface JunkLeadRow {
+  id: number;
+  name: string | null;
+  phone: string;
+  source: string;
+  holder_name: string | null;
+  total_calls: number;
+  exchange_count: number;
+  junk_at: string | null;
+}
+
+export interface JunkLeadsResponse {
+  waiting: JunkLeadRow[];
+  given: LeadExchangeRow[];
 }
 
 export interface LeadExchangeRun {

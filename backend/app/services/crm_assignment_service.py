@@ -325,10 +325,12 @@ async def save_leads(
             if name and not (lead.name or "").strip():
                 lead.name = name
                 changed = True
-            # The CRM moved the lead to someone else before it was called: follow the CRM
-            if lead.status == STAGE_NEW and lead.assigned_to_id != emp:
+            # The CRM moved the lead to someone else before it was called: follow the CRM,
+            # unless Lead Exchange already moved it here (then it stays where it is)
+            if lead.status == STAGE_NEW and lead.assigned_to_id != emp and not lead.exchange_count:
                 touched.add(lead.assigned_to_id)
                 lead.assigned_to_id = emp
+                lead.exchange_assigned_at = datetime.now(timezone.utc)
                 touched.add(emp)
                 changed = True
             if changed:
@@ -349,6 +351,9 @@ async def save_leads(
                 lead_date=today,
                 crm_lead_id=crm_id,
                 fair_id=fair_id,
+                # Lead Exchange: 14 hours to dial starts now
+                exchange_first_at=datetime.now(timezone.utc),
+                exchange_assigned_at=datetime.now(timezone.utc),
                 **details,
             )
         )

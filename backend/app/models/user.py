@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import enum
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import TYPE_CHECKING, Any, Optional, Union
 
 if TYPE_CHECKING:
@@ -10,7 +10,7 @@ if TYPE_CHECKING:
     from app.models.targets import DailyTargets
     from app.models.team import Team
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, func
+from sqlalchemy import Boolean, Date, DateTime, Enum, ForeignKey, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base_class import Base
@@ -130,6 +130,8 @@ class User(Base):
     )
     client_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     client_share_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # Optional, for sales staff: new joiners get junk leads (else the day they were added)
+    joining_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     password_changed_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

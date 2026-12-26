@@ -20,6 +20,8 @@ export interface User {
   reporting_manager_name?: string | null;
   client_count?: number;
   client_share_count?: number;
+  /** Optional, for sales staff: new joiners get junk leads */
+  joining_date?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -869,6 +871,12 @@ export interface WorkflowLead {
   crm_source?: string | null;
   crm_project?: string | null;
   crm_area?: string | null;
+  /** Lead Exchange: when the holder got it (14 h to dial) and how often it moved */
+  exchange_assigned_at?: string | null;
+  exchange_count?: number;
+  /** Junk lead (100+ dials by 20+ people, NI) and when it was given out again */
+  junk_at?: string | null;
+  junk_given_at?: string | null;
 }
 
 export interface LeadOnboardResponse {

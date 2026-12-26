@@ -1,0 +1,517 @@
+"""Lead Exchange and Junk leads.
+
+Exchange (only New Assignment leads):
+  * The holder has 14 hours (clock time) from getting the lead to dial it. Any dial
+    counts, NR too. If not dialed, the lead goes to someone else in the holder's team,
+    the best performer first. The new holder gets 14 hours again, and so on.
+  * From 7 days after the lead first arrived, it goes to anyone in the company.
+  * People who already had the lead are skipped while someone new is left.
+
+NI Exchange (any lead): a lead that is NI stays 30 days with its holder (who can try
+again). Still not HP / P after that, it goes to the best performer in the company who
+has not had it, as FUP, with 30 days again (at most NI_PER_DAY a person a day).
+
+Junk: NI from 3 different employees (or nobody new is left to try it). Junk leads are
+given to new joiners (joined in the last 30 days) automatically, or by an admin to
+picked employees. A junk lead given out starts again as FUP and is never junked again.
+
+Performance = connect rate + HP/P rate over the last 30 days (from lead call logs).
+Ties go to whoever has fewer undialed New Assignment leads; anyone already holding
+MAX_PENDING of those is skipped.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections import Counter, defaultdict
+from datetime import date, datetime, timedelta, timezone
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Set
+
+from sqlalchemy import case, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.lead import Lead, LeadCallLog, LeadExchange
+from app.models.user import User, UserRole
+from app.repositories.report_repo import ReportRepository
+from app.services.call_service import sync_live_lead_counts_to_report
+from app.services.lead_service import get_dhaka_date_and_time
+
+logger = logging.getLogger("uvicorn.error")
+
+NEW_ASSIGNMENT = "new_assignment"
+DIAL_WINDOW = timedelta(hours=14)
+TEAM_PERIOD = timedelta(days=7)
+PERF_DAYS = 30
+MAX_PENDING = 25  # skip people already sitting on this many undialed New Assignment leads
+NI_DAYS = 30
+NI_PER_DAY = 20  # most NI leads one person gets by NI Exchange in a day
+JUNK_NI_PEOPLE = 3  # NI from this many different employees -> junk
+NEW_JOINER_DAYS = 30
+JUNK_PER_DAY = 30  # most junk leads one new joiner gets automatically in a day
+SALES_ROLES = (UserRole.EMPLOYEE, UserRole.TL, UserRole.CO)
+LOOP_MINUTES = 5
+# Admin transfers write a call-log line too; those are not dials
+_NOT_A_DIAL = "[Lead Handover]%"
+
+_lock = asyncio.Lock()
+_last: Optional[Dict[str, Any]] = None
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _aware(dt: Optional[datetime]) -> Optional[datetime]:
+    if dt is None:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def _is_dial():
+    return or_(LeadCallLog.notes.is_(None), ~LeadCallLog.notes.like(_NOT_A_DIAL))
+
+
+def last_result() -> Optional[Dict[str, Any]]:
+    return _last
+
+
+# ── who can get a lead ───────────────────────────────────────────────────────
+
+async def _sales_staff(db: AsyncSession) -> List[User]:
+    return list(
+        (
+            await db.execute(
+                select(User).where(User.is_active.is_(True), User.role.in_(SALES_ROLES)).order_by(User.id)
+            )
+        ).scalars().all()
+    )
+
+
+async def _scores(db: AsyncSession, ids: Iterable[int]) -> Dict[int, float]:
+    ids = list(ids)
+    if not ids:
+        return {}
+    since = _now() - timedelta(days=PERF_DAYS)
+    rows = (
+        await db.execute(
+            select(
+                LeadCallLog.caller_id,
+                func.count(LeadCallLog.id),
+                func.sum(case((LeadCallLog.to_status != "nr", 1), else_=0)),
+                func.sum(case((LeadCallLog.to_status.in_(("hp", "p")), 1), else_=0)),
+            )
+            .where(LeadCallLog.caller_id.in_(ids), LeadCallLog.called_at >= since, _is_dial())
+            .group_by(LeadCallLog.caller_id)
+        )
+    ).all()
+    out: Dict[int, float] = {}
+    for caller, dials, connected, hot in rows:
+        if dials:
+            out[caller] = (float(connected or 0) + float(hot or 0)) / float(dials)
+    return out
+
+
+async def _pending(db: AsyncSession, ids: Iterable[int]) -> Dict[int, int]:
+    """Undialed New Assignment leads each person holds now."""
+    ids = list(ids)
+    if not ids:
+        return {}
+    rows = (
+        await db.execute(
+            select(Lead.assigned_to_id, func.count(Lead.id))
+            .where(
+                Lead.assigned_to_id.in_(ids),
+                Lead.source == NEW_ASSIGNMENT,
+                Lead.is_active.is_(True),
+                Lead.is_onboarded.is_(False),
+                or_(Lead.last_called_at.is_(None), Lead.last_called_at < Lead.exchange_assigned_at),
+            )
+            .group_by(Lead.assigned_to_id)
+        )
+    ).all()
+    return {emp: n for emp, n in rows}
+
+
+def _rank(people: Sequence[User], scores: Dict[int, float], pending: Dict[int, int]) -> List[User]:
+    return sorted(people, key=lambda u: (-scores.get(u.id, 0.0), pending.get(u.id, 0), u.id))
+
+
+# ── exchange ─────────────────────────────────────────────────────────────────
+
+async def _due_leads(db: AsyncSession, now: datetime) -> List[Lead]:
+    """New Assignment leads whose holder has not dialed them within 14 hours."""
+    return list(
+        (
+            await db.execute(
+                select(Lead)
+                .where(
+                    Lead.source == NEW_ASSIGNMENT,
+                    Lead.is_active.is_(True),
+                    Lead.is_onboarded.is_(False),
+                    Lead.exchange_assigned_at.is_not(None),
+                    Lead.exchange_assigned_at <= now - DIAL_WINDOW,
+                    or_(Lead.last_called_at.is_(None), Lead.last_called_at < Lead.exchange_assigned_at),
+                )
+                .order_by(Lead.exchange_assigned_at, Lead.id)
+            )
+        ).scalars().all()
+    )
+
+
+async def _start_clock(db: AsyncSession, now: datetime) -> int:
+    """New Assignment leads with no clock yet (made before this feature) start now.
+    One that was already dialed (NR too) counts as dialed by its holder."""
+    rows = (
+        await db.execute(
+            select(Lead).where(Lead.source == NEW_ASSIGNMENT, Lead.exchange_assigned_at.is_(None))
+        )
+    ).scalars().all()
+    for lead in rows:
+        dialed = _aware(lead.last_called_at)
+        lead.exchange_assigned_at = min(dialed, now) if dialed else now
+        lead.exchange_first_at = lead.exchange_first_at or now
+    return len(rows)
+
+
+async def _history(db: AsyncSession, lead_ids: List[int]) -> Dict[int, Set[int]]:
+    """Everyone who already held each lead (from the exchange history)."""
+    had: Dict[int, Set[int]] = defaultdict(set)
+    if not lead_ids:
+        return had
+    for lead_id, a, b in (
+        await db.execute(
+            select(LeadExchange.lead_id, LeadExchange.from_employee_id, LeadExchange.to_employee_id).where(
+                LeadExchange.lead_id.in_(lead_ids)
+            )
+        )
+    ).all():
+        had[lead_id].update(x for x in (a, b) if x)
+    return had
+
+
+async def run_exchange(db: AsyncSession, now: Optional[datetime] = None) -> Dict[str, int]:
+    now = now or _now()
+    started = await _start_clock(db, now)
+    due = await _due_leads(db, now)
+    result = {"started": started, "checked": len(due), "team": 0, "company": 0, "stuck": 0}
+    if not due:
+        await db.flush()
+        return result
+
+    staff = await _sales_staff(db)
+    by_id = {u.id: u for u in staff}
+    scores = await _scores(db, by_id)
+    pending = await _pending(db, by_id)
+    had = await _history(db, [l.id for l in due])
+    holders = {l.assigned_to_id for l in due}
+    holder_team = {
+        uid: team
+        for uid, team in (await db.execute(select(User.id, User.team_id).where(User.id.in_(holders)))).all()
+    }
+    touched: Set[int] = set()
+
+    for lead in due:
+        holder = lead.assigned_to_id
+        tried = had[lead.id] | {holder}
+        first = _aware(lead.exchange_first_at) or _aware(lead.exchange_assigned_at) or now
+        team_id = holder_team.get(holder)
+        in_team_period = now - first < TEAM_PERIOD and team_id is not None
+        pool = [u for u in staff if u.id != holder and pending.get(u.id, 0) < MAX_PENDING]
+        team_pool = [u for u in pool if u.team_id == team_id] if in_team_period else []
+
+        pick: Optional[User] = None
+        kind = "team"
+        fresh_team = [u for u in team_pool if u.id not in tried]
+        if fresh_team:
+            pick = _rank(fresh_team, scores, pending)[0]
+        else:
+            kind = "company"
+            fresh = [u for u in pool if u.id not in tried]
+            if fresh:
+                pick = _rank(fresh, scores, pending)[0]
+            elif pool:
+                # everyone had it: the best performer gets another go
+                pick = _rank(pool, scores, pending)[0]
+        if pick is None:
+            # nobody free; check again next run with a fresh 14 hours
+            lead.exchange_assigned_at = now
+            result["stuck"] += 1
+            continue
+
+        db.add(LeadExchange(lead_id=lead.id, from_employee_id=holder, to_employee_id=pick.id, kind=kind))
+        lead.assigned_to_id = pick.id
+        lead.delegated_to_id = None
+        lead.delegated_at = None
+        lead.delegation_notes = None
+        lead.exchange_assigned_at = now
+        lead.exchange_first_at = first
+        lead.exchange_count = (lead.exchange_count or 0) + 1
+        had[lead.id].update({holder, pick.id})
+        pending[pick.id] = pending.get(pick.id, 0) + 1
+        pending[holder] = max(0, pending.get(holder, 0) - 1)
+        touched.update({holder, pick.id})
+        result[kind] += 1
+
+    await db.flush()
+    await _sync_reports(db, touched)
+    return result
+
+
+# ── junk ─────────────────────────────────────────────────────────────────────
+
+async def _ni_people(db: AsyncSession, lead_ids: List[int]) -> Dict[int, Set[int]]:
+    """Employees who marked each lead NI."""
+    out: Dict[int, Set[int]] = defaultdict(set)
+    if not lead_ids:
+        return out
+    for lead_id, caller in (
+        await db.execute(
+            select(LeadCallLog.lead_id, LeadCallLog.caller_id)
+            .where(LeadCallLog.lead_id.in_(lead_ids), LeadCallLog.to_status == "ni", _is_dial())
+            .distinct()
+        )
+    ).all():
+        out[lead_id].add(caller)
+    return out
+
+
+def _open_lead():
+    return (Lead.junk_at.is_(None), Lead.is_active.is_(True), Lead.is_onboarded.is_(False))
+
+
+async def mark_junk(db: AsyncSession, now: Optional[datetime] = None) -> int:
+    """NI leads that 3 different employees marked NI become junk."""
+    now = now or _now()
+    candidates = (
+        await db.execute(select(Lead.id).where(Lead.status == "ni", *_open_lead()))
+    ).scalars().all()
+    if not candidates:
+        return 0
+    people = await _ni_people(db, list(candidates))
+    junk_ids = [lid for lid, who in people.items() if len(who) >= JUNK_NI_PEOPLE]
+    if not junk_ids:
+        return 0
+    for lead in (await db.execute(select(Lead).where(Lead.id.in_(junk_ids)))).scalars().all():
+        lead.junk_at = now
+        lead.ni_since = None
+    await db.flush()
+    return len(junk_ids)
+
+
+async def _ni_clock(db: AsyncSession, now: datetime) -> None:
+    """Start the 30 days for NI leads with no clock (made before this feature: from now);
+    stop it for leads that became HP / P or onboarded."""
+    for lead in (
+        await db.execute(select(Lead).where(Lead.status == "ni", Lead.ni_since.is_(None), *_open_lead()))
+    ).scalars().all():
+        lead.ni_since = now
+    for lead in (
+        await db.execute(
+            select(Lead).where(
+                Lead.ni_since.is_not(None),
+                or_(Lead.status.in_(("hp", "p")), Lead.is_onboarded.is_(True), Lead.junk_at.is_not(None)),
+            )
+        )
+    ).scalars().all():
+        lead.ni_since = None
+
+
+async def run_ni_exchange(db: AsyncSession, now: Optional[datetime] = None) -> Dict[str, int]:
+    """Leads NI (or moved here as NI and not made HP / P) for 30 days go to someone new."""
+    now = now or _now()
+    await _ni_clock(db, now)
+    due = list(
+        (
+            await db.execute(
+                select(Lead)
+                .where(
+                    Lead.ni_since.is_not(None),
+                    Lead.ni_since <= now - timedelta(days=NI_DAYS),
+                    Lead.status.not_in(("hp", "p")),
+                    *_open_lead(),
+                )
+                .order_by(Lead.ni_since, Lead.id)
+            )
+        ).scalars().all()
+    )
+    result = {"checked": len(due), "moved": 0, "junk": 0, "waiting": 0}
+    if not due:
+        await db.flush()
+        return result
+
+    staff = await _sales_staff(db)
+    by_id = {u.id: u for u in staff}
+    scores = await _scores(db, by_id)
+    pending = await _pending(db, by_id)
+    today_n = await _received_today(db, list(by_id), ("ni",))
+    ids = [l.id for l in due]
+    had = await _history(db, ids)
+    said_ni = await _ni_people(db, ids)
+    touched: Set[int] = set()
+
+    for lead in due:
+        holder = lead.assigned_to_id
+        tried = had[lead.id] | said_ni[lead.id] | {holder}
+        fresh = [u for u in staff if u.id not in tried and pending.get(u.id, 0) < MAX_PENDING]
+        if not fresh:
+            lead.junk_at = now  # nobody new is left to try it
+            lead.ni_since = None
+            result["junk"] += 1
+            continue
+        open_now = [u for u in fresh if today_n[u.id] < NI_PER_DAY]
+        if not open_now:
+            result["waiting"] += 1  # everyone got enough today; next day
+            continue
+        pick = _rank(open_now, scores, pending)[0]
+        db.add(LeadExchange(lead_id=lead.id, from_employee_id=holder, to_employee_id=pick.id, kind="ni"))
+        lead.assigned_to_id = pick.id
+        lead.delegated_to_id = None
+        lead.delegated_at = None
+        lead.delegation_notes = None
+        lead.status = "fup"  # a fresh try with the new holder
+        lead.ni_since = now  # 30 days again
+        lead.exchange_count = (lead.exchange_count or 0) + 1
+        had[lead.id].update({holder, pick.id})
+        today_n[pick.id] += 1
+        touched.update({holder, pick.id})
+        result["moved"] += 1
+
+    await db.flush()
+    await _sync_reports(db, touched)
+    return result
+
+
+def _joined(u: User) -> date:
+    if u.joining_date:
+        return u.joining_date
+    created = _aware(u.created_at) or _now()
+    return created.date()
+
+
+async def new_joiners(db: AsyncSession) -> List[User]:
+    today, _, _ = get_dhaka_date_and_time()
+    cutoff = today - timedelta(days=NEW_JOINER_DAYS)
+    return [u for u in await _sales_staff(db) if _joined(u) >= cutoff]
+
+
+async def junk_pool(db: AsyncSession, limit: Optional[int] = None) -> List[Lead]:
+    stmt = (
+        select(Lead)
+        .where(Lead.junk_at.is_not(None), Lead.junk_given_at.is_(None), Lead.is_active.is_(True))
+        .order_by(Lead.junk_at, Lead.id)
+    )
+    if limit:
+        stmt = stmt.limit(limit)
+    return list((await db.execute(stmt)).scalars().all())
+
+
+async def _received_today(db: AsyncSession, ids: List[int], kinds: Sequence[str]) -> Counter:
+    today, _, _ = get_dhaka_date_and_time()
+    start = datetime(today.year, today.month, today.day, tzinfo=timezone(timedelta(hours=6)))
+    if not ids:
+        return Counter()
+    rows = (
+        await db.execute(
+            select(LeadExchange.to_employee_id, func.count(LeadExchange.id))
+            .where(
+                LeadExchange.to_employee_id.in_(ids),
+                LeadExchange.kind.in_(tuple(kinds)),
+                LeadExchange.created_at >= start,
+            )
+            .group_by(LeadExchange.to_employee_id)
+        )
+    ).all()
+    return Counter({emp: n for emp, n in rows})
+
+
+async def _given_today(db: AsyncSession, ids: List[int]) -> Counter:
+    return await _received_today(db, ids, ("junk", "junk_admin"))
+
+
+async def give_junk(
+    db: AsyncSession,
+    people: List[User],
+    kind: str,
+    by_id: Optional[int] = None,
+    count: Optional[int] = None,
+    per_day: Optional[int] = None,
+    now: Optional[datetime] = None,
+) -> Dict[int, int]:
+    """Share junk leads one by one among `people` (fewest given today first). Returns {employee: leads}."""
+    now = now or _now()
+    if not people:
+        return {}
+    pool = await junk_pool(db, count)
+    today_n = await _given_today(db, [u.id for u in people])
+    given: Dict[int, int] = defaultdict(int)
+    touched: Set[int] = set()
+    for lead in pool:
+        open_people = [u for u in people if per_day is None or today_n[u.id] < per_day]
+        if not open_people:
+            break
+        who = min(open_people, key=lambda u: (today_n[u.id], u.id))
+        if lead.assigned_to_id == who.id and len(open_people) > 1:
+            who = min((u for u in open_people if u.id != who.id), key=lambda u: (today_n[u.id], u.id))
+        db.add(LeadExchange(lead_id=lead.id, from_employee_id=lead.assigned_to_id, to_employee_id=who.id, kind=kind, by_id=by_id))
+        touched.update({lead.assigned_to_id, who.id})
+        lead.assigned_to_id = who.id
+        lead.delegated_to_id = None
+        lead.delegated_at = None
+        lead.delegation_notes = None
+        lead.status = "fup"  # a fresh start with the new joiner
+        lead.junk_given_at = now
+        today_n[who.id] += 1
+        given[who.id] += 1
+    await db.flush()
+    await _sync_reports(db, touched)
+    return dict(given)
+
+
+async def _sync_reports(db: AsyncSession, employees: Set[int]) -> None:
+    if not employees:
+        return
+    today, _, _ = get_dhaka_date_and_time()
+    repo = ReportRepository(db)
+    for emp in employees:
+        if emp:
+            report = await repo.get_or_create(emp, today)
+            await sync_live_lead_counts_to_report(db, emp, report)
+
+
+# ── one full run (background loop and admin "Run now") ──────────────────────
+
+async def run_all(db: AsyncSession) -> Dict[str, Any]:
+    global _last
+    async with _lock:
+        started = _now()
+        try:
+            out: Dict[str, Any] = {"ok": True, "error": None}
+            out["exchange"] = await run_exchange(db, started)
+            out["junk_marked"] = await mark_junk(db, started)
+            ni = await run_ni_exchange(db, started)
+            out["ni_exchange"] = ni
+            out["junk_marked"] += ni["junk"]
+            joiners = await new_joiners(db)
+            given = await give_junk(db, joiners, "junk", per_day=JUNK_PER_DAY, now=started)
+            out["junk_given"] = sum(given.values())
+            await db.commit()
+        except Exception:
+            await db.rollback()
+            logger.exception("Lead Exchange run failed")
+            out = {"ok": False, "error": "Lead Exchange failed on the server. See the server log."}
+        out["ran_at"] = started.isoformat()
+        _last = out
+        return out
+
+
+async def exchange_loop() -> None:
+    from app.db.session import AsyncSessionFactory
+
+    await asyncio.sleep(45)
+    while True:
+        try:
+            async with AsyncSessionFactory() as db:
+                await run_all(db)
+        except Exception:
+            logger.exception("Lead Exchange loop error")
+        await asyncio.sleep(LOOP_MINUTES * 60)

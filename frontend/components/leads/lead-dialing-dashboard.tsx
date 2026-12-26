@@ -59,6 +59,7 @@ import {
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { FairLeadsSheet } from "@/components/leads/fair-leads-sheet";
+import { ExchangeChips } from "@/components/leads/exchange-chips";
 import { formatReadableDate, cn, formatEmployeeId } from "@/lib/utils";
 
 interface LeadDialingDashboardProps {
@@ -1286,6 +1287,7 @@ export function LeadDialingDashboard({
                           {lead.fair_name || "No fair"}
                         </span>
                       )}
+                      <ExchangeChips lead={lead} />
                     </div>
 
                     {/* CRM details stay on the card after the lead moves to its own category */}

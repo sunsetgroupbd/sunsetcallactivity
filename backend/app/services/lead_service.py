@@ -160,6 +160,10 @@ class LeadService:
             crm_source=getattr(l, "crm_source", None),
             crm_project=getattr(l, "crm_project", None),
             crm_area=getattr(l, "crm_area", None),
+            exchange_assigned_at=getattr(l, "exchange_assigned_at", None),
+            exchange_count=getattr(l, "exchange_count", 0) or 0,
+            junk_at=getattr(l, "junk_at", None),
+            junk_given_at=getattr(l, "junk_given_at", None),
         )
 
     async def list_leads(

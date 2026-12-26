@@ -261,6 +261,7 @@ export default function EmployeesPage() {
   const [reportingManagerId, setReportingManagerId] = useState<number | "">("");
   const [clientCount, setClientCount] = useState<number>(0);
   const [clientShareCount, setClientShareCount] = useState<number>(0);
+  const [joiningDate, setJoiningDate] = useState<string>("");
   const [formSubmitting, setFormSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -473,6 +474,7 @@ export default function EmployeesPage() {
     setReportingManagerId(preset?.reportingManagerId !== undefined ? preset.reportingManagerId : "");
     setClientCount(0);
     setClientShareCount(0);
+    setJoiningDate("");
     setFormError(null);
     setIsCreateOpen(true);
   };
@@ -586,6 +588,7 @@ export default function EmployeesPage() {
     setReportingManagerId(emp.reporting_manager_id ?? "");
     setClientCount(emp.client_count || 0);
     setClientShareCount(emp.client_share_count || 0);
+    setJoiningDate(emp.joining_date || "");
     setFormError(null);
     setIsCreateOpen(true);
   };
@@ -792,6 +795,7 @@ export default function EmployeesPage() {
           reporting_manager_id?: number | null;
           client_count?: number;
           client_share_count?: number;
+          joining_date?: string | null;
         } = {
           full_name: fullName.trim(),
           email: email.trim(),
@@ -803,6 +807,7 @@ export default function EmployeesPage() {
           reporting_manager_id: reportingManagerId ? Number(reportingManagerId) : null,
           client_count: Number(clientCount) || 0,
           client_share_count: Number(clientShareCount) || 0,
+          joining_date: joiningDate || null,
         };
         if (password.trim()) {
           payload.password = password.trim();
@@ -861,6 +866,7 @@ export default function EmployeesPage() {
           reporting_manager_id: reportingManagerId ? Number(reportingManagerId) : null,
           client_count: Number(clientCount) || 0,
           client_share_count: Number(clientShareCount) || 0,
+          joining_date: joiningDate || null,
         });
         const normCreated = { ...created, role: normalizeRole(created.role, created.designation) };
         setEmployees((prev) => [normCreated, ...prev]);
@@ -1610,6 +1616,25 @@ export default function EmployeesPage() {
                 />
               </div>
             </div>
+
+            {["employee", "tl", "co"].includes(normalizeRole(role)) && (
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+                    Joining Date <span className="font-normal normal-case text-slate-400">(optional)</span>
+                  </label>
+                  <input
+                    type="date"
+                    value={joiningDate}
+                    onChange={(e) => setJoiningDate(e.target.value)}
+                    className="w-full border border-slate-300 rounded px-3 py-2 text-xs font-semibold text-slate-800 focus:ring-1 focus:ring-green-600 focus:outline-none"
+                  />
+                </div>
+                <p className="self-end pb-2 text-[11px] leading-snug text-slate-500">
+                  New joiners (first 30 days) get junk leads. Empty = the day they were added.
+                </p>
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-3">
               <div>

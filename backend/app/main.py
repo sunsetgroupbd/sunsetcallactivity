@@ -40,9 +40,18 @@ async def lifespan(app: FastAPI):
 
     if settings.SUNSET_CRM_SYNC_MINUTES > 0:
         sync_task = asyncio.create_task(crm_assignment_service.sync_loop())
+    # Lead Exchange (New Assignment not dialed in 14 h) and Junk leads
+    exchange_task = None
+    if settings.LEAD_EXCHANGE_MINUTES > 0:
+        from app.services import lead_exchange_service
+
+        lead_exchange_service.LOOP_MINUTES = settings.LEAD_EXCHANGE_MINUTES
+        exchange_task = asyncio.create_task(lead_exchange_service.exchange_loop())
     yield
     if sync_task:
         sync_task.cancel()
+    if exchange_task:
+        exchange_task.cancel()
 
 
 app = FastAPI(

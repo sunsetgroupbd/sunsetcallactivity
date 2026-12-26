@@ -72,6 +72,7 @@ import type {
   FairReport,
   PhoneCheckResult,
 } from "@/types/fair";
+import type { LeadExchangeRun, LeadExchangeSummary } from "@/types/lead-exchange";
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000/api/v1";
@@ -912,6 +913,7 @@ export const api = {
       reporting_manager_id?: number | null;
       client_count?: number;
       client_share_count?: number;
+      joining_date?: string | null;
     }): Promise<User> => {
       return request<User>("/employees", {
         method: "POST",
@@ -933,6 +935,7 @@ export const api = {
         reporting_manager_id?: number | null;
         client_count?: number;
         client_share_count?: number;
+        joining_date?: string | null;
       }>
     ): Promise<User> => {
       return request<User>(`/employees/${userId}`, {
@@ -1543,6 +1546,16 @@ export const api = {
     removeToken: async (): Promise<void> => {
       await request("/crm-assignments/token", { method: "DELETE" });
     },
+  },
+
+  /** Settings: Lead Exchange (New Assignment not dialed in 14 h) and Junk leads. Admin and sub admin. */
+  leadExchange: {
+    summary: async (days = 7): Promise<LeadExchangeSummary> =>
+      request<LeadExchangeSummary>(`/lead-exchange/summary?days=${days}`),
+    run: async (): Promise<LeadExchangeRun> => request<LeadExchangeRun>("/lead-exchange/run", { method: "POST" }),
+    /** Share junk leads among picked employees (count = how many in total; default all) */
+    assignJunk: async (employee_ids: number[], count?: number): Promise<{ given: number; by_employee: Record<string, number> }> =>
+      request("/lead-exchange/junk/assign", { method: "POST", body: JSON.stringify({ employee_ids, count }) }),
   },
 
   /** Settings: API key the Sunset CRM uses to read meetings (GET /integrations/meetings) */

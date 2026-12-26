@@ -23,6 +23,7 @@ from app.api.v1.endpoints import (
     fairs,
     crm_assignments,
     meeting_feed,
+    lead_exchange,
 )
 
 api_router = APIRouter()
@@ -46,3 +47,4 @@ api_router.include_router(app_activity.router)
 api_router.include_router(fairs.router)
 api_router.include_router(crm_assignments.router)
 api_router.include_router(meeting_feed.router)
+api_router.include_router(lead_exchange.router)

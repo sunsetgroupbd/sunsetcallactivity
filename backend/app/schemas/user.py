@@ -1,7 +1,7 @@
 """Pydantic schemas for User endpoints."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
@@ -36,6 +36,7 @@ class UserBase(BaseModel):
     reporting_manager_id: Optional[int] = None
     client_count: int = 0
     client_share_count: int = 0
+    joining_date: Optional[date] = None
 
     @field_validator("role", mode="before")
     @classmethod
@@ -62,6 +63,7 @@ class UserUpdate(BaseModel):
     reporting_manager_id: Optional[int] = None
     client_count: Optional[int] = None
     client_share_count: Optional[int] = None
+    joining_date: Optional[date] = None
 
     @field_validator("role", mode="before")
     @classmethod

@@ -256,6 +256,11 @@ class LeadRepository:
         current_stage = (lead.status or "").lower().strip()
         if not (to_status == "nr" and current_stage in ("new", "hp", "p", "fup")):
             lead.status = to_status
+        # NI Exchange clock: starts when the lead becomes NI, stops once it is HP / P
+        if lead.status == "ni" and lead.ni_since is None:
+            lead.ni_since = now
+        elif lead.status in ("hp", "p"):
+            lead.ni_since = None
         lead.last_called_at = now
         lead.total_calls_count = (lead.total_calls_count or 0) + 1
         lead.updated_at = now
@@ -382,6 +387,8 @@ class LeadRepository:
             l.delegated_at = None
             l.delegation_notes = None
             l.updated_at = now
+            if l.source == "new_assignment":
+                l.exchange_assigned_at = now  # the new holder gets 14 hours to dial
             count += 1
 
         await self.db.flush()

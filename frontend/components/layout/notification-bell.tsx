@@ -17,6 +17,7 @@ import {
   ChevronRight,
   Sparkles,
   Megaphone,
+  ArrowLeftRight,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { ReminderItem, ReminderSummary } from "@/types";
@@ -322,6 +323,10 @@ export function NotificationBell() {
                             ? "bg-emerald-100 text-emerald-800 ring-2 ring-emerald-400"
                             : r.type === "commitment_overdue"
                             ? "bg-rose-100 text-rose-800 ring-2 ring-rose-300"
+                            : r.type === "lead_exchange"
+                            ? isUrgent
+                              ? "bg-rose-100 text-rose-700 ring-2 ring-rose-400"
+                              : "bg-indigo-100 text-indigo-700"
                             : "bg-emerald-100 text-emerald-700"
                         }`}
                       >
@@ -333,6 +338,8 @@ export function NotificationBell() {
                           <Phone className="w-3.5 h-3.5" />
                         ) : r.type === "report_submission" ? (
                           <FileText className="w-3.5 h-3.5" />
+                        ) : r.type === "lead_exchange" ? (
+                          <ArrowLeftRight className="w-3.5 h-3.5" />
                         ) : (
                           <Banknote className="w-3.5 h-3.5" />
                         )}

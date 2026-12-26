@@ -94,6 +94,7 @@ async def create_employee(
         "reporting_manager_id": data.reporting_manager_id,
         "client_count": data.client_count or 0,
         "client_share_count": data.client_share_count or 0,
+        "joining_date": data.joining_date,
     }
     if data.id is not None:
         user_kwargs["id"] = data.id

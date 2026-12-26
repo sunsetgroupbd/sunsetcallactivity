@@ -91,6 +91,16 @@ class Lead(Base):
     crm_project: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
     crm_area: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
 
+    # Lead Exchange (New Assignment leads not dialed in time move to someone else)
+    exchange_first_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    exchange_assigned_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    exchange_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    # NI Exchange: when this holder's NI period started (30 days, then it moves on)
+    ni_since: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    # Junk: NI from 3 different employees; then given to new joiners
+    junk_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    junk_given_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -197,3 +207,30 @@ class LeadTransferLog(Base):
             f"<LeadTransferLog id={self.id} lead_id={self.lead_id} "
             f"from={self.from_employee_id} to={self.to_employee_id} by={self.transferred_by_id}>"
         )
+
+
+class LeadExchange(Base):
+    """Lead Exchange history: a lead moved to someone else by the system (or an admin, for junk).
+
+    kind: "team" (not dialed in 14 h, same team), "company" (after a week, anyone),
+    "ni" (NI for 30 days with the holder, to someone new), "junk" (junk lead given to a
+    new joiner automatically), "junk_admin" (by an admin).
+    """
+
+    __tablename__ = "lead_exchanges"
+
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    lead_id: Mapped[int] = mapped_column(ForeignKey("leads.id", ondelete="CASCADE"), nullable=False, index=True)
+    from_employee_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL", onupdate="CASCADE"), nullable=True, index=True
+    )
+    to_employee_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL", onupdate="CASCADE"), nullable=True, index=True
+    )
+    kind: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    by_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL", onupdate="CASCADE"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
+    )

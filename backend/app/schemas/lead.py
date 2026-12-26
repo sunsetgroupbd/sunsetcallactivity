@@ -82,6 +82,11 @@ class LeadRead(BaseModel):
     crm_source: Optional[str] = None
     crm_project: Optional[str] = None
     crm_area: Optional[str] = None
+    # Lead Exchange: when the holder got it (14 h to dial), how often it moved; Junk
+    exchange_assigned_at: Optional[datetime] = None
+    exchange_count: int = 0
+    junk_at: Optional[datetime] = None
+    junk_given_at: Optional[datetime] = None
 
     class Config:
         from_attributes = True

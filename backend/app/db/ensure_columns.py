@@ -722,6 +722,41 @@ async def ensure_schema_updates(engine: AsyncEngine, is_sqlite: bool) -> None:
     except Exception as e:
         logger.warning("Could not ensure leads CRM columns: %s", e)
 
+    # Lead Exchange + Junk: lead columns, users.joining_date, lead_exchanges table
+    try:
+        from app.models.lead import LeadExchange
+
+        lead_cols_x = {
+            "exchange_first_at": "TIMESTAMP WITH TIME ZONE",
+            "exchange_assigned_at": "TIMESTAMP WITH TIME ZONE",
+            "exchange_count": "INTEGER NOT NULL DEFAULT 0",
+            "junk_at": "TIMESTAMP WITH TIME ZONE",
+            "junk_given_at": "TIMESTAMP WITH TIME ZONE",
+            "ni_since": "TIMESTAMP WITH TIME ZONE",
+        }
+        async with engine.begin() as conn:
+            if is_sqlite:
+                have = {row[1] for row in (await conn.execute(text("PRAGMA table_info(leads)"))).fetchall()}
+                for col, typ in lead_cols_x.items():
+                    if have and col not in have:
+                        await conn.execute(text(f"ALTER TABLE leads ADD COLUMN {col} {typ.replace(' WITH TIME ZONE', '')}"))
+                ucols = {row[1] for row in (await conn.execute(text("PRAGMA table_info(users)"))).fetchall()}
+                if ucols and "joining_date" not in ucols:
+                    await conn.execute(text("ALTER TABLE users ADD COLUMN joining_date DATE"))
+            else:
+                for col, typ in lead_cols_x.items():
+                    await conn.execute(text(f"ALTER TABLE leads ADD COLUMN IF NOT EXISTS {col} {typ};"))
+                await conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS joining_date DATE;"))
+            await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_leads_exchange_assigned_at ON leads(exchange_assigned_at)"))
+            await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_leads_junk_at ON leads(junk_at)"))
+            await conn.run_sync(
+                lambda sync_conn: LeadExchange.metadata.create_all(
+                    sync_conn, tables=[LeadExchange.__table__], checkfirst=True
+                )
+            )
+    except Exception as e:
+        logger.warning("Could not ensure Lead Exchange columns: %s", e)
+
     # Fairs from the Sunset CRM: CRM id and the fair's description
     try:
         fair_cols = {"description": "TEXT", "crm_id": "VARCHAR(64)"}

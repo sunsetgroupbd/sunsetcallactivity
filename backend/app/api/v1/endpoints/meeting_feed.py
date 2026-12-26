@@ -1,7 +1,7 @@
-"""Meeting feed for the Sunset CRM.
+"""Meeting and lead feeds for the Sunset CRM.
 
-GET /integrations/meetings: the CRM reads meetings with the API key (header
-X-API-Key, or Authorization: Bearer <key>). The key is made in Settings by a
+GET /integrations/meetings, /lead-exchanges, /junk-leads, /lead-dials: the CRM reads
+them with the API key (header X-API-Key, or Authorization: Bearer <key>). The key is made in Settings by a
 full admin and shown once; only its hash is kept.
 """
 from __future__ import annotations
@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.permissions import require_admin, require_delete_admin
 from app.db.session import get_db
 from app.models.user import User
+from app.services import crm_lead_feed_service as lead_feed
 from app.services import meeting_feed_service as feed
 from app.services.lead_service import get_dhaka_date_and_time
 
@@ -41,6 +42,12 @@ async def meetings_for_crm(
     authorization: Optional[str] = Header(None),
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
+    date_from, date_to = await _check(db, x_api_key, authorization, date_from, date_to)
+    return await feed.list_meetings(db, date_from, date_to, updated_since, employee_id, page, page_size)
+
+
+async def _check(db, x_api_key, authorization, date_from, date_to):
+    """Key, then the date range (default: the last 30 days)."""
     if not await feed.key_ok(db, _key_from(x_api_key, authorization)):
         raise HTTPException(status_code=401, detail="Missing or wrong API key.")
     today, _, _ = get_dhaka_date_and_time()
@@ -50,7 +57,31 @@ async def meetings_for_crm(
         raise HTTPException(status_code=422, detail="date_from cannot be after date_to.")
     if (date_to - date_from).days + 1 > feed.MAX_RANGE_DAYS:
         raise HTTPException(status_code=422, detail=f"Ask for at most {feed.MAX_RANGE_DAYS} days at a time.")
-    return await feed.list_meetings(db, date_from, date_to, updated_since, employee_id, page, page_size)
+    return date_from, date_to
+
+
+def _lead_feed(path: str, fn, about: str, employee_about: str):
+    async def handler(
+        date_from: Optional[date] = Query(None, description="Default: 30 days before date_to"),
+        date_to: Optional[date] = Query(None, description="Default: today (Dhaka)"),
+        updated_since: Optional[datetime] = Query(None, description="Only rows new or changed at / after this time"),
+        employee_id: Optional[int] = Query(None, description=employee_about),
+        page: int = Query(1, ge=1),
+        page_size: int = Query(200, ge=1, le=feed.MAX_PAGE_SIZE),
+        x_api_key: Optional[str] = Header(None),
+        authorization: Optional[str] = Header(None),
+        db: AsyncSession = Depends(get_db),
+    ) -> Dict[str, Any]:
+        d_from, d_to = await _check(db, x_api_key, authorization, date_from, date_to)
+        return await fn(db, d_from, d_to, updated_since, employee_id, page, page_size)
+
+    handler.__name__ = path.strip("/").replace("-", "_") + "_for_crm"
+    router.add_api_route(path, handler, methods=["GET"], summary=about)
+
+
+_lead_feed("/lead-exchanges", lead_feed.list_exchanges, "Lead Exchange moves", "Job ID: moves from or to this employee")
+_lead_feed("/junk-leads", lead_feed.list_junk, "Junk leads, waiting or given", "Job ID of the current holder")
+_lead_feed("/lead-dials", lead_feed.list_dials, "Dials on New Assignment leads", "Job ID of the caller")
 
 
 # ── Settings: the key (admin sees status; full admin makes or removes it) ──────

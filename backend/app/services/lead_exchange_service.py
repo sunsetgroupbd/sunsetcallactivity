@@ -16,7 +16,12 @@ Junk: NI from 5 different employees (or nobody new is left to try it). Junk lead
 given to new joiners (joined in the last 30 days) automatically, or by an admin to
 picked employees. A junk lead given out starts again as FUP and is never junked again.
 
-Performance = connect rate + HP/P rate over the last 30 days (from lead call logs).
+Performance over the last 30 days, from records that work the same on Android and
+iPhone (no "connected" call, which is only what the employee picked):
+  40% HP/P rate (HP / P results / dials), 30% meetings done with a lead (indoor /
+  outdoor), 20% leads onboarded, 10% activity (dials / daily dial target, at most 100%).
+  HP/P rate, meetings and onboards are compared with the best in the company (0..1).
+  Under MIN_DIALS dials: the team's average score (else the company's).
 Ties go to whoever has fewer undialed New Assignment leads; anyone already holding
 MAX_PENDING of those is skipped.
 """
@@ -32,6 +37,8 @@ from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.lead import Lead, LeadCallLog, LeadExchange
+from app.models.outdoor_visit import OutdoorVisitLog
+from app.repositories.targets_repo import TargetsRepository
 from app.models.user import User, UserRole
 from app.repositories.report_repo import ReportRepository
 from app.services.call_service import sync_live_lead_counts_to_report
@@ -44,6 +51,10 @@ DIAL_WINDOW = timedelta(hours=14)  # first holder (straight from the CRM)
 NEXT_DIAL_WINDOW = timedelta(hours=24)  # every holder after the lead was exchanged
 TEAM_PERIOD = timedelta(days=7)
 PERF_DAYS = 30
+MIN_DIALS = 50  # fewer dials in PERF_DAYS: the team's average score
+DEFAULT_DIAL_TARGET = 150  # a day, when no target is set
+SCORE_WEIGHTS = {"hp_p": 0.4, "meetings": 0.3, "onboarded": 0.2, "activity": 0.1}
+MEETING_TYPES = ("indoor", "outdoor", "client_site")
 MAX_PENDING = 25  # skip people already sitting on this many undialed New Assignment leads
 NI_WAIT = timedelta(hours=24)  # NI with the holder this long, then it moves
 NI_PER_DAY = 20  # most NI leads one person gets by NI Exchange in a day
@@ -89,27 +100,100 @@ async def _sales_staff(db: AsyncSession) -> List[User]:
     )
 
 
-async def _scores(db: AsyncSession, ids: Iterable[int]) -> Dict[int, float]:
-    ids = list(ids)
+def _working_days(start: date, end: date) -> int:
+    """Days in [start, end] without Fridays."""
+    return sum(1 for n in range((end - start).days + 1) if (start + timedelta(days=n)).weekday() != 4)
+
+
+async def _dial_targets(db: AsyncSession, ids: List[int], today: date) -> Dict[int, int]:
+    repo = TargetsRepository(db)
+    out: Dict[int, int] = {}
+    for emp in ids:
+        t = await repo.get_effective_target(today, emp)
+        out[emp] = (t.dialed_calls_target if t and t.dialed_calls_target else None) or DEFAULT_DIAL_TARGET
+    return out
+
+
+async def _scores(db: AsyncSession, people: Iterable[User]) -> Dict[int, float]:
+    """Performance score 0..1 per employee (see the module notes)."""
+    people = list(people)
+    ids = [u.id for u in people]
     if not ids:
         return {}
     since = _now() - timedelta(days=PERF_DAYS)
-    rows = (
+    today, _, _ = get_dhaka_date_and_time()
+    first_day = today - timedelta(days=PERF_DAYS - 1)
+
+    dials: Dict[int, int] = {}
+    hp_p: Dict[int, int] = {}
+    for caller, n, hot in (
         await db.execute(
             select(
                 LeadCallLog.caller_id,
                 func.count(LeadCallLog.id),
-                func.sum(case((LeadCallLog.to_status != "nr", 1), else_=0)),
                 func.sum(case((LeadCallLog.to_status.in_(("hp", "p")), 1), else_=0)),
             )
             .where(LeadCallLog.caller_id.in_(ids), LeadCallLog.called_at >= since, _is_dial())
             .group_by(LeadCallLog.caller_id)
         )
-    ).all()
-    out: Dict[int, float] = {}
-    for caller, dials, connected, hot in rows:
-        if dials:
-            out[caller] = (float(connected or 0) + float(hot or 0)) / float(dials)
+    ).all():
+        dials[caller], hp_p[caller] = int(n or 0), int(hot or 0)
+    meetings = dict(
+        (
+            await db.execute(
+                select(OutdoorVisitLog.employee_id, func.count(OutdoorVisitLog.id))
+                .where(
+                    OutdoorVisitLog.employee_id.in_(ids),
+                    OutdoorVisitLog.visit_date >= first_day,
+                    OutdoorVisitLog.lead_id.is_not(None),
+                    OutdoorVisitLog.status == "completed",
+                    OutdoorVisitLog.visit_type.in_(MEETING_TYPES),
+                )
+                .group_by(OutdoorVisitLog.employee_id)
+            )
+        ).all()
+    )
+    onboarded = dict(
+        (
+            await db.execute(
+                select(Lead.onboarded_by_id, func.count(Lead.id))
+                .where(Lead.onboarded_by_id.in_(ids), Lead.is_onboarded.is_(True), Lead.onboarded_at >= since)
+                .group_by(Lead.onboarded_by_id)
+            )
+        ).all()
+    )
+    targets = await _dial_targets(db, ids, today)
+    days = _working_days(first_day, today)
+
+    # Only people with enough dials are scored; the best among them sets the scale
+    judged = [e for e in ids if dials.get(e, 0) >= MIN_DIALS]
+    rate = {e: hp_p.get(e, 0) / dials[e] for e in judged}
+    best_rate = max(rate.values(), default=0) or 1
+    best_meet = max((meetings.get(e, 0) for e in judged), default=0) or 1
+    best_onb = max((onboarded.get(e, 0) for e in judged), default=0) or 1
+    w = SCORE_WEIGHTS
+
+    scored: Dict[int, float] = {}
+    for e in judged:
+        activity = min(1.0, dials[e] / float(targets[e] * days)) if days else 0.0
+        scored[e] = (
+            w["hp_p"] * rate.get(e, 0) / best_rate
+            + w["meetings"] * meetings.get(e, 0) / best_meet
+            + w["onboarded"] * onboarded.get(e, 0) / best_onb
+            + w["activity"] * activity
+        )
+
+    # Too few dials to judge: the team's average (else the company's)
+    company_avg = sum(scored.values()) / len(scored) if scored else 0.0
+    team_scores: Dict[Optional[int], List[float]] = defaultdict(list)
+    for u in people:
+        if u.id in scored and u.team_id is not None:
+            team_scores[u.team_id].append(scored[u.id])
+    out = dict(scored)
+    for u in people:
+        if u.id not in out:
+            mates = team_scores.get(u.team_id) if u.team_id is not None else None
+            out[u.id] = sum(mates) / len(mates) if mates else company_avg
     return out
 
 
@@ -214,7 +298,7 @@ async def run_exchange(db: AsyncSession, now: Optional[datetime] = None) -> Dict
 
     staff = await _sales_staff(db)
     by_id = {u.id: u for u in staff}
-    scores = await _scores(db, by_id)
+    scores = await _scores(db, staff)
     pending = await _pending(db, by_id)
     had = await _history(db, [l.id for l in due])
     holders = {l.assigned_to_id for l in due}
@@ -355,7 +439,7 @@ async def run_ni_exchange(db: AsyncSession, now: Optional[datetime] = None) -> D
 
     staff = await _sales_staff(db)
     by_id = {u.id: u for u in staff}
-    scores = await _scores(db, by_id)
+    scores = await _scores(db, staff)
     pending = await _pending(db, by_id)
     today_n = await _received_today(db, list(by_id), ("ni",))
     ids = [l.id for l in due]

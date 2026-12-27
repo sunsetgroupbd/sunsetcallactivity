@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from app.core.security import hash_password
 from app.models.lead import Lead, LeadCallLog, LeadExchange
+from app.models.outdoor_visit import OutdoorVisitLog
 from app.models.team import Team
 from app.models.user import User, UserRole
 from app.repositories.lead_repo import LeadRepository
@@ -67,6 +68,32 @@ async def _new_assignment(db, holder: User, crm_id: str = "c1", hours_ago: float
 
 
 @pytest.mark.asyncio
+async def test_score_counts_results_not_connected(db, no_commit):
+    team = Team(name="A")
+    db.add(team)
+    await db.flush()
+    busy = await _user(db, 1, team)  # marks every call FUP ("connected"), no HP / P
+    closer = await _user(db, 2, team)  # many NR, but HP / P, a meeting and an onboard
+    newbie = await _user(db, 3, team)  # too few dials to judge
+    await _dials(db, busy, 60, "fup")
+    await _dials(db, closer, 50, "nr")
+    await _dials(db, closer, 10, "hp")
+    await _dials(db, newbie, 5, "hp")
+    lead = Lead(name="Won", phone="01744444444", source="fb_lead", status="hp", assigned_to_id=closer.id,
+                lead_date=date.today(), is_onboarded=True, onboarded_by_id=closer.id, onboarded_at=NOW)
+    db.add(lead)
+    await db.flush()
+    db.add(OutdoorVisitLog(employee_id=closer.id, visit_date=date.today(), visit_type="indoor",
+                           status="completed", lead_id=lead.id))
+    await db.flush()
+
+    scores = await ex._scores(db, [busy, closer, newbie])
+    assert scores[closer.id] > scores[busy.id]  # FUP on every call does not help
+    assert scores[closer.id] > 0.9 and scores[busy.id] < 0.1  # busy: only the activity part
+    assert scores[newbie.id] == pytest.approx((scores[busy.id] + scores[closer.id]) / 2)  # team average
+
+
+@pytest.mark.asyncio
 async def test_not_dialed_in_14h_goes_to_best_in_team(db, no_commit):
     a, b = Team(name="A"), Team(name="B")
     db.add_all([a, b])
@@ -76,9 +103,9 @@ async def test_not_dialed_in_14h_goes_to_best_in_team(db, no_commit):
     weak = await _user(db, 3, a)
     other_team = await _user(db, 4, b)
     await _user(db, 5, a, active=False)
-    await _dials(db, good, 10, "hp")
-    await _dials(db, weak, 10, "nr")
-    await _dials(db, other_team, 10, "hp")
+    await _dials(db, good, 60, "hp")
+    await _dials(db, weak, 60, "nr")
+    await _dials(db, other_team, 60, "hp")
 
     lead = await _new_assignment(db, holder)
     fresh = await _new_assignment(db, holder, crm_id="c2", hours_ago=2)  # still has time
@@ -111,8 +138,8 @@ async def test_after_first_move_each_holder_gets_24h(db, no_commit):
     first = await _user(db, 1, team)
     second = await _user(db, 2, team)
     third = await _user(db, 3, team)
-    await _dials(db, second, 10, "hp")
-    await _dials(db, third, 10, "fup")
+    await _dials(db, second, 60, "hp")
+    await _dials(db, third, 60, "fup")
     lead = await _new_assignment(db, first, hours_ago=15)
     assert (await ex.run_exchange(db, NOW))["team"] == 1 and lead.assigned_to_id == second.id
 
@@ -130,8 +157,8 @@ async def test_after_a_week_goes_company_wide(db, no_commit):
     holder = await _user(db, 1, a)
     teammate = await _user(db, 2, a)
     outsider = await _user(db, 3, b)
-    await _dials(db, teammate, 10, "nr")
-    await _dials(db, outsider, 10, "hp")
+    await _dials(db, teammate, 60, "nr")
+    await _dials(db, outsider, 60, "hp")
 
     lead = await _new_assignment(db, holder, first_days_ago=8)
     out = await ex.run_exchange(db, NOW)
@@ -218,9 +245,9 @@ async def test_ni_after_24h_goes_to_team_then_company(db, no_commit):
     good = await _user(db, 2, a)
     weak = await _user(db, 3, a)
     outsider = await _user(db, 4, b)
-    await _dials(db, good, 10, "hp")
-    await _dials(db, weak, 10, "nr")
-    await _dials(db, outsider, 10, "hp")
+    await _dials(db, good, 60, "hp")
+    await _dials(db, weak, 60, "nr")
+    await _dials(db, outsider, 60, "hp")
     fresh = await _ni_lead(db, holder, 10)
     due = await _ni_lead(db, holder, 25, "01788888889")
 

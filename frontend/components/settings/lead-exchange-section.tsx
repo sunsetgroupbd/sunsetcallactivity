@@ -100,7 +100,8 @@ export function LeadExchangeSection() {
                 Assignment leads is skipped.
               </li>
               <li>
-                <b className="text-slate-800">Performance:</b> connect rate + HP/P rate over the last 30 days.
+                <b className="text-slate-800">Performance</b> (last 30 days): HP/P rate 40%, meetings done with a lead 30%, leads
+                onboarded 20%, dials against the daily target 10%. Under 50 dials: the team&apos;s average.
               </li>
               <li>
                 <b className="text-slate-800">NI Exchange:</b> {rules.ni_hours} hours after the holder marks a lead NI, it

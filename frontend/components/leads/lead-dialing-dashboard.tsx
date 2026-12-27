@@ -41,6 +41,7 @@ import {
   Rocket,
   Tent,
   Inbox,
+  Recycle,
   MapPin,
 } from "lucide-react";
 import {
@@ -123,7 +124,20 @@ const SOURCES: {
     badgeActiveBg: "bg-emerald-700 text-white border-emerald-500",
     iconColor: "text-emerald-600",
   },
+  {
+    // Junk leads given out (to new joiners or by an admin); kept out of the other boxes
+    key: "reassigned",
+    label: "Reassigned Lead",
+    icon: Recycle,
+    activeBg: "bg-slate-700 border-slate-700 text-white",
+    badgeActiveBg: "bg-slate-800 text-white border-slate-600",
+    iconColor: "text-slate-700",
+  },
 ];
+
+/** New leads can't be added to these boxes (they are filled by the server) */
+const SERVER_ONLY_SOURCES: WorkflowLeadSource[] = ["new_assignment", "reassigned"];
+const addableSource = (s: WorkflowLeadSource): WorkflowLeadSource => (SERVER_ONLY_SOURCES.includes(s) ? "fb_lead" : s);
 
 const STATUSES: { key: WorkflowLeadStatus; label: string; fullLabel: string; badgeClass: string; chipBg: string }[] = [
   {
@@ -622,7 +636,7 @@ export function LeadDialingDashboard({
       setCreateForm({
         name: "",
         phone: "",
-        source: selectedSource,
+        source: addableSource(selectedSource),
         status: "fup",
         assigned_to_id: selectedEmployeeId || user?.id,
         notes: "",
@@ -950,7 +964,7 @@ export function LeadDialingDashboard({
               onClick={() => {
                 setCreateForm((prev) => ({
                   ...prev,
-                  source: selectedSource,
+                  source: addableSource(selectedSource),
                   assigned_to_id: selectedEmployeeId || user?.id,
                 }));
                 setCreateModalOpen(true);
@@ -980,7 +994,7 @@ export function LeadDialingDashboard({
       </div>
 
       {/* ── 1. Category Switcher (Sources) ─────────────────────────────────────── */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
         {SOURCES.map((src) => {
           const isSelected = selectedSource === src.key;
           const counts = summary ? summary[src.key] : null;
@@ -1778,7 +1792,7 @@ export function LeadDialingDashboard({
                     }
                     className="w-full p-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900"
                   >
-                    {SOURCES.filter((s) => s.key !== "new_assignment").map((s) => (
+                    {SOURCES.filter((s) => !SERVER_ONLY_SOURCES.includes(s.key)).map((s) => (
                       <option key={s.key} value={s.key}>
                         {s.label}
                       </option>

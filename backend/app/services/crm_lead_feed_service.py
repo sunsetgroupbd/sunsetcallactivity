@@ -5,7 +5,8 @@ the others. Employees are sent as job_id (= our employee ID).
 
 - lead_exchanges: every move (team / company / ni / junk / junk_admin)
 - junk_leads: junk leads, waiting or given
-- lead_dials: dials on New Assignment leads
+- lead_dials: dials on CRM leads (also after the first call moved the lead to its
+  own box, FB / Fair / ...)
 """
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.models.lead import Lead, LeadCallLog, LeadExchange
-from app.services.lead_exchange_service import NEW_ASSIGNMENT, _is_dial
+from app.services.lead_exchange_service import _is_dial
 
 DHAKA = timezone(timedelta(hours=6))
 
@@ -128,7 +129,6 @@ async def list_dials(
 ) -> Dict[str, Any]:
     conds = [
         Lead.crm_lead_id.is_not(None),
-        Lead.source == NEW_ASSIGNMENT,
         _is_dial(),
         *_between(LeadCallLog.called_at, date_from, date_to),
     ]

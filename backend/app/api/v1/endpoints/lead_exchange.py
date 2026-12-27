@@ -52,6 +52,7 @@ async def summary(
             select(func.count(Lead.id)).where(
                 Lead.source == ex.NEW_ASSIGNMENT,
                 Lead.is_active.is_(True),
+                Lead.junk_given_at.is_(None),
                 Lead.is_onboarded.is_(False),
                 Lead.exchange_assigned_at.is_not(None),
                 (Lead.last_called_at.is_(None)) | (Lead.last_called_at < Lead.exchange_assigned_at),
@@ -116,6 +117,7 @@ async def summary(
         ],
         "rules": {
             "dial_hours": int(ex.DIAL_WINDOW.total_seconds() // 3600),
+            "next_dial_hours": int(ex.NEXT_DIAL_WINDOW.total_seconds() // 3600),
             "team_days": ex.TEAM_PERIOD.days,
             "ni_hours": int(ex.NI_WAIT.total_seconds() // 3600),
             "ni_per_day": ex.NI_PER_DAY,

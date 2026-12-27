@@ -93,14 +93,33 @@ async def test_not_dialed_in_14h_goes_to_best_in_team(db, no_commit):
     log = (await db.execute(select(LeadExchange).where(LeadExchange.lead_id == lead.id))).scalar_one()
     assert (log.from_employee_id, log.to_employee_id, log.kind) == (holder.id, good.id, "team")
 
-    # 14 hours later, still not dialed: next in the team who has not had it
-    out = await ex.run_exchange(db, NOW + timedelta(hours=14, minutes=1))
+    # 24 hours later (after a move), still not dialed: next in the team who has not had it
+    out = await ex.run_exchange(db, NOW + timedelta(hours=24, minutes=1))
     assert lead.assigned_to_id == weak.id
 
     # The CRM still says the first holder: the exchange is kept
     item = {"id": "c1", "name": "Rahim", "mobile": "01712345678", "assigned_sr_job_id": str(holder.id)}
     await crm.save_leads(db, [item])
     assert lead.assigned_to_id == weak.id
+
+
+@pytest.mark.asyncio
+async def test_after_first_move_each_holder_gets_24h(db, no_commit):
+    team = Team(name="A")
+    db.add(team)
+    await db.flush()
+    first = await _user(db, 1, team)
+    second = await _user(db, 2, team)
+    third = await _user(db, 3, team)
+    await _dials(db, second, 10, "hp")
+    await _dials(db, third, 10, "fup")
+    lead = await _new_assignment(db, first, hours_ago=15)
+    assert (await ex.run_exchange(db, NOW))["team"] == 1 and lead.assigned_to_id == second.id
+
+    assert (await ex.run_exchange(db, NOW + timedelta(hours=15)))["team"] == 0  # 24 h now, not 14
+    assert lead.assigned_to_id == second.id
+    assert (await ex.run_exchange(db, NOW + timedelta(hours=25)))["team"] == 1
+    assert lead.assigned_to_id == third.id and lead.exchange_count == 2
 
 
 @pytest.mark.asyncio
@@ -145,6 +164,33 @@ async def test_junk_lead_goes_to_new_joiner(db, no_commit):
     assert given == {joiner.id: 1}
     assert lead.assigned_to_id == joiner.id and lead.status == "fup" and lead.junk_given_at is not None
     assert await ex.mark_junk(db, NOW) == 0  # not junked twice
+
+
+@pytest.mark.asyncio
+async def test_junk_given_shows_in_reassigned_box_only(db, no_commit):
+    holder = await _user(db, 1, None)
+    holder.created_at = NOW - timedelta(days=200)
+    joiner = await _user(db, 2, None)
+    lead = Lead(name="Was CRM", phone="01755555555", source="new_assignment", status="ni", assigned_to_id=holder.id,
+                lead_date=date.today(), crm_lead_id="c-junk", junk_at=NOW,
+                exchange_assigned_at=NOW - timedelta(days=2), exchange_first_at=NOW - timedelta(days=2))
+    db.add(lead)
+    await db.flush()
+    assert await ex.give_junk(db, [joiner], "junk", now=NOW) == {joiner.id: 1}
+    assert lead.exchange_assigned_at is None  # no 14-hour dial rule
+
+    repo = LeadRepository(db)
+    boxed, n = await repo.list_leads(assigned_to_id=joiner.id, source="reassigned")
+    assert n == 1 and boxed[0].id == lead.id
+    _, n = await repo.list_leads(assigned_to_id=joiner.id, source="new_assignment")
+    assert n == 0
+    summary = await repo.get_summary_counts(joiner.id)
+    assert summary["reassigned"]["fup"] == 1 and summary["reassigned"]["total"] == 1
+    assert summary["new_assignment"]["total"] == 0
+
+    lead.status = "new"  # even if never dialed, it does not move on
+    out = await ex.run_exchange(db, NOW + timedelta(days=1))
+    assert out["checked"] == 0 and lead.assigned_to_id == joiner.id
 
 
 async def _mark_ni(db, lead: Lead, who: User, hours_ago: float) -> None:

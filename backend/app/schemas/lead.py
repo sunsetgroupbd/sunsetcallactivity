@@ -147,6 +147,7 @@ class LeadSummaryResponse(BaseModel):
     reference: LeadStatusCounts
     personal: LeadStatusCounts = Field(default_factory=LeadStatusCounts)
     new_assignment: LeadStatusCounts = Field(default_factory=LeadStatusCounts)
+    reassigned: LeadStatusCounts = Field(default_factory=LeadStatusCounts)  # junk leads given out
     total_active_leads: int = 0
     today_calls_made: int = 0
 

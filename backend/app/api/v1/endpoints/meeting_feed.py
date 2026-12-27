@@ -81,7 +81,7 @@ def _lead_feed(path: str, fn, about: str, employee_about: str):
 
 _lead_feed("/lead-exchanges", lead_feed.list_exchanges, "Lead Exchange moves", "Job ID: moves from or to this employee")
 _lead_feed("/junk-leads", lead_feed.list_junk, "Junk leads, waiting or given", "Job ID of the current holder")
-_lead_feed("/lead-dials", lead_feed.list_dials, "Dials on New Assignment leads", "Job ID of the caller")
+_lead_feed("/lead-dials", lead_feed.list_dials, "Dials on CRM leads", "Job ID of the caller")
 
 
 # ── Settings: the key (admin sees status; full admin makes or removes it) ──────

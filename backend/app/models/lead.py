@@ -212,7 +212,7 @@ class LeadTransferLog(Base):
 class LeadExchange(Base):
     """Lead Exchange history: a lead moved to someone else by the system (or an admin, for junk).
 
-    kind: "team" (not dialed in 14 h, same team), "company" (after a week, anyone),
+    kind: "team" (not dialed in time: 14 h, then 24 h; same team), "company" (after a week, anyone),
     "ni" (NI for 24 h with the holder, to someone new: team first, then company), "junk" (junk lead given to a
     new joiner automatically), "junk_admin" (by an admin).
     """

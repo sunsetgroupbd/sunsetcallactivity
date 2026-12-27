@@ -94,7 +94,7 @@ export function LeadExchangeSection() {
           {rules && (
             <ul className="space-y-1 rounded-xl bg-slate-50 p-3 text-[11px] leading-relaxed text-slate-600">
               <li>
-                <b className="text-slate-800">Exchange:</b> a New Assignment lead not dialed within {rules.dial_hours} hours
+                <b className="text-slate-800">Exchange:</b> a New Assignment lead not dialed within {rules.dial_hours} hours ({rules.next_dial_hours} hours for each holder after a move)
                 (any dial counts, NR too) goes to the best performer in the holder&apos;s team; after {rules.team_days} days
                 to anyone in the company. People who had it are skipped; anyone with {rules.max_pending}+ undialed New
                 Assignment leads is skipped.

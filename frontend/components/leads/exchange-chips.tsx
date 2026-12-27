@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { ArrowLeftRight, Recycle, Timer } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-const DIAL_HOURS = 14;
+const DIAL_HOURS = 14; // first holder
+const NEXT_DIAL_HOURS = 24; // after the lead was exchanged
 
 type ExchangeLead = {
   source: string;
@@ -14,12 +15,14 @@ type ExchangeLead = {
   junk_at?: string | null;
 };
 
+const dialHours = (lead: ExchangeLead) => (lead.exchange_count ? NEXT_DIAL_HOURS : DIAL_HOURS);
+
 /** Hours left to dial a New Assignment lead before Lead Exchange moves it; null when not running. */
 function hoursLeft(lead: ExchangeLead, now: number): number | null {
   if (lead.source !== "new_assignment" || !lead.exchange_assigned_at) return null;
   const got = new Date(lead.exchange_assigned_at).getTime();
   if (lead.last_called_at && new Date(lead.last_called_at).getTime() >= got) return null; // dialed
-  return (got + DIAL_HOURS * 3600_000 - now) / 3600_000;
+  return (got + dialHours(lead) * 3600_000 - now) / 3600_000;
 }
 
 function useNow(everyMs = 60_000): number {
@@ -43,7 +46,7 @@ export function ExchangeChips({ lead }: { lead: ExchangeLead }) {
             "flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-bold whitespace-nowrap",
             left <= 4 ? "border-rose-300 bg-rose-50 text-rose-700" : "border-sky-200 bg-sky-50 text-sky-800"
           )}
-          title={`Dial within ${DIAL_HOURS} hours of getting it, or it moves to someone else`}
+          title={`Dial within ${dialHours(lead)} hours of getting it, or it moves to someone else`}
         >
           <Timer className="h-3 w-3" />
           {left <= 0 ? "Moving soon" : left < 1 ? `${Math.max(1, Math.round(left * 60))}m left` : `${Math.floor(left)}h left`}

@@ -357,7 +357,7 @@ class ReminderService:
         from sqlalchemy import func as sa_func, or_ as sa_or
 
         from app.models.lead import Lead as LeadModel, LeadExchange
-        from app.services.lead_exchange_service import DIAL_WINDOW, NEW_ASSIGNMENT
+        from app.services.lead_exchange_service import NEW_ASSIGNMENT, dial_time_up
 
         now = datetime.now(tz.utc)
         out: List[ReminderItem] = []
@@ -375,7 +375,7 @@ class ReminderService:
             out.append(ReminderItem(
                 id=f"lx-got-{today_str}-{exchanged}", type="lead_exchange", severity="info",
                 title=f"{exchanged} lead{'s' if exchanged > 1 else ''} from Lead Exchange",
-                message="Not dialed in 14 hours, or marked NI 24 hours ago, by the last holder. Give them a fresh try.",
+                message="Not dialed in time, or marked NI 24 hours ago, by the last holder. Dial within 24 hours.",
                 date=today_str, link="/calls", action_label="Open",
             ))
         if junk:
@@ -398,7 +398,7 @@ class ReminderService:
             out.append(ReminderItem(
                 id=f"lx-lost-{today_str}-{lost}", type="lead_exchange", severity="warning",
                 title=f"{lost} lead{'s' if lost > 1 else ''} moved to others",
-                message="New Assignment leads not dialed in 14 hours, and NI leads after 24 hours, go to someone else.",
+                message="New Assignment leads not dialed in time (14 h, 24 h after a move), and NI leads after 24 hours, go to someone else.",
                 date=today_str, link="/calls", action_label="Open",
             ))
         soon = (
@@ -407,8 +407,9 @@ class ReminderService:
                     LeadModel.assigned_to_id == emp_id,
                     LeadModel.source == NEW_ASSIGNMENT,
                     LeadModel.is_active.is_(True),
+                    LeadModel.junk_given_at.is_(None),
                     LeadModel.exchange_assigned_at.is_not(None),
-                    LeadModel.exchange_assigned_at <= now - DIAL_WINDOW + timedelta(hours=4),
+                    dial_time_up(now, early=timedelta(hours=4)),
                     sa_or(LeadModel.last_called_at.is_(None), LeadModel.last_called_at < LeadModel.exchange_assigned_at),
                 )
             )
@@ -751,7 +752,7 @@ class ReminderService:
                     )
                 )
 
-        # ── 3b. Lead Exchange: leads received / moved away, and 14 hours running out ──
+        # ── 3b. Lead Exchange: leads received / moved away, and time to dial running out ──
         reminders.extend(await self._lead_exchange_reminders(emp_id, today_str))
 
         # ── 4. Call Slot Mid-Day Nudge ────────────────────────────────────────

@@ -9,6 +9,8 @@ from sqlalchemy.orm import selectinload
 
 from app.models.lead import Lead, LeadCallLog, LeadTransferLog
 
+# Call page box for junk leads given out (by Lead.junk_given_at, not a real source)
+REASSIGNED = "reassigned"
 
 class LeadRepository:
     def __init__(self, db: AsyncSession) -> None:
@@ -72,7 +74,12 @@ class LeadRepository:
             stmt = stmt.where(Lead.delegated_to_id.isnot(None))
 
         if source and source != "all":
-            stmt = stmt.where(Lead.source == source.lower().strip())
+            src = source.lower().strip()
+            if src == REASSIGNED:
+                # Reassigned Lead box: junk leads given out, whatever their source
+                stmt = stmt.where(Lead.junk_given_at.is_not(None))
+            else:
+                stmt = stmt.where(Lead.source == src, Lead.junk_given_at.is_(None))
         if status and status != "all":
             stmt = stmt.where(Lead.status == status.lower().strip())
         if search and search.strip():
@@ -188,12 +195,12 @@ class LeadRepository:
         Includes delegated leads if assigned_to_id is specified.
         """
         stmt = (
-            select(Lead.source, Lead.status, func.count(Lead.id))
+            select(Lead.source, Lead.status, func.count(Lead.id), Lead.junk_given_at.is_not(None))
             .where(Lead.is_active == True)
         )
         if assigned_to_id is not None:
             stmt = stmt.where(or_(Lead.assigned_to_id == assigned_to_id, Lead.delegated_to_id == assigned_to_id))
-        stmt = stmt.group_by(Lead.source, Lead.status)
+        stmt = stmt.group_by(Lead.source, Lead.status, Lead.junk_given_at.is_not(None))
 
         res = await self.db.execute(stmt)
         raw_counts = res.all()
@@ -205,15 +212,16 @@ class LeadRepository:
             "reference": {"hp": 0, "p": 0, "fup": 0, "ni": 0, "nr": 0, "total": 0},
             "personal": {"hp": 0, "p": 0, "fup": 0, "ni": 0, "nr": 0, "total": 0},
             "new_assignment": {"new": 0, "hp": 0, "p": 0, "fup": 0, "ni": 0, "nr": 0, "total": 0},
+            REASSIGNED: {"hp": 0, "p": 0, "fup": 0, "ni": 0, "nr": 0, "total": 0},
         }
 
         total_active = 0
-        for src, stat, count in raw_counts:
-            s_clean = (src or "").lower().strip()
+        for src, stat, count, from_junk in raw_counts:
+            s_clean = REASSIGNED if from_junk else (src or "").lower().strip()
             st_clean = (stat or "").lower().strip()
             if s_clean in summary:
                 if st_clean in summary[s_clean]:
-                    summary[s_clean][st_clean] = count
+                    summary[s_clean][st_clean] += count
                 summary[s_clean]["total"] += count
                 total_active += count
 
@@ -388,8 +396,8 @@ class LeadRepository:
             l.delegated_at = None
             l.delegation_notes = None
             l.updated_at = now
-            if l.source == "new_assignment":
-                l.exchange_assigned_at = now  # the new holder gets 14 hours to dial
+            if l.source == "new_assignment" and l.junk_given_at is None:
+                l.exchange_assigned_at = now  # the new holder's time to dial starts now
             count += 1
 
         await self.db.flush()

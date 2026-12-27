@@ -52,6 +52,7 @@ export interface LeadExchangeSummary {
   recent: LeadExchangeRow[];
   rules: {
     dial_hours: number;
+    next_dial_hours: number;
     team_days: number;
     ni_hours: number;
     ni_per_day: number;

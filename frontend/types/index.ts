@@ -818,8 +818,9 @@ export interface CustomerDetailResponse {
 
 // ─── Lead-wise Calling Workflow Types ──────────────────────────────────────────
 
-/** new_assignment = leads the Sunset CRM assigned (pulled by the server) */
-export type WorkflowLeadSource = "fb_lead" | "fair_lead" | "cold_lead" | "reference" | "personal" | "new_assignment";
+/** new_assignment = leads the Sunset CRM assigned (pulled by the server).
+ *  reassigned = Call page box for junk leads given out (a filter, not a real lead source) */
+export type WorkflowLeadSource = "fb_lead" | "fair_lead" | "cold_lead" | "reference" | "personal" | "new_assignment" | "reassigned";
 /** new = New Assignment lead not called yet (never a call result) */
 export type WorkflowLeadStatus = "new" | "hp" | "p" | "fup" | "ni" | "nr";
 
@@ -871,7 +872,7 @@ export interface WorkflowLead {
   crm_source?: string | null;
   crm_project?: string | null;
   crm_area?: string | null;
-  /** Lead Exchange: when the holder got it (14 h to dial) and how often it moved */
+  /** Lead Exchange: when the holder got it (14 h to dial, 24 h after a move) and how often it moved */
   exchange_assigned_at?: string | null;
   exchange_count?: number;
   /** Junk lead (100+ dials by 20+ people, NI) and when it was given out again */
@@ -934,6 +935,7 @@ export interface LeadSummaryResponse {
   reference: LeadStatusCounts;
   personal?: LeadStatusCounts;
   new_assignment?: LeadStatusCounts;
+  reassigned?: LeadStatusCounts;
   total_active_leads: number;
   today_calls_made: number;
 }

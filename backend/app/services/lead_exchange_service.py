@@ -1,9 +1,9 @@
 """Lead Exchange and Junk leads.
 
 Exchange (only New Assignment leads):
-  * The holder has 14 hours (clock time) from getting the lead to dial it. Any dial
-    counts, NR too. If not dialed, the lead goes to someone else in the holder's team,
-    the best performer first. The new holder gets 14 hours again, and so on.
+  * The first holder has 14 hours (clock time) from getting the lead to dial it. Any
+    dial counts, NR too. If not dialed, the lead goes to someone else in the holder's
+    team, the best performer first. After that first move each new holder gets 24 hours.
   * From 7 days after the lead first arrived, it goes to anyone in the company.
   * People who already had the lead are skipped while someone new is left.
 
@@ -28,7 +28,7 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set
 
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.lead import Lead, LeadCallLog, LeadExchange
@@ -40,7 +40,8 @@ from app.services.lead_service import get_dhaka_date_and_time
 logger = logging.getLogger("uvicorn.error")
 
 NEW_ASSIGNMENT = "new_assignment"
-DIAL_WINDOW = timedelta(hours=14)
+DIAL_WINDOW = timedelta(hours=14)  # first holder (straight from the CRM)
+NEXT_DIAL_WINDOW = timedelta(hours=24)  # every holder after the lead was exchanged
 TEAM_PERIOD = timedelta(days=7)
 PERF_DAYS = 30
 MAX_PENDING = 25  # skip people already sitting on this many undialed New Assignment leads
@@ -125,6 +126,7 @@ async def _pending(db: AsyncSession, ids: Iterable[int]) -> Dict[int, int]:
                 Lead.source == NEW_ASSIGNMENT,
                 Lead.is_active.is_(True),
                 Lead.is_onboarded.is_(False),
+                Lead.junk_given_at.is_(None),
                 or_(Lead.last_called_at.is_(None), Lead.last_called_at < Lead.exchange_assigned_at),
             )
             .group_by(Lead.assigned_to_id)
@@ -139,8 +141,18 @@ def _rank(people: Sequence[User], scores: Dict[int, float], pending: Dict[int, i
 
 # ── exchange ─────────────────────────────────────────────────────────────────
 
+def dial_time_up(now: datetime, early: timedelta = timedelta(0)):
+    """SQL: the holder's time to dial is over (or ends within `early`): 14 hours for the
+    first holder, 24 hours once the lead was exchanged."""
+    first = func.coalesce(Lead.exchange_count, 0) == 0
+    return or_(
+        and_(first, Lead.exchange_assigned_at <= now - DIAL_WINDOW + early),
+        and_(~first, Lead.exchange_assigned_at <= now - NEXT_DIAL_WINDOW + early),
+    )
+
+
 async def _due_leads(db: AsyncSession, now: datetime) -> List[Lead]:
-    """New Assignment leads whose holder has not dialed them within 14 hours."""
+    """New Assignment leads whose holder has not dialed them in time (14 h, then 24 h)."""
     return list(
         (
             await db.execute(
@@ -149,8 +161,9 @@ async def _due_leads(db: AsyncSession, now: datetime) -> List[Lead]:
                     Lead.source == NEW_ASSIGNMENT,
                     Lead.is_active.is_(True),
                     Lead.is_onboarded.is_(False),
+                    Lead.junk_given_at.is_(None),  # junk given out: Reassigned box, no 14 h
                     Lead.exchange_assigned_at.is_not(None),
-                    Lead.exchange_assigned_at <= now - DIAL_WINDOW,
+                    dial_time_up(now),
                     or_(Lead.last_called_at.is_(None), Lead.last_called_at < Lead.exchange_assigned_at),
                 )
                 .order_by(Lead.exchange_assigned_at, Lead.id)
@@ -234,7 +247,7 @@ async def run_exchange(db: AsyncSession, now: Optional[datetime] = None) -> Dict
                 # everyone had it: the best performer gets another go
                 pick = _rank(pool, scores, pending)[0]
         if pick is None:
-            # nobody free; check again next run with a fresh 14 hours
+            # nobody free; the holder gets a fresh window
             lead.exchange_assigned_at = now
             result["stuck"] += 1
             continue
@@ -300,7 +313,12 @@ async def mark_junk(db: AsyncSession, now: Optional[datetime] = None) -> int:
 
 
 async def _ni_clock(db: AsyncSession) -> None:
-    """Stop the clock for leads no longer NI (or NR after the NI), onboarded or junk."""
+    """Stop the clock for leads no longer NI (or NR after the NI), onboarded or junk.
+    Also: junk leads given out have no 14-hour clock (given before that rule too)."""
+    for lead in (
+        await db.execute(select(Lead).where(Lead.junk_given_at.is_not(None), Lead.exchange_assigned_at.is_not(None)))
+    ).scalars().all():
+        lead.exchange_assigned_at = None
     for lead in (
         await db.execute(
             select(Lead).where(
@@ -463,7 +481,8 @@ async def give_junk(
         lead.delegated_at = None
         lead.delegation_notes = None
         lead.status = "fup"  # a fresh start with the new joiner
-        lead.junk_given_at = now
+        lead.junk_given_at = now  # shows in the Reassigned Lead box, not New Assignment
+        lead.exchange_assigned_at = None  # no 14-hour dial rule
         today_n[who.id] += 1
         given[who.id] += 1
     await db.flush()

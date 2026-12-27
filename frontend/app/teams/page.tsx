@@ -232,6 +232,11 @@ function SearchableStaffPicker({
   );
 }
 
+/** "C.O." or "T.L." for the person executives are added under */
+function leadLabel(u: User | null | undefined) {
+  return u && normalizeRole(u.role, u.designation) === "co" ? "C.O." : "T.L.";
+}
+
 /** Employee ID badge shown beside names in the hierarchy tree */
 function IdTag({ id }: { id: number }) {
   const v = formatEmployeeId(id);
@@ -648,6 +653,7 @@ export default function TeamHierarchyPage() {
 
   // ─── Actions: Add Executives to T.L. ────────────────────────────────────────
   const handleAssignExecutives = async () => {
+    // addExecsModal.tl is the person they report to: a T.L., or a C.O. directly (no T.L.)
     if (!addExecsModal.tl) return;
     if (selectedExecIds.length === 0) {
       alert("Please select at least one executive to assign");
@@ -664,7 +670,7 @@ export default function TeamHierarchyPage() {
           selectedExecIds.map((id) => api.employees.update(id, { role: "employee", team_id: null, reporting_manager_id: tl.id } as any))
         );
       }
-      showToast(`Assigned ${selectedExecIds.length} Executives to T.L. ${addExecsModal.tl.full_name}`);
+      showToast(`Assigned ${selectedExecIds.length} Executives to ${leadLabel(addExecsModal.tl)} ${addExecsModal.tl.full_name}`);
       setAddExecsModal({ isOpen: false, team: null, co: null, tl: null });
       setSelectedExecIds([]);
       await loadData();
@@ -1250,6 +1256,21 @@ export default function TeamHierarchyPage() {
                                     >
                                       <Plus className="w-3 h-3" />
                                       <span>Add T.L.</span>
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setAddExecsModal({ isOpen: true, team, co, tl: co });
+                                        setSelectedExecIds([]);
+                                        setExecSearchQuery("");
+                                        setExecFilterMode("unassigned");
+                                      }}
+                                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-emerald-700 hover:bg-emerald-800 text-white rounded-md shadow-2xs transition"
+                                      title="Add Executives directly under this Coordinator (no T.L.)"
+                                    >
+                                      <Plus className="w-3 h-3" />
+                                      <span>Executive</span>
                                     </button>
 
                                     <button
@@ -2067,7 +2088,7 @@ export default function TeamHierarchyPage() {
         <Modal
           isOpen={addExecsModal.isOpen}
           onClose={() => setAddExecsModal({ isOpen: false, team: null, co: null, tl: null })}
-          title={`Assign Executives under T.L. ${addExecsModal.tl?.full_name || ""}`}
+          title={`Assign Executives under ${leadLabel(addExecsModal.tl)} ${addExecsModal.tl?.full_name || ""}`}
           description={`Group: ${addExecsModal.team?.name || "None (independent team)"} • Coordinator: ${addExecsModal.co?.full_name || "Direct"}`}
           maxWidth="max-w-2xl"
         >
@@ -2123,7 +2144,7 @@ export default function TeamHierarchyPage() {
                   type="button"
                   onClick={() => {
                     const list =
-                      execFilterMode === "unassigned" ? unassignedEmployees : assignableEmployees;
+                      (execFilterMode === "unassigned" ? unassignedEmployees : assignableEmployees).filter((e) => e.id !== addExecsModal.tl?.id);
                     const filtered = list.filter(
                       (e) =>
                         !execSearchQuery ||
@@ -2147,7 +2168,7 @@ export default function TeamHierarchyPage() {
             <div className="border border-slate-200 rounded-lg p-2 max-h-72 overflow-y-auto space-y-1 bg-slate-50/50">
               {(() => {
                 const list =
-                  execFilterMode === "unassigned" ? unassignedEmployees : assignableEmployees;
+                  (execFilterMode === "unassigned" ? unassignedEmployees : assignableEmployees).filter((e) => e.id !== addExecsModal.tl?.id);
                 const filtered = list.filter(
                   (e) =>
                     !execSearchQuery ||
@@ -2207,7 +2228,7 @@ export default function TeamHierarchyPage() {
 
             <div className="flex items-center justify-between pt-3 border-t border-slate-100">
               <span className="text-xs text-slate-500">
-                They will report directly to T.L. <strong>{addExecsModal.tl?.full_name}</strong>.
+                They will report directly to {leadLabel(addExecsModal.tl)} <strong>{addExecsModal.tl?.full_name}</strong>.
               </span>
               <div className="flex items-center gap-2">
                 <Button

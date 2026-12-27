@@ -63,7 +63,7 @@ export function CustomerPicker({
     inSource ? inSource[k] : Object.values(counts).reduce((t, c) => t + c[k], 0);
 
   return (
-    <div className="space-y-3">
+    <div className="min-w-0 space-y-3">
       {/* Category */}
       <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 scrollbar-none">
         {[{ key: "all", label: "All" }, ...MEETING_SOURCES].map((s) => {
@@ -140,7 +140,7 @@ export function CustomerPicker({
       ) : (
         <ul className={cn("grid grid-cols-1 gap-2 md:grid-cols-2", loading && "opacity-60")}>
           {data?.items.map((c) => (
-            <li key={c.id} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-2.5">
+            <li key={c.id} className="flex min-w-0 items-center gap-2 rounded-xl border border-slate-200 bg-white p-2.5">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5">
                   <span className="truncate text-sm font-bold text-slate-900">{c.name}</span>

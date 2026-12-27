@@ -83,7 +83,7 @@ export function CommitmentsView({
       </div>
 
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 scrollbar-none">
+        <div className="-mx-1 flex min-w-0 gap-1.5 overflow-x-auto px-1 pb-1 scrollbar-none">
           {FILTERS.map((f) => {
             const on = filter === f.key;
             return (
@@ -122,11 +122,11 @@ export function CommitmentsView({
       ) : shown.length === 0 ? (
         <div className="rounded-2xl border-2 border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">No promises here.</div>
       ) : (
-        <ul className={cn("grid gap-2 md:grid-cols-2", loading && "opacity-60")}>
+        <ul className={cn("grid grid-cols-1 gap-2 md:grid-cols-2", loading && "opacity-60")}>
           {shown.map((i) => {
             const st = STATUS[i.status];
             return (
-              <li key={i.id} id={`commit-${i.id}`} className={cn("rounded-2xl border bg-white p-3", i.status === "overdue" ? "border-rose-200" : "border-slate-200")}>
+              <li key={i.id} id={`commit-${i.id}`} className={cn("min-w-0 rounded-2xl border bg-white p-3", i.status === "overdue" ? "border-rose-200" : "border-slate-200")}>
                 <div className="flex items-start gap-2">
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-bold text-slate-900">{i.customer_name || "Customer not named"}</div>

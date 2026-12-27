@@ -286,9 +286,9 @@ function SalesContent() {
             Select an employee above to see their sales and collection.
           </div>
         ) : customerTab ? (
-          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_420px]">
+          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_420px]">
             {/* customers (hidden on phones while a form is open) */}
-            <div className={cn("space-y-3", customer && "hidden lg:block")}>
+            <div className={cn("min-w-0 space-y-3", customer && "hidden lg:block")}>
               <button
                 type="button"
                 onClick={() => pick({ name: "", phone: "" })}
@@ -307,7 +307,7 @@ function SalesContent() {
             </div>
 
             {/* the form, or the day's entries while none is open */}
-            <div ref={formRef} className="scroll-mt-20 space-y-3 lg:sticky lg:top-20">
+            <div ref={formRef} className="min-w-0 scroll-mt-20 space-y-3 lg:sticky lg:top-20">
               {customer ? (
                 <SaleEntryForm
                   key={formKey}

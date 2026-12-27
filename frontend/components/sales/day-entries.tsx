@@ -71,12 +71,12 @@ export function DayEntries({
   return (
     <div className="space-y-2">
       {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">{error}</p>}
-      <ul className={cn("grid gap-2", !compact && "md:grid-cols-2")}>
+      <ul className={cn("grid grid-cols-1 gap-2", !compact && "md:grid-cols-2")}>
         {groups.map((g) => {
           const got = g.items.filter((e) => !isCommit(e.category)).reduce((t, e) => t + e.amount, 0);
           const due = g.items.filter((e) => isCommit(e.category)).reduce((t, e) => t + e.amount, 0);
           return (
-            <li key={g.items[0].id} className="rounded-2xl border border-slate-200 bg-white">
+            <li key={g.items[0].id} className="min-w-0 rounded-2xl border border-slate-200 bg-white">
               <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2">
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-bold text-slate-900">{g.name}</div>

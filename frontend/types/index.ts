@@ -345,6 +345,8 @@ export interface QuickEntryLine {
   amount: number;
   expected_payment_date?: string | null;
   payment_method?: string | null;
+  /** commitments only: how sure the customer is (10-100) */
+  commitment_percentage?: number | null;
 }
 
 export interface QuickEntryPayload {

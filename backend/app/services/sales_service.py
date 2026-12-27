@@ -178,6 +178,7 @@ class SalesService:
                         reference=(data.reference or "").strip() or None,
                         notes=(data.notes or "").strip() or None,
                         expected_payment_date=line.expected_payment_date if line.category in COMMITMENT_CATEGORIES else None,
+                        commitment_percentage=line.commitment_percentage if line.category in COMMITMENT_CATEGORIES else None,
                     )
                 )
             )

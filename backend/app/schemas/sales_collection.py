@@ -70,6 +70,7 @@ class QuickEntryLine(BaseModel):
     amount: Decimal = Field(..., decimal_places=2, gt=Decimal("0"))
     expected_payment_date: Optional[date] = None
     payment_method: Optional[str] = Field(None, max_length=50)
+    commitment_percentage: Optional[int] = Field(None, ge=1, le=100)
 
     @field_validator("amount", mode="before")
     @classmethod

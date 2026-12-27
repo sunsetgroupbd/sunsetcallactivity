@@ -40,7 +40,7 @@ async def test_emi_for_onboarded_customer_goes_into_that_days_report(client: Asy
         "lead_id": lead.id,
         "lines": [
             {"category": "emi_collection", "amount": 15000, "payment_method": "bkash"},
-            {"category": "emi_commit_payment_1", "amount": 15000, "expected_payment_date": (_today() + timedelta(days=27)).isoformat()},
+            {"category": "emi_commit_payment_1", "amount": 15000, "expected_payment_date": (_today() + timedelta(days=27)).isoformat(), "commitment_percentage": 80},
         ],
     }
     r = await client.post(URL, json=body, headers=h)
@@ -50,6 +50,7 @@ async def test_emi_for_onboarded_customer_goes_into_that_days_report(client: Asy
     assert [e["category"] for e in out["entries"]] == ["emi_collection", "emi_commit_payment_1"]
     assert all(e["lead_id"] == lead.id and e["customer_name"] == "Rahim Uddin" for e in out["entries"])
     assert out["entries"][0]["payment_method"] == "bkash" and out["entries"][1]["payment_method"] is None
+    assert out["entries"][1]["commitment_percentage"] == 80 and out["entries"][0]["commitment_percentage"] is None
 
     report = await db.get(DailyActivityReport, out["report_id"])
     assert report.employee_id == employee_user.id and report.report_date == day

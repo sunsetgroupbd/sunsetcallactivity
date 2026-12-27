@@ -67,12 +67,12 @@ export function EntryEditForm({
       <div className="grid grid-cols-2 gap-2">
         <label className="block min-w-0">
           <span className={labelCls}>Amount</span>
-          <input type="number" inputMode="decimal" min="0" value={amount} onChange={(e) => setAmount(e.target.value)} className={cn(fieldCls, "tabular-nums")} />
+          <input type="number" inputMode="decimal" min="0" value={amount} onChange={(e) => setAmount(e.target.value)} className={cn(fieldCls, "min-w-0 tabular-nums")} />
         </label>
         {commit ? (
           <label className="block min-w-0">
             <span className={labelCls}>Will pay on</span>
-            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={fieldCls} />
+            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={cn(fieldCls, "min-w-0")} />
           </label>
         ) : (
           <label className="block min-w-0">
@@ -95,8 +95,8 @@ export function EntryEditForm({
           <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. cheque not cleared, customer away" className={cn(fieldCls, "border-rose-300")} />
         </label>
       )}
-      <div className={cn("grid gap-2", commit ? "grid-cols-[auto_1fr_1fr]" : "grid-cols-2")}>
-        {commit && <PercentSelect value={pct} onChange={setPct} className="w-28" />}
+      <div className={cn("grid gap-2", commit ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2")}>
+        {commit && <PercentSelect value={pct} onChange={setPct} />}
         <input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Reference" className={cn(fieldCls, "min-w-0")} />
         <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Note" className={cn(fieldCls, "min-w-0")} />
       </div>

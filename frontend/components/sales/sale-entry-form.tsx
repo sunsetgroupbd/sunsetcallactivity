@@ -364,41 +364,45 @@ export function SaleEntryForm({
             <p className="text-[11px] text-slate-500">{mode === "emi" ? "The next EMI promise, if any." : "Money still to come for the sale or TB, with the date."}</p>
           ) : (
             commits.map((c) => (
-              <div key={c.key} className="space-y-1.5 rounded-xl border border-amber-200 bg-amber-50/50 p-2">
-                <div className="flex gap-1.5">
-                  {commitKinds.length > 1 ? (
-                    <select value={c.kind} onChange={(e) => setCommit(c.key, { kind: e.target.value as Kind })} className={cn(fieldCls, "w-28 shrink-0 px-2 text-xs font-bold")}>
-                      {commitKinds.map((k) => (
-                        <option key={k} value={k} disabled={k !== c.kind && commits.filter((x) => x.kind === k).length >= MAX_COMMITS}>
-                          {KIND_LABEL[k]}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <span className="flex w-12 shrink-0 items-center text-xs font-bold text-slate-700">EMI</span>
-                  )}
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    value={c.amount}
-                    onChange={(e) => setCommit(c.key, { amount: e.target.value })}
-                    placeholder="৳ amount"
-                    className={cn(fieldCls, "min-w-0 px-2 tabular-nums")}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setCommits((cs) => cs.filter((x) => x.key !== c.key))}
-                    className="flex h-10 w-8 shrink-0 items-center justify-center text-slate-400 hover:text-rose-600 cursor-pointer"
-                    title="Remove"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
-                <div className="grid grid-cols-[1fr_auto] gap-1.5 pr-9">
-                  <input type="date" value={c.date} min={date} onChange={(e) => setCommit(c.key, { date: e.target.value })} className={cn(fieldCls, "min-w-0 px-2 text-xs")} />
-                  <PercentSelect value={c.pct} onChange={(pct) => setCommit(c.key, { pct })} className="w-28" />
-                </div>
+              /* one grid: kind | amount | remove, then date | sure % (columns can shrink, nothing spills out) */
+              <div key={c.key} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2rem] items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50/50 p-2">
+                {commitKinds.length > 1 ? (
+                  <select value={c.kind} onChange={(e) => setCommit(c.key, { kind: e.target.value as Kind })} className={cn(fieldCls, "min-w-0 px-2 text-xs font-bold")}>
+                    {commitKinds.map((k) => (
+                      <option key={k} value={k} disabled={k !== c.kind && commits.filter((x) => x.kind === k).length >= MAX_COMMITS}>
+                        {KIND_LABEL[k]}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="px-1 text-xs font-bold text-slate-700">EMI promise</span>
+                )}
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  value={c.amount}
+                  onChange={(e) => setCommit(c.key, { amount: e.target.value })}
+                  placeholder="৳ amount"
+                  className={cn(fieldCls, "min-w-0 px-2 tabular-nums")}
+                />
+                <button
+                  type="button"
+                  onClick={() => setCommits((cs) => cs.filter((x) => x.key !== c.key))}
+                  className="flex h-10 w-8 items-center justify-center text-slate-400 hover:text-rose-600 cursor-pointer"
+                  title="Remove"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+                <input
+                  type="date"
+                  value={c.date}
+                  min={date}
+                  onChange={(e) => setCommit(c.key, { date: e.target.value })}
+                  aria-label="Will pay on"
+                  className={cn(fieldCls, "min-w-0 px-2 text-xs")}
+                />
+                <PercentSelect value={c.pct} onChange={(pct) => setCommit(c.key, { pct })} />
               </div>
             ))
           )}

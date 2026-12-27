@@ -8,7 +8,7 @@ export const MAX_COMMITS = 3;
 export const PERCENTS = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 
 export const fieldCls =
-  "h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 disabled:bg-slate-50";
+  "h-10 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 disabled:bg-slate-50";
 export const labelCls = "mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-600";
 
 export function shiftDay(d: string, n: number): string {
@@ -61,7 +61,7 @@ export function PctBadge({ pct }: { pct?: number | null }) {
 
 export function PercentSelect({ value, onChange, className }: { value: string; onChange: (v: string) => void; className?: string }) {
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)} className={cn(fieldCls, "px-2 text-xs", className)} title="How sure the customer is">
+    <select value={value} onChange={(e) => onChange(e.target.value)} className={cn(fieldCls, "min-w-0 px-2 text-xs", className)} title="How sure the customer is">
       <option value="">Sure %</option>
       {PERCENTS.map((p) => (
         <option key={p} value={p}>

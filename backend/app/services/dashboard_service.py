@@ -72,6 +72,20 @@ def is_near_shift_end(time_str: Optional[str]) -> bool:
     return mins is not None and mins >= 990
 
 
+def meeting_count_kind(activity_type: Optional[str]) -> Optional[str]:
+    """"outdoor" / "indoor" for a meeting row that counts meetings, None otherwise.
+    Time rows (outdoor_time_minutes, indoor_cx_time_minutes, ...) hold minutes, not
+    meetings, so they never count."""
+    act = (activity_type or "").lower()
+    if any(w in act for w in ("time", "minute", "duration")):
+        return None
+    if "outdoor" in act or "visit" in act:
+        return "outdoor"
+    if "indoor" in act or "cx" in act:
+        return "indoor"
+    return None
+
+
 class DashboardService:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
@@ -319,9 +333,10 @@ class DashboardService:
             s_sum = (me.slot_10am_1pm or 0) + (me.slot_2pm_5pm or 0) + (me.slot_5pm_6pm or 0)
             val = me.total_count if me.total_count is not None else s_sum
             act_lower = (me.activity_type or "").lower()
-            if "outdoor_visit" in act_lower or "outdoor visit" in act_lower or ("outdoor" in act_lower and "time" not in act_lower and "minute" not in act_lower):
+            kind = meeting_count_kind(me.activity_type)
+            if kind == "outdoor":
                 total_outdoor_visits += val
-            elif "indoor_cx" in act_lower or "indoor cx" in act_lower or "cx" in act_lower or ("indoor" in act_lower and "time" not in act_lower and "minute" not in act_lower):
+            elif kind == "indoor":
                 total_indoor_cx += val
 
             dur = me.total_duration_minutes if me.total_duration_minutes is not None else s_sum
@@ -613,11 +628,12 @@ class DashboardService:
                 s_sum = (me.slot_10am_1pm or 0) + (me.slot_2pm_5pm or 0) + (me.slot_5pm_6pm or 0)
                 val = me.total_count if me.total_count is not None else s_sum
                 act_lower = (me.activity_type or "").lower()
-                if "outdoor_visit" in act_lower or "outdoor visit" in act_lower or "visit" in act_lower:
+                kind = meeting_count_kind(me.activity_type)
+                if kind == "outdoor":
                     total_outdoor_visits += val
                     if val > 0:
                         days_with_outdoor.add(report.report_date)
-                elif "indoor_cx" in act_lower or "indoor cx" in act_lower or "cx" in act_lower:
+                elif kind == "indoor":
                     total_indoor_cx += val
                     if val > 0:
                         days_with_indoor.add(report.report_date)
@@ -655,10 +671,10 @@ class DashboardService:
             for me in report.meeting_entries:
                 s_sum = (me.slot_10am_1pm or 0) + (me.slot_2pm_5pm or 0) + (me.slot_5pm_6pm or 0)
                 val = me.total_count if me.total_count is not None else s_sum
-                act_lower = (me.activity_type or "").lower()
-                if "outdoor_visit" in act_lower or "outdoor visit" in act_lower or "visit" in act_lower:
+                kind = meeting_count_kind(me.activity_type)
+                if kind == "outdoor":
                     rep_outdoor += val
-                elif "indoor_cx" in act_lower or "indoor cx" in act_lower or "cx" in act_lower:
+                elif kind == "indoor":
                     rep_indoor += val
 
             if rep_dialed < 150:

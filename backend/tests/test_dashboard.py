@@ -93,3 +93,39 @@ async def test_connection_rate_none_when_no_dialed(client: AsyncClient, employee
     # Either no report or total_dialed=0 → connection_rate_pct is None or absent
     rate = body.get("connection_rate_pct")
     assert rate is None or rate == "0"
+
+
+@pytest.mark.asyncio
+async def test_meeting_minutes_are_not_counted_as_meetings(db, employee_user):
+    """One 30-minute indoor meeting: credit for 1 meeting, not 30 (indoor_cx_time_minutes holds minutes)."""
+    from datetime import date
+
+    from app.models.meeting_activity import MeetingActivityEntry
+    from app.models.outdoor_visit import OutdoorVisitLog
+    from app.models.report import DailyActivityReport
+    from app.services.dashboard_service import DashboardService, meeting_count_kind
+
+    assert meeting_count_kind("indoor_cx_count") == "indoor"
+    assert meeting_count_kind("indoor_cx_time_minutes") is None
+    assert meeting_count_kind("outdoor_visit_count") == "outdoor"
+    assert meeting_count_kind("outdoor_time_minutes") is None
+    assert meeting_count_kind("Indoor CX") == "indoor" and meeting_count_kind("Outdoor Visit") == "outdoor"
+
+    day = date(2026, 12, 27)
+    report = DailyActivityReport(employee_id=employee_user.id, report_date=day)
+    db.add(report)
+    await db.flush()
+    db.add_all([
+        MeetingActivityEntry(report_id=report.id, activity_type="indoor_cx_count", total_count=1),
+        MeetingActivityEntry(report_id=report.id, activity_type="indoor_cx_time_minutes", total_count=30,
+                             total_duration_minutes=30),
+        OutdoorVisitLog(employee_id=employee_user.id, visit_date=day, visit_type="indoor", status="completed",
+                        departure_time="12:15 PM", return_time="12:45 PM", duration_minutes=30),
+    ])
+    await db.flush()
+
+    board = await DashboardService(db).get_performance_leaderboard(day, day, employee_user.id)
+    row = next(r for r in board.rankings if r.employee_id == employee_user.id)
+    assert row.indoor_cx_count == 1
+    assert row.call_reduction == 30  # default indoor credit, once
+    assert row.dialed_target == row.base_dialed_target - 30

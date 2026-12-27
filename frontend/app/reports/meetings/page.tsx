@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Building, Download, MapPin, RefreshCw, Search, X } from "lucide-react";
+import { Building, Download, MapPin, Printer, RefreshCw, Search, X } from "lucide-react";
 import { DashboardLayout } from "@/components/layout/dashboard-layout";
 import { Skeleton } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
@@ -9,6 +9,7 @@ import { useAuth } from "@/lib/auth-context";
 import { cn, formatReadableDate, getDhakaToday } from "@/lib/utils";
 import { PURPOSE_LABEL, SOURCE_LABEL, TYPE_META, durationLabel } from "@/components/meetings/meeting-options";
 import { TrackerEmployeeSelect, useTrackerEmployees } from "@/components/reports/tracker-employee-select";
+import { MeetingPrint, type MeetingPrintJob } from "@/components/reports/meeting-print";
 import type { MeetingDetail, MeetingReportResponse, MeetingTotals } from "@/types/meeting-report";
 
 const TITLE = "Meeting Report";
@@ -189,6 +190,8 @@ export default function MeetingReportPage() {
   const [search, setSearch] = useState("");
   const [employeeId, setEmployeeId] = useState("");
   const [filter, setFilter] = useState<DetailFilter>("all");
+  const [printJob, setPrintJob] = useState<MeetingPrintJob | null>(null);
+  const endPrint = useCallback(() => setPrintJob(null), []);
   const employees = useTrackerEmployees();
   const selectedName = employeeId ? employees.find((e) => String(e.id) === employeeId)?.name ?? `ID ${employeeId}` : null;
 
@@ -271,6 +274,21 @@ export default function MeetingReportPage() {
     );
   };
 
+  // Prints everything in the period (all types, cancelled too), whatever list filter is on
+  const print = () => {
+    if (!data) return;
+    setPrintJob({
+      id: Date.now(),
+      from,
+      to,
+      who: selectedName ?? "All executives",
+      totals: data.totals,
+      rows: employeeId ? null : data.rows,
+      meetings: data.meetings,
+      truncated: data.meetings_truncated,
+    });
+  };
+
   if (!authLoading && !allowed) {
     return (
       <DashboardLayout title={TITLE} subtitle={SUBTITLE}>
@@ -283,6 +301,7 @@ export default function MeetingReportPage() {
 
   return (
     <DashboardLayout title={TITLE} subtitle={SUBTITLE}>
+      {printJob && <MeetingPrint key={printJob.id} job={printJob} onDone={endPrint} />}
       <div className="space-y-4">
         {/* ── Period ─────────────────────────────────────────────────────── */}
         <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-3">
@@ -310,6 +329,15 @@ export default function MeetingReportPage() {
               <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
             </button>
             <div className="flex-1" />
+            <button
+              type="button"
+              onClick={print}
+              disabled={!data || loading}
+              className="flex h-9 items-center gap-1 rounded-md border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 disabled:opacity-40 cursor-pointer"
+              title="Print: overview, by executive and every meeting"
+            >
+              <Printer className="h-3.5 w-3.5" /> Print
+            </button>
             <button type="button" onClick={exportSummary} disabled={!data?.rows.length} className="flex h-9 items-center gap-1 rounded-md bg-slate-900 px-3 text-xs font-bold text-white disabled:opacity-40 cursor-pointer">
               <Download className="h-3.5 w-3.5" /> Summary CSV
             </button>

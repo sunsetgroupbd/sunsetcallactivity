@@ -32,6 +32,7 @@ import {
   ChevronsUpDown,
 } from "lucide-react";
 
+import { HierarchyImportExport } from "@/components/teams/hierarchy-io";
 import { DashboardLayout } from "@/components/layout/dashboard-layout";
 import { Button, Badge, Card, CardContent, Modal, Skeleton } from "@/components/ui";
 import { useAuth } from "@/lib/auth-context";
@@ -228,6 +229,17 @@ function SearchableStaffPicker({
         )}
       </div>
     </div>
+  );
+}
+
+/** Employee ID badge shown beside names in the hierarchy tree */
+function IdTag({ id }: { id: number }) {
+  const v = formatEmployeeId(id);
+  if (!v) return null;
+  return (
+    <span className="shrink-0 rounded bg-slate-100 px-1 font-mono text-[9.5px] font-semibold text-slate-600" title="Employee ID">
+      #{v}
+    </span>
   );
 }
 
@@ -435,11 +447,24 @@ export default function TeamHierarchyPage() {
     return teams.filter((t) => t.id === teamIdNum);
   }, [teams, selectedTeamFilter]);
 
-  const unassignedEmployees = useMemo(() => {
-    return employees.filter((emp) => {
+  // No group: a T.L. / C.O. with their people is an independent team; the rest is unassigned
+  const { independentHeads, independentUnder, unassignedEmployees } = useMemo(() => {
+    const noGroup = employees.filter((emp) => {
       const role = normalizeRole(emp.role, emp.designation);
       return !emp.team_id && role !== "admin" && role !== "sub_admin";
     });
+    const managers = noGroup.filter((e) => ["co", "tl"].includes(normalizeRole(e.role, e.designation)));
+    const managerIds = new Set(managers.map((m) => m.id));
+    const coIds = new Set(managers.filter((m) => normalizeRole(m.role, m.designation) === "co").map((m) => m.id));
+    const under = (id: number) => noGroup.filter((e) => e.reporting_manager_id === id);
+    return {
+      // top of each independent team (a T.L. under a no-group C.O. shows inside that C.O.)
+      independentHeads: managers.filter((m) => !(m.reporting_manager_id && coIds.has(m.reporting_manager_id))),
+      independentUnder: under,
+      unassignedEmployees: noGroup.filter(
+        (e) => !managerIds.has(e.id) && !(e.reporting_manager_id && managerIds.has(e.reporting_manager_id))
+      ),
+    };
   }, [employees]);
 
   // Available staff for promoting/assigning (excluding admins)
@@ -623,19 +648,22 @@ export default function TeamHierarchyPage() {
 
   // ─── Actions: Add Executives to T.L. ────────────────────────────────────────
   const handleAssignExecutives = async () => {
-    if (!addExecsModal.team || !addExecsModal.tl) return;
+    if (!addExecsModal.tl) return;
     if (selectedExecIds.length === 0) {
       alert("Please select at least one executive to assign");
       return;
     }
     setExecSubmitting(true);
     try {
-      await api.teams.bulkAssign(
-        addExecsModal.team.id,
-        selectedExecIds,
-        "employee",
-        addExecsModal.tl.id
-      );
+      const tl = addExecsModal.tl;
+      if (addExecsModal.team) {
+        await api.teams.bulkAssign(addExecsModal.team.id, selectedExecIds, "employee", tl.id);
+      } else {
+        // independent team: no group, just under the T.L.
+        await Promise.all(
+          selectedExecIds.map((id) => api.employees.update(id, { role: "employee", team_id: null, reporting_manager_id: tl.id } as any))
+        );
+      }
       showToast(`Assigned ${selectedExecIds.length} Executives to T.L. ${addExecsModal.tl.full_name}`);
       setAddExecsModal({ isOpen: false, team: null, co: null, tl: null });
       setSelectedExecIds([]);
@@ -655,6 +683,20 @@ export default function TeamHierarchyPage() {
     setTargetManagerId(emp.reporting_manager_id || "");
     setMoveModal({ isOpen: true, employee: emp });
   };
+
+  // /teams?move=<id> (from "Assign Team" on the Employees page): open the Move modal for that person once
+  const [moveFromLink, setMoveFromLink] = useState<number | null>(() => {
+    if (typeof window === "undefined") return null;
+    const v = Number(new URLSearchParams(window.location.search).get("move"));
+    return Number.isFinite(v) && v > 0 ? v : null;
+  });
+  useEffect(() => {
+    if (!moveFromLink || employees.length === 0) return;
+    const emp = employees.find((u) => u.id === moveFromLink);
+    setMoveFromLink(null);
+    window.history.replaceState(null, "", "/teams");
+    if (emp) openMoveModal(emp);
+  }, [moveFromLink, employees]);
 
   const handleSaveMove = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -846,6 +888,8 @@ export default function TeamHierarchyPage() {
           </div>
         </div>
 
+        <HierarchyImportExport onApplied={loadData} />
+
         {/* Hierarchy Stats Overview Bar */}
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-3">
           <div className="bg-white p-3 rounded-xl border border-slate-200 flex items-center justify-between">
@@ -895,7 +939,7 @@ export default function TeamHierarchyPage() {
           >
             <div>
               <p className="text-[10px] uppercase font-bold text-rose-600">Unassigned Staff</p>
-              <p className="text-xl font-bold text-rose-700 mt-0.5">{stats.totalUnassigned}</p>
+              <p className="text-xl font-bold text-rose-700 mt-0.5">{unassignedEmployees.length}</p>
             </div>
             <div className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center">
               <AlertTriangle className="w-4 h-4" />
@@ -937,7 +981,7 @@ export default function TeamHierarchyPage() {
                   {t.name}
                 </option>
               ))}
-              <option value="unassigned">Unassigned Staff ({stats.totalUnassigned})</option>
+              <option value="unassigned">Unassigned Staff ({unassignedEmployees.length})</option>
             </select>
           </div>
 
@@ -991,6 +1035,14 @@ export default function TeamHierarchyPage() {
               const cos = teamMembers.filter((e) => normalizeRole(e.role, e.designation) === "co");
               const tls = teamMembers.filter((e) => normalizeRole(e.role, e.designation) === "tl");
               const execs = teamMembers.filter((e) => normalizeRole(e.role, e.designation) === "employee");
+              // members with no C.O. above them: still part of the team (reports list them under the team)
+              const coIds = new Set(cos.map((c) => c.id));
+              const tlIds = new Set(tls.map((t) => t.id));
+              const tlsNoCo = tls.filter((tl) => !tl.reporting_manager_id || !coIds.has(tl.reporting_manager_id));
+              const execsDirect = execs.filter(
+                (ex) => !ex.reporting_manager_id || (!coIds.has(ex.reporting_manager_id) && !tlIds.has(ex.reporting_manager_id))
+              );
+              const hasNoCoMembers = tlsNoCo.length > 0 || execsDirect.length > 0;
 
               // Filter by search query if any
               const query = searchQuery.trim().toLowerCase();
@@ -1094,6 +1146,11 @@ export default function TeamHierarchyPage() {
                           <p className="text-xs text-slate-500 font-medium">
                             No Coordinators (C.O.) assigned to {team.name} yet.
                           </p>
+                          {hasNoCoMembers && (
+                            <p className="text-[11px] text-slate-400 mt-1">
+                              That is fine: the members below work straight under the team, and reports show them under {team.name}.
+                            </p>
+                          )}
                           <div className="flex items-center justify-center gap-2 mt-3 flex-wrap">
                             <button
                               type="button"
@@ -1162,9 +1219,7 @@ export default function TeamHierarchyPage() {
                                         <span className="text-[10px] text-slate-500 font-mono">
                                           @{co.username}
                                         </span>
-                                        <span className="text-[10px] text-slate-400">
-                                          {formatEmployeeId(co.id)}
-                                        </span>
+                                        <IdTag id={co.id} />
                                         {co.phone && (
                                           <a
                                             href={`tel:${co.phone}`}
@@ -1276,6 +1331,7 @@ export default function TeamHierarchyPage() {
                                                     <span className="text-xs font-bold text-slate-900">
                                                       {tl.full_name}
                                                     </span>
+                                                    <IdTag id={tl.id} />
                                                     <span className="text-[10px] text-slate-500 font-mono">
                                                       @{tl.username}
                                                     </span>
@@ -1350,6 +1406,7 @@ export default function TeamHierarchyPage() {
                                                             <span className="text-xs font-semibold text-slate-800 truncate">
                                                               {ex.full_name}
                                                             </span>
+                                                            <IdTag id={ex.id} />
                                                             <span className="text-[9.5px] text-slate-400 font-mono truncate">
                                                               @{ex.username}
                                                             </span>
@@ -1399,7 +1456,7 @@ export default function TeamHierarchyPage() {
                                               key={ex.id}
                                               className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-slate-200 text-xs text-slate-700 shadow-2xs"
                                             >
-                                              <span className="font-medium">{ex.full_name}</span>
+                                              <span className="font-medium">{ex.full_name}</span> <IdTag id={ex.id} />
                                               <button
                                                 type="button"
                                                 onClick={() => openMoveModal(ex)}
@@ -1428,11 +1485,215 @@ export default function TeamHierarchyPage() {
                           })}
                         </div>
                       )}
+
+                      {/* ── Members without a C.O.: T.L.s straight under the team, and direct executives ── */}
+                      {hasNoCoMembers && (
+                        <div className="rounded-xl border border-dashed border-indigo-200 bg-white p-3 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[10.5px] font-bold uppercase tracking-wider text-indigo-700">
+                              Under {team.name} directly (no C.O.)
+                            </span>
+                            <span className="text-[10.5px] text-slate-400">
+                              {tlsNoCo.length} T.L. • {execsDirect.length + tlsNoCo.reduce((t, tl) => t + execs.filter((ex) => ex.reporting_manager_id === tl.id).length, 0)} Executives
+                            </span>
+                          </div>
+
+                          {tlsNoCo.map((tl) => {
+                            const execsUnderTl = execs.filter((ex) => ex.reporting_manager_id === tl.id);
+                            return (
+                              <div key={tl.id} className="rounded-lg border border-amber-200/90 bg-amber-50/30 p-2.5 space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300">T.L.</span>
+                                    <span className="text-xs font-bold text-slate-900">{tl.full_name}</span> <IdTag id={tl.id} />
+                                    <span className="text-[10px] text-slate-500 font-mono">@{tl.username}</span>
+                                    <span className="text-[10px] font-medium text-amber-800 bg-amber-100/70 px-1.5 rounded-full">{execsUnderTl.length} Executives</span>
+                                  </div>
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setAddExecsModal({ isOpen: true, team, co: null, tl });
+                                        setSelectedExecIds([]);
+                                        setExecSearchQuery("");
+                                        setExecFilterMode("unassigned");
+                                      }}
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-semibold bg-emerald-700 hover:bg-emerald-800 text-white rounded transition"
+                                    >
+                                      <Plus className="w-2.5 h-2.5" />
+                                      <span>Add Executive</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => openMoveModal(tl)}
+                                      className="p-1 text-slate-400 hover:text-slate-700 rounded"
+                                      title="Put under a C.O."
+                                    >
+                                      <ArrowRightLeft className="w-3 h-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleUnassignStaff(tl, "T.L.")}
+                                      className="p-1 text-slate-400 hover:text-rose-600 rounded"
+                                      title="Unassign"
+                                    >
+                                      <X className="w-3 h-3" />
+                                    </button>
+                                  </div>
+                                </div>
+                                {execsUnderTl.length > 0 && (
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {execsUnderTl.map((ex) => (
+                                <span
+                                  key={ex.id}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-slate-200 text-xs text-slate-700 shadow-2xs"
+                                >
+                                  <span className="font-medium">{ex.full_name}</span> <IdTag id={ex.id} />
+                                  <button
+                                    type="button"
+                                    onClick={() => openMoveModal(ex)}
+                                    className="text-slate-400 hover:text-slate-700 ml-0.5"
+                                    title="Move: pick a C.O. or T.L."
+                                  >
+                                    <ArrowRightLeft className="w-2.5 h-2.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleUnassignStaff(ex, "Executive")}
+                                    className="text-slate-400 hover:text-rose-600"
+                                    title="Unassign"
+                                  >
+                                    <X className="w-2.5 h-2.5" />
+                                  </button>
+                                </span>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+
+                          {execsDirect.length > 0 && (
+                            <div className="space-y-1.5">
+                              <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                                Direct Executives ({execsDirect.length})
+                              </span>
+                              <div className="flex flex-wrap gap-1.5">
+                                {execsDirect.map((ex) => (
+                                  <span
+                                  key={ex.id}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-slate-200 text-xs text-slate-700 shadow-2xs"
+                                >
+                                  <span className="font-medium">{ex.full_name}</span> <IdTag id={ex.id} />
+                                  <button
+                                    type="button"
+                                    onClick={() => openMoveModal(ex)}
+                                    className="text-slate-400 hover:text-slate-700 ml-0.5"
+                                    title="Move: pick a C.O. or T.L."
+                                  >
+                                    <ArrowRightLeft className="w-2.5 h-2.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleUnassignStaff(ex, "Executive")}
+                                    className="text-slate-400 hover:text-rose-600"
+                                    title="Unassign"
+                                  >
+                                    <X className="w-2.5 h-2.5" />
+                                  </button>
+                                </span>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
               );
             })}
+
+            {/* Independent Teams: no group, a T.L. / C.O. with their people */}
+            {(selectedTeamFilter === "all" || selectedTeamFilter === "unassigned") && independentHeads.length > 0 && (
+              <div className="bg-white rounded-xl border border-indigo-200 p-4 shadow-2xs space-y-3">
+                <div className="border-b border-indigo-100 pb-2">
+                  <h3 className="text-sm font-bold text-slate-900">Independent Teams (no group) ({independentHeads.length})</h3>
+                  <p className="text-[11px] text-slate-500">
+                    Teams not under any group. Reports show them as &quot;Independent Teams&quot;. Use ⇄ to put one into a group.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  {independentHeads.map((head) => {
+                    const headRole = normalizeRole(head.role, head.designation);
+                    const people = independentUnder(head.id);
+                    const subTls = people.filter((p) => normalizeRole(p.role, p.designation) === "tl");
+                    const direct = people.filter((p) => normalizeRole(p.role, p.designation) !== "tl");
+                    const block = (lead: User, execsOf: User[]) => (
+                      <div className="flex flex-wrap gap-1.5">
+                        {execsOf.map((ex) => (
+                          <span
+                          key={ex.id}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-slate-200 text-xs text-slate-700 shadow-2xs"
+                        >
+                          <span className="font-medium">{ex.full_name}</span> <IdTag id={ex.id} />
+                          <button type="button" onClick={() => openMoveModal(ex)} className="text-slate-400 hover:text-slate-700 ml-0.5" title="Move">
+                            <ArrowRightLeft className="w-2.5 h-2.5" />
+                          </button>
+                          <button type="button" onClick={() => handleUnassignStaff(ex, "Executive")} className="text-slate-400 hover:text-rose-600" title="Unassign">
+                            <X className="w-2.5 h-2.5" />
+                          </button>
+                        </span>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAddExecsModal({ isOpen: true, team: null, co: headRole === "co" ? head : null, tl: lead });
+                            setSelectedExecIds([]);
+                            setExecSearchQuery("");
+                            setExecFilterMode("unassigned");
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-semibold bg-emerald-700 hover:bg-emerald-800 text-white rounded transition"
+                        >
+                          <Plus className="w-2.5 h-2.5" />
+                          Add Executive
+                        </button>
+                      </div>
+                    );
+                    return (
+                      <div key={head.id} className="rounded-lg border border-slate-200 bg-slate-50/40 p-3 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                            <span className={cn("text-[9.5px] font-bold px-1.5 py-0.5 rounded border", headRole === "co" ? "bg-sky-100 text-sky-900 border-sky-300" : "bg-amber-100 text-amber-900 border-amber-300")}>
+                              {headRole === "co" ? "C.O." : "T.L."}
+                            </span>
+                            <span className="text-xs font-bold text-slate-900">{head.full_name}</span> <IdTag id={head.id} />
+                            <span className="text-[10px] text-slate-500 font-mono">@{head.username}</span>
+                          </div>
+                          <button type="button" onClick={() => openMoveModal(head)} className="p-1 text-slate-400 hover:text-slate-700 rounded" title="Put this team into a group">
+                            <ArrowRightLeft className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        {subTls.map((tl) => (
+                          <div key={tl.id} className="rounded-md border border-amber-200 bg-amber-50/40 p-2 space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-bold text-slate-800">
+                                T.L. {tl.full_name} <IdTag id={tl.id} /> <span className="font-mono font-normal text-slate-500">@{tl.username}</span>
+                              </span>
+                              <button type="button" onClick={() => openMoveModal(tl)} className="p-0.5 text-slate-400 hover:text-slate-700" title="Move">
+                                <ArrowRightLeft className="w-3 h-3" />
+                              </button>
+                            </div>
+                            {block(tl, independentUnder(tl.id))}
+                          </div>
+                        ))}
+                        {block(head, direct)}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Unassigned Staff Section */}
             {unassignedEmployees.length > 0 && (
@@ -1807,7 +2068,7 @@ export default function TeamHierarchyPage() {
           isOpen={addExecsModal.isOpen}
           onClose={() => setAddExecsModal({ isOpen: false, team: null, co: null, tl: null })}
           title={`Assign Executives under T.L. ${addExecsModal.tl?.full_name || ""}`}
-          description={`Team: ${addExecsModal.team?.name} • Coordinator: ${addExecsModal.co?.full_name || "Direct"}`}
+          description={`Group: ${addExecsModal.team?.name || "None (independent team)"} • Coordinator: ${addExecsModal.co?.full_name || "Direct"}`}
           maxWidth="max-w-2xl"
         >
           <div className="space-y-3.5">
@@ -2006,7 +2267,7 @@ export default function TeamHierarchyPage() {
                 }}
                 className="w-full text-xs p-2.5 bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none"
               >
-                <option value="">-- Unassigned (No Team) --</option>
+                <option value="">-- No Group (unassigned / independent team) --</option>
                 {teams.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.name}
@@ -2016,10 +2277,10 @@ export default function TeamHierarchyPage() {
             </div>
 
             {/* Target Reporting Supervisor */}
-            {targetTeamId !== "" && (
+            {targetRole !== "co" && (
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Reports To (Supervisor)
+                  Reports To (Supervisor){targetTeamId === "" ? " — independent team, no group" : ""}
                 </label>
                 <select
                   value={targetManagerId}
@@ -2030,7 +2291,8 @@ export default function TeamHierarchyPage() {
                   {employees
                     .filter((e) => {
                       if (e.id === moveModal.employee?.id) return false;
-                      if (e.team_id !== Number(targetTeamId)) return false;
+                      // same group, or both without a group (independent team)
+                      if ((e.team_id ?? 0) !== (targetTeamId || 0)) return false;
                       const r = normalizeRole(e.role, e.designation);
                       if (targetRole === "tl") return r === "co";
                       if (targetRole === "employee") return r === "tl" || r === "co";

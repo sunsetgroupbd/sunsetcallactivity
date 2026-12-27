@@ -64,3 +64,9 @@ class TeamBulkAssign(BaseModel):
             return None
         return _parse_role(v)
 
+
+
+class HierarchyImport(BaseModel):
+    """A hierarchy CSV (the export's columns). apply=false only checks it."""
+    csv: str = Field(..., max_length=2_000_000)
+    apply: bool = False

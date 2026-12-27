@@ -115,6 +115,9 @@ graph TD
   * **Move / Reassign**: Single modal to change role, target group, and supervisor in one step.
   * **Unassign**: 1-click detachment of staff from teams or supervisors.
 * **Dual-Layer Persistence**: Calls both `api.teams.bulkAssign` and `api.employees.update` (`team_id`, `reporting_manager_id`, `role`) to guarantee consistent state across SQLite and PostgreSQL databases.
+* **Group is optional**: a T.L. or C.O. with no group (`team_id` null) plus the people reporting to them is an **Independent Team** — shown in its own section on `/teams` and as the "Independent Teams (no group)" block in the Executive Collection report. Only no-group staff with no no-group manager are "Unassigned". Inside a group, T.L.s/executives with no C.O. appear under "Under {group} directly (no C.O.)".
+* **Hierarchy Import / Export** (`services/hierarchy_io.py`, card at the top of `/teams`): CSV columns `Group, Director, Role, Employee ID, Username, Name, Phone, Reports To` (Employee ID is written on export for reference and ignored on import). Existing staff only, matched by `Username` (unknown username = error; no account creation). Blank Group = no group; an unknown Group name is created. Role blank keeps the current role. Reports To is a username. Rules: C.O. has no manager, T.L. reports to a C.O., Executive to a T.L./C.O., same group, no loops. A missing column keeps that field; people not in the file are untouched. Import first returns a preview (`apply=false`); it saves only with `apply=true` and zero errors.
+* **One place for teams**: the old "Manage Teams" popup on `/employees` was removed. Its "Team Hierarchy" button and "Manage teams" link open `/teams`; the "Assign Team" badge opens `/teams?move=<id>` (the Move modal for that person). The Add/Edit Employee form keeps its Group / Role / Supervisor fields.
 * **Seeding**: Default teams are seeded once; duplicate seeding on restart is prevented and renamed teams are auto-cleaned.
 
 ---
@@ -600,7 +603,7 @@ Shared frontend modules: `lib/api.ts` (API client), `lib/auth-context.tsx`, `lib
 | `/settings`, `/targets` | `settings.py` | namespaced settings, targets CRUD (`?kind=call|sales` on PUT / DELETE), `POST /targets/bulk` (call or sales target for picked employees or the default) |
 | `/reminders` | `reminders.py` | reminders feed |
 | `/notices` | `notices.py` | list, `text`, `pdf`, `{id}/review`, delete |
-| `/teams` | `teams.py` | CRUD, `{id}/assign` |
+| `/teams` | `teams.py` | CRUD, `{id}/assign`, `GET hierarchy/export` (`{filename, csv}`), `POST hierarchy/import` (`{csv, apply}`) — admin |
 | `/crm` | `crm.py` | see §5 |
 | `/leads-workflow` | `lead_workflow.py` | list/create, `summary`, `pipeline-summary`, `{id}/call-outcome`, `{id}/call-logs`, `delegate`/`revoke-delegation` (+ bulk), `shareable-colleagues`, `transfer-preview`, `transfer`, `transfer-history`, `{id}/onboard`, `{id}/resend-onboard`, `{id}/deed-request`, `onboarded`, `onboarded/resend-all`, delete |
 

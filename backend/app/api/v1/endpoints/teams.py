@@ -11,9 +11,29 @@ from app.core.permissions import get_current_user, require_admin, require_delete
 from app.db.session import get_db
 from app.models.team import Team
 from app.models.user import User, UserRole
-from app.schemas.team import TeamBulkAssign, TeamCreate, TeamRead, TeamUpdate
+from app.schemas.team import HierarchyImport, TeamBulkAssign, TeamCreate, TeamRead, TeamUpdate
+from app.services import hierarchy_io
 
 router = APIRouter(prefix="/teams", tags=["Teams"])
+
+
+@router.get("/hierarchy/export")
+async def export_hierarchy(
+    current_admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """The group & team hierarchy as CSV (one row per staff member), to edit and import back."""
+    return {"filename": "hierarchy.csv", "csv": await hierarchy_io.export_csv(db)}
+
+
+@router.post("/hierarchy/import")
+async def import_hierarchy(
+    payload: HierarchyImport,
+    current_admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Check a hierarchy CSV (apply=false shows what would change) or save it (apply=true, only with no errors)."""
+    return await hierarchy_io.import_csv(db, payload.csv, payload.apply)
 
 
 @router.get("", response_model=list[TeamRead])

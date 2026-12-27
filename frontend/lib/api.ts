@@ -56,6 +56,7 @@ import {
   OutdoorVisitCreatePayload,
   OutdoorVisitUpdatePayload,
   MeetingCustomersResponse,
+  HierarchyImportResult,
 } from "@/types";
 import type { MeetingReportResponse } from "@/types/meeting-report";
 import type {
@@ -1026,6 +1027,11 @@ export const api = {
         body: JSON.stringify(payload),
       });
     },
+    /** The group & team hierarchy as CSV (one row per staff member) */
+    exportHierarchy: async (): Promise<{ filename: string; csv: string }> => request("/teams/hierarchy/export"),
+    /** Check a hierarchy CSV (apply=false) or save it (apply=true; only with no errors) */
+    importHierarchy: async (csv: string, apply: boolean): Promise<HierarchyImportResult> =>
+      request("/teams/hierarchy/import", { method: "POST", body: JSON.stringify({ csv, apply }) }),
   },
 
   settings: {

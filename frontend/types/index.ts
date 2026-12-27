@@ -1301,3 +1301,14 @@ export interface OutdoorVisitCreatePayload {
 }
 
 
+
+/** POST /teams/hierarchy/import: what the file would change (or did) */
+export interface HierarchyImportResult {
+  rows: number;
+  changes: { row: number; username: string; name: string; changes: Partial<Record<"group" | "role" | "reports_to", [string | null, string | null]>> }[];
+  unchanged: number;
+  new_groups: string[];
+  director_changes: { group: string; from: string | null; to: string }[];
+  errors: { row: number; message: string }[];
+  applied: boolean;
+}

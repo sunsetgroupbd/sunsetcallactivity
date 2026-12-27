@@ -251,35 +251,8 @@ class ExecutiveCollectionService:
         if team_members_map.get(None):
             all_team_entries.append((None, "Unassigned", None))
 
-        for tid, tname, director in all_team_entries:
-            members = team_members_map.get(tid, [])
-            if not members:
-                continue
-
-            # Unassigned staff: one flat list, no artificial C.O. groups.
-            if tid is None:
-                unassigned_rows = self._numbered(user_rows[m.id] for m in members if m.id in user_rows)
-                if unassigned_rows:
-                    group_total = self._sum_rows(unassigned_rows, "Unassigned Total", days_in_month, days_elapsed)
-                    team_groups.append(
-                        TeamGroup(
-                            team_id=None,
-                            team_name="Unassigned Staff",
-                            director_name=None,
-                            co_groups=[
-                                COGroup(
-                                    co_id=None,
-                                    co_name="Unassigned Staff (Assign Team in Employees Page)",
-                                    co_designation="",
-                                    rows=unassigned_rows,
-                                    totals=group_total,
-                                )
-                            ],
-                            totals=group_total,
-                        )
-                    )
-                continue
-
+        def manager_groups(members: List[User], tid: Optional[int]) -> Tuple[List[COGroup], List[User]]:
+            """One group per manager (C.O. or T.L.) with their people; and who is left over."""
             # Group members by C.O. (reporting_manager_id)
             co_buckets: Dict[Optional[int], List[User]] = {}
             for m in members:
@@ -325,8 +298,53 @@ class ExecutiveCollectionService:
                         )
                     )
 
+            return co_groups, [m for m in members if m.id not in handled_user_ids]
+
+        for tid, tname, director in all_team_entries:
+            members = team_members_map.get(tid, [])
+            if not members:
+                continue
+
+            # Group members by their manager (C.O. or T.L.), as on the paper sheet
+            co_groups, remaining = manager_groups(members, tid)
+
+            # No group: managers with their people are independent teams; the rest is unassigned
+            if tid is None:
+                if co_groups:
+                    team_groups.append(
+                        TeamGroup(
+                            team_id=None,
+                            team_name="Independent Teams (no group)",
+                            director_name=None,
+                            co_groups=co_groups,
+                            totals=self._sum_rows(
+                                [g.totals for g in co_groups], "Independent Teams Total", days_in_month, days_elapsed
+                            ),
+                        )
+                    )
+                unassigned_rows = self._numbered(user_rows[m.id] for m in remaining if m.id in user_rows)
+                if unassigned_rows:
+                    group_total = self._sum_rows(unassigned_rows, "Unassigned Total", days_in_month, days_elapsed)
+                    team_groups.append(
+                        TeamGroup(
+                            team_id=None,
+                            team_name="Unassigned Staff",
+                            director_name=None,
+                            co_groups=[
+                                COGroup(
+                                    co_id=None,
+                                    co_name="Unassigned Staff (Assign Team in Employees Page)",
+                                    co_designation="",
+                                    rows=unassigned_rows,
+                                    totals=group_total,
+                                )
+                            ],
+                            totals=group_total,
+                        )
+                    )
+                continue
+
             # Remaining team members without a C.O.
-            remaining = [m for m in members if m.id not in handled_user_ids]
             other_rows = self._numbered(user_rows[m.id] for m in remaining if m.id in user_rows)
             if other_rows:
                 grp_label = "Direct Members Total" if co_groups else f"{tname} Total"

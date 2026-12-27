@@ -12,6 +12,9 @@ from app.db.session import get_db
 from app.models.user import User
 from app.schemas.sales_collection import (
     CommitmentPipelineResponse,
+    LeadPaymentsRead,
+    QuickEntryCreate,
+    QuickEntryResult,
     SalesCollectionEntryCreate,
     SalesCollectionEntryRead,
     SalesCollectionEntryUpdate,
@@ -41,6 +44,27 @@ async def get_commitments_pipeline(
         date_from=date_from,
         date_to=date_to,
     )
+
+
+@router.post("/sales-collections/quick", response_model=QuickEntryResult, status_code=201)
+async def quick_sales_entry(
+    data: QuickEntryCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Sales / collection for one customer: EMI for an onboarded customer, New Sale / TB
+    for one not onboarded, or a typed customer. Goes into that day's report."""
+    return await SalesService(db).quick_create(data, current_user)
+
+
+@router.get("/sales-collections/lead/{lead_id}", response_model=LeadPaymentsRead)
+async def lead_payments(
+    lead_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """A customer's latest payments and commitments."""
+    return await SalesService(db).lead_payments(lead_id, current_user)
 
 
 @router.get(

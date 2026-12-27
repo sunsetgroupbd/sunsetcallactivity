@@ -19,13 +19,15 @@ All amounts in BDT using Python Decimal arithmetic.
 """
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional, Sequence
 
 from fastapi import HTTPException
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.lead import Lead
 from app.models.report import DailyActivityReport, ReportStatus
 from app.models.sales_collection import SalesCollectionEntry
 from app.models.user import User, UserRole
@@ -34,7 +36,12 @@ from app.repositories.sales_repo import SalesCollectionRepository
 from app.schemas.sales_collection import (
     CommitmentItemRead,
     CommitmentPipelineResponse,
+    LeadPaymentItem,
+    LeadPaymentsRead,
+    QuickEntryCreate,
+    QuickEntryResult,
     SalesCollectionEntryCreate,
+    SalesCollectionEntryRead,
     SalesCollectionEntryUpdate,
 )
 
@@ -64,6 +71,19 @@ COMMITMENT_CATEGORIES = {
 SALES_CATEGORIES = {"total_sales", "new_sales", "new_sales_collection"}
 TB_COLLECTION_CATEGORIES = {"tb_collection"}
 
+# Quick entry by customer: what each kind of customer can be given
+EMI_ENTRY_CATEGORIES = {"emi_collection", "emi_commit_payment_1", "emi_commit_payment_2", "emi_commit_payment_3"}
+NEW_SALE_ENTRY_CATEGORIES = {
+    "new_sales_collection", "new_sales_commit_payment_1", "new_sales_commit_payment_2", "new_sales_commit_payment_3",
+    "tb_collection", "tb_commit_payment_1", "tb_commit_payment_2", "tb_commit_payment_3",
+}
+QUICK_ENTRY_CATEGORIES = EMI_ENTRY_CATEGORIES | NEW_SALE_ENTRY_CATEGORIES | {"other_collection"}
+BACKDATE_DAYS = 7  # executives can enter up to this many days back; admins any day
+
+
+def _dhaka_today() -> date:
+    return (datetime.now(timezone.utc) + timedelta(hours=6)).date()
+
 
 class SalesService:
     def __init__(self, db: AsyncSession) -> None:
@@ -89,6 +109,122 @@ class SalesService:
             **data.model_dump(),
         )
         return await self.repo.create(entry)
+
+    async def quick_create(self, data: QuickEntryCreate, current_user: User) -> QuickEntryResult:
+        """Sales / collection for one customer (picked lead, or typed name and phone),
+        saved into the report of the day the money came (made if missing)."""
+        supervisor = current_user.role in (UserRole.ADMIN, UserRole.SUB_ADMIN)
+        today = _dhaka_today()
+        if data.entry_date > today:
+            raise HTTPException(status_code=422, detail="The date cannot be in the future. Put future payments as a commitment.")
+        if not supervisor and (today - data.entry_date).days > BACKDATE_DAYS:
+            raise HTTPException(
+                status_code=422,
+                detail=f"You can enter up to {BACKDATE_DAYS} days back. Ask an admin for older dates.",
+            )
+
+        lead: Optional[Lead] = None
+        if data.lead_id is not None:
+            lead = await self.repo.db.get(Lead, data.lead_id)
+            if not lead or not lead.is_active:
+                raise HTTPException(status_code=404, detail="Customer not found.")
+            if not supervisor and current_user.id not in (lead.assigned_to_id, lead.delegated_to_id):
+                raise HTTPException(status_code=403, detail="This customer is not yours.")
+
+        if supervisor:
+            employee_id = data.employee_id or (lead.assigned_to_id if lead else None)
+            if not employee_id:
+                raise HTTPException(status_code=422, detail="Pick the executive first.")
+        else:
+            employee_id = current_user.id
+
+        name = (lead.name if lead and lead.name else None) or (data.customer_name or "").strip() or None
+        phone = (lead.phone if lead else None) or (data.customer_phone or "").strip() or None
+        if not lead and not (name or phone):
+            raise HTTPException(status_code=422, detail="Pick a customer, or type the name or phone.")
+
+        allowed = QUICK_ENTRY_CATEGORIES
+        if lead is not None:
+            allowed = EMI_ENTRY_CATEGORIES if lead.is_onboarded else NEW_SALE_ENTRY_CATEGORIES
+        for line in data.lines:
+            if line.category not in allowed:
+                kind = "an onboarded customer (EMI)" if lead and lead.is_onboarded else "a new customer (New Sale / TB)"
+                raise HTTPException(status_code=422, detail=f"{line.category} is not for {kind}.")
+            if line.category in COMMITMENT_CATEGORIES:
+                if not line.expected_payment_date:
+                    raise HTTPException(status_code=422, detail="Every commitment needs the date it will be paid.")
+                if line.expected_payment_date < data.entry_date:
+                    raise HTTPException(status_code=422, detail="A commitment date cannot be before the entry date.")
+
+        report = await self.report_repo.get_by_employee_and_date(employee_id, data.entry_date)
+        if report is None:
+            report = await self.report_repo.create(
+                DailyActivityReport(employee_id=employee_id, report_date=data.entry_date, status=ReportStatus.DRAFT)
+            )
+        self._guard_submitted(report, current_user)
+
+        created = []
+        for line in data.lines:
+            created.append(
+                await self.repo.create(
+                    SalesCollectionEntry(
+                        report_id=report.id,
+                        category=line.category,
+                        amount=line.amount,
+                        lead_id=lead.id if lead else None,
+                        customer_name=name,
+                        customer_phone=phone,
+                        payment_method=line.payment_method if line.category not in COMMITMENT_CATEGORIES else None,
+                        reference=(data.reference or "").strip() or None,
+                        notes=(data.notes or "").strip() or None,
+                        expected_payment_date=line.expected_payment_date if line.category in COMMITMENT_CATEGORIES else None,
+                    )
+                )
+            )
+        new_sale = any(l.category.startswith("new_sales_") for l in data.lines)
+        return QuickEntryResult(
+            report_id=report.id,
+            report_date=report.report_date,
+            entries=[SalesCollectionEntryRead.model_validate(e) for e in created],
+            lead_id=lead.id if lead else None,
+            lead_onboarded=lead.is_onboarded if lead else None,
+            suggest_onboard=bool(lead and not lead.is_onboarded and new_sale),
+        )
+
+    async def lead_payments(self, lead_id: int, current_user: User, limit: int = 50) -> LeadPaymentsRead:
+        """Latest sales / collection entries of one customer (newest first)."""
+        lead = await self.repo.db.get(Lead, lead_id)
+        if not lead:
+            raise HTTPException(status_code=404, detail="Customer not found.")
+        supervisor = current_user.role in (UserRole.ADMIN, UserRole.SUB_ADMIN)
+        if not supervisor and current_user.id not in (lead.assigned_to_id, lead.delegated_to_id):
+            raise HTTPException(status_code=403, detail="This customer is not yours.")
+        rows = (
+            await self.repo.db.execute(
+                select(SalesCollectionEntry, DailyActivityReport.report_date, User.full_name)
+                .join(DailyActivityReport, DailyActivityReport.id == SalesCollectionEntry.report_id)
+                .join(User, User.id == DailyActivityReport.employee_id)
+                .where(
+                    or_(
+                        SalesCollectionEntry.lead_id == lead_id,
+                        # entries typed before customers could be picked: same phone
+                        (SalesCollectionEntry.lead_id.is_(None)) & (SalesCollectionEntry.customer_phone == lead.phone),
+                    )
+                )
+                .order_by(DailyActivityReport.report_date.desc(), SalesCollectionEntry.id.desc())
+                .limit(limit)
+            )
+        ).all()
+        return LeadPaymentsRead(
+            lead_id=lead_id,
+            entries=[
+                LeadPaymentItem(
+                    id=e.id, report_date=d, category=e.category, amount=e.amount,
+                    expected_payment_date=e.expected_payment_date, payment_method=e.payment_method, employee_name=n,
+                )
+                for e, d, n in rows
+            ],
+        )
 
     async def update_entry(
         self,

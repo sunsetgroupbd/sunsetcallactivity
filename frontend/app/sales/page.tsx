@@ -21,6 +21,7 @@ import {
   Phone,
   Bell,
   Percent,
+  UserCheck,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/layout/dashboard-layout";
 import {
@@ -36,6 +37,7 @@ import {
 import { useAuth } from "@/lib/auth-context";
 import { api, ApiError } from "@/lib/api";
 import { SupervisorBar } from "@/components/supervisor-bar";
+import { SaleEntrySheet } from "@/components/sales/sale-entry-sheet";
 import {
   SALES_CATEGORIES,
   SalesCollectionCategory,
@@ -43,6 +45,7 @@ import {
   Report,
   CommitmentItem,
   CommitmentPipelineResponse,
+  QuickEntryResult,
 } from "@/types";
 import {
   getDhakaToday,
@@ -503,6 +506,23 @@ function SalesVsCollectionContent() {
 
   const isLocked = report?.is_submitted ?? false;
 
+  // Add by customer (pick the lead, like a meeting); saved into that day's report
+  const [customerSheet, setCustomerSheet] = useState(false);
+  const handleCustomerSaved = (res: QuickEntryResult) => {
+    const n = res.entries.length;
+    if (res.report_date === reportDate) {
+      setEntries((prev) => [...res.entries, ...prev]);
+    }
+    setStatusMessage({
+      type: "success",
+      text:
+        res.report_date === reportDate
+          ? `${n} entr${n === 1 ? "y" : "ies"} saved.`
+          : `${n} entr${n === 1 ? "y" : "ies"} saved to the report of ${formatReadableDate(res.report_date)}.`,
+    });
+    if (activeTab === "pipeline") loadPipeline();
+  };
+
   // Filtered pipeline items
   const filteredPipelineItems = useMemo(() => {
     if (!pipelineData?.items) return [];
@@ -543,6 +563,15 @@ function SalesVsCollectionContent() {
       title="Sales & Collection"
       subtitle={isSupervisor ? "Supervisor Review: Monitor employee collections, commitments, and reschedule audits" : "Financial tracking, actual collections, future commitments, and promise reschedule audit"}
     >
+      {customerSheet && (
+        <SaleEntrySheet
+          employeeId={isSupervisor ? selectedEmpId : undefined}
+          defaultDate={reportDate}
+          isSupervisor={isSupervisor}
+          onClose={() => setCustomerSheet(false)}
+          onSaved={handleCustomerSaved}
+        />
+      )}
       <div className="space-y-6">
         {/* Supervisor Review Mode Bar */}
         {isSupervisor && (
@@ -638,13 +667,24 @@ function SalesVsCollectionContent() {
                   </button>
                 </div>
 
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => setCustomerSheet(true)}
+                  disabled={loading || (isSupervisor && !selectedEmpId)}
+                  className="w-full sm:w-auto font-bold py-2 sm:py-1.5 shadow-xs"
+                  title="Pick the customer, then EMI or New Sale / TB"
+                >
+                  <UserCheck className="w-4 h-4 mr-1.5" />
+                  Add by customer
+                </Button>
                 {(!isLocked || isAdmin) && (
                   <Button
-                    variant="primary"
+                    variant="outline"
                     size="sm"
                     onClick={openAddModal}
                     disabled={loading}
-                    className="w-full sm:w-auto font-bold py-2 sm:py-1.5 shadow-xs"
+                    className="w-full sm:w-auto font-bold py-2 sm:py-1.5"
                   >
                     <Plus className="w-4 h-4 mr-1.5" />
                     Record Transaction

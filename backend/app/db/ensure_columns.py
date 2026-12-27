@@ -757,6 +757,24 @@ async def ensure_schema_updates(engine: AsyncEngine, is_sqlite: bool) -> None:
     except Exception as e:
         logger.warning("Could not ensure Lead Exchange columns: %s", e)
 
+    # Sales & Collection entries entered by customer (lead)
+    try:
+        async with engine.begin() as conn:
+            if is_sqlite:
+                have = {row[1] for row in (await conn.execute(text("PRAGMA table_info(sales_collection_entries)"))).fetchall()}
+                if have and "lead_id" not in have:
+                    await conn.execute(text("ALTER TABLE sales_collection_entries ADD COLUMN lead_id INTEGER REFERENCES leads(id)"))
+            else:
+                await conn.execute(text(
+                    "ALTER TABLE sales_collection_entries ADD COLUMN IF NOT EXISTS lead_id INTEGER "
+                    "REFERENCES leads(id) ON DELETE SET NULL;"
+                ))
+            await conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_sales_collection_entries_lead_id ON sales_collection_entries(lead_id)"
+            ))
+    except Exception as e:
+        logger.warning("Could not ensure sales_collection_entries.lead_id: %s", e)
+
     # Fairs from the Sunset CRM: CRM id and the fair's description
     try:
         fair_cols = {"description": "TEXT", "crm_id": "VARCHAR(64)"}

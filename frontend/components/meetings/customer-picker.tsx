@@ -9,7 +9,8 @@ import { MEETING_SOURCES, OPEN_STAGES, STAGE_CHIP } from "./meeting-options";
 
 /**
  * The executive's customers by category (FB, Fair, …) and stage (HP, P, FUP),
- * each with Indoor / Outdoor buttons to set up a meeting.
+ * each with Indoor / Outdoor buttons to set up a meeting, or one `select` button
+ * (Sales & Collection) instead.
  */
 export function CustomerPicker({
   onboarded,
@@ -17,12 +18,15 @@ export function CustomerPicker({
   disabled,
   refreshKey,
   onPick,
+  select,
 }: {
   onboarded: boolean;
   employeeId?: number;
   disabled?: boolean;
   refreshKey: number;
-  onPick: (customer: MeetingCustomer, visitType: "indoor" | "client_site") => void;
+  onPick?: (customer: MeetingCustomer, visitType: "indoor" | "client_site") => void;
+  /** one button per customer instead of Indoor / Outdoor */
+  select?: { label: string; onSelect: (customer: MeetingCustomer) => void };
 }) {
   const [source, setSource] = useState("all");
   const [stage, setStage] = useState("all");
@@ -156,24 +160,37 @@ export function CustomerPicker({
                   {c.last_meeting_date ? ` · last met ${formatReadableDate(c.last_meeting_date)}` : ""}
                 </div>
               </div>
-              <button
-                type="button"
-                disabled={disabled}
-                onClick={() => onPick(c, "indoor")}
-                className="flex h-10 shrink-0 items-center gap-1 rounded-xl bg-emerald-600 px-3 text-xs font-bold text-white active:scale-95 disabled:opacity-40 cursor-pointer"
-              >
-                <Building className="h-3.5 w-3.5" />
-                Indoor
-              </button>
-              <button
-                type="button"
-                disabled={disabled}
-                onClick={() => onPick(c, "client_site")}
-                className="flex h-10 shrink-0 items-center gap-1 rounded-xl bg-blue-600 px-3 text-xs font-bold text-white active:scale-95 disabled:opacity-40 cursor-pointer"
-              >
-                <MapPin className="h-3.5 w-3.5" />
-                Outdoor
-              </button>
+              {select ? (
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => select.onSelect(c)}
+                  className="flex h-10 shrink-0 items-center gap-1 rounded-xl bg-emerald-700 px-3.5 text-xs font-bold text-white active:scale-95 disabled:opacity-40 cursor-pointer"
+                >
+                  {select.label}
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => onPick?.(c, "indoor")}
+                    className="flex h-10 shrink-0 items-center gap-1 rounded-xl bg-emerald-600 px-3 text-xs font-bold text-white active:scale-95 disabled:opacity-40 cursor-pointer"
+                  >
+                    <Building className="h-3.5 w-3.5" />
+                    Indoor
+                  </button>
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => onPick?.(c, "client_site")}
+                    className="flex h-10 shrink-0 items-center gap-1 rounded-xl bg-blue-600 px-3 text-xs font-bold text-white active:scale-95 disabled:opacity-40 cursor-pointer"
+                  >
+                    <MapPin className="h-3.5 w-3.5" />
+                    Outdoor
+                  </button>
+                </>
+              )}
             </li>
           ))}
         </ul>

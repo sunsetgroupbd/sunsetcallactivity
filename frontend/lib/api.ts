@@ -14,6 +14,9 @@ import {
   Report,
   SalesCollectionEntry,
   SalesCollectionResponse,
+  QuickEntryPayload,
+  QuickEntryResult,
+  LeadPaymentItem,
   CommitmentPipelineResponse,
   SystemSetting,
   User,
@@ -760,6 +763,12 @@ export const api = {
         }
       );
     },
+    /** One customer's sales / collection on one day, saved into that day's report */
+    quick: async (body: QuickEntryPayload): Promise<QuickEntryResult> =>
+      request<QuickEntryResult>("/sales-collections/quick", { method: "POST", body: JSON.stringify(body) }),
+    /** A customer's latest payments and commitments */
+    leadPayments: async (leadId: number): Promise<{ lead_id: number; entries: LeadPaymentItem[] }> =>
+      request(`/sales-collections/lead/${leadId}`),
     delete: async (reportId: number, entryId: number): Promise<void> => {
       return request<void>(`/reports/${reportId}/sales-collections/${entryId}`, {
         method: "DELETE",

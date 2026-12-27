@@ -59,6 +59,10 @@ class SalesCollectionEntry(Base):
     # Payment sequence for commitment tracking (e.g. 1st, 2nd, 3rd payment)
     payment_sequence: Mapped[int | None] = mapped_column(nullable=True)
 
+    # The customer (lead) this money is from, when picked from the executive's leads
+    lead_id: Mapped[int | None] = mapped_column(
+        ForeignKey("leads.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     customer_name: Mapped[str | None] = mapped_column(String(500), nullable=True)
     customer_phone: Mapped[str | None] = mapped_column(String(50), nullable=True)
     payment_method: Mapped[str | None] = mapped_column(String(50), nullable=True)

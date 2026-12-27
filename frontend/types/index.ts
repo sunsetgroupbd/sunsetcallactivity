@@ -324,6 +324,8 @@ export interface SalesCollectionEntry {
   category: SalesCollectionCategory;
   is_collection: boolean;
   amount: number;
+  /** the customer (lead), when the entry was made by picking one */
+  lead_id?: number | null;
   customer_name?: string | null;
   customer_phone?: string | null;
   payment_method?: string | null;
@@ -335,6 +337,45 @@ export interface SalesCollectionEntry {
   reschedule_count?: number;
   reschedule_history?: RescheduleHistoryItem[] | null;
   created_at?: string;
+}
+
+/** POST /sales-collections/quick: one customer's money on one day (goes into that day's report) */
+export interface QuickEntryLine {
+  category: SalesCollectionCategory;
+  amount: number;
+  expected_payment_date?: string | null;
+  payment_method?: string | null;
+}
+
+export interface QuickEntryPayload {
+  entry_date: string;
+  employee_id?: number;
+  lead_id?: number;
+  customer_name?: string;
+  customer_phone?: string;
+  reference?: string;
+  notes?: string;
+  lines: QuickEntryLine[];
+}
+
+export interface QuickEntryResult {
+  report_id: number;
+  report_date: string;
+  entries: SalesCollectionEntry[];
+  lead_id?: number | null;
+  lead_onboarded?: boolean | null;
+  /** a New Sale for a customer not onboarded yet: offer to onboard (never automatic) */
+  suggest_onboard: boolean;
+}
+
+export interface LeadPaymentItem {
+  id: number;
+  report_date: string;
+  category: SalesCollectionCategory;
+  amount: number;
+  expected_payment_date?: string | null;
+  payment_method?: string | null;
+  employee_name?: string | null;
 }
 
 export interface CommitmentItem {

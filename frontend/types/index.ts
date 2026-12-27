@@ -907,6 +907,12 @@ export interface WorkflowLead {
   onboarded_by_id?: number | null;
   onboarded_by_name?: string | null;
   onboard_response?: string | null;
+  /** Deed request sent to the CR portal (booking done) */
+  deed_requested_at?: string | null;
+  deed_requested_by_name?: string | null;
+  deed_request_note?: string | null;
+  /** the portal's answer: "HTTP 200: …" when it took the request */
+  deed_request_response?: string | null;
   fair_id?: number | null;
   fair_name?: string | null;
   /** New Assignment leads: details from the Sunset CRM */

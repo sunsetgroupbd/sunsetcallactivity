@@ -72,6 +72,13 @@ class Lead(Base):
         ForeignKey("users.id", ondelete="SET NULL", onupdate="CASCADE"), nullable=True, index=True
     )
     onboard_response: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Deed request: booking done, the executive asks the CR portal for the deed (sent like onboarding)
+    deed_requested_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    deed_requested_by_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL", onupdate="CASCADE"), nullable=True
+    )
+    deed_request_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    deed_request_response: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     # Automatically recorded lead creation date (Dhaka timezone)
     lead_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
@@ -123,6 +130,9 @@ class Lead(Base):
     )
     onboarded_by: Mapped[Optional[User]] = relationship(
         "User", foreign_keys=[onboarded_by_id], lazy="selectin"
+    )
+    deed_requested_by: Mapped[Optional[User]] = relationship(
+        "User", foreign_keys=[deed_requested_by_id], lazy="selectin"
     )
     fair: Mapped[Optional[Fair]] = relationship("Fair", lazy="joined")
     call_logs: Mapped[List[LeadCallLog]] = relationship(

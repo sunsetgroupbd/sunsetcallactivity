@@ -733,13 +733,18 @@ async def ensure_schema_updates(engine: AsyncEngine, is_sqlite: bool) -> None:
             "junk_at": "TIMESTAMP WITH TIME ZONE",
             "junk_given_at": "TIMESTAMP WITH TIME ZONE",
             "ni_marked_at": "TIMESTAMP WITH TIME ZONE",
+            # Deed request to the CR portal
+            "deed_requested_at": "TIMESTAMP WITH TIME ZONE",
+            "deed_requested_by_id": "INTEGER REFERENCES users(id) ON DELETE SET NULL",
+            "deed_request_note": "TEXT",
+            "deed_request_response": "TEXT",
         }
         async with engine.begin() as conn:
             if is_sqlite:
                 have = {row[1] for row in (await conn.execute(text("PRAGMA table_info(leads)"))).fetchall()}
                 for col, typ in lead_cols_x.items():
                     if have and col not in have:
-                        await conn.execute(text(f"ALTER TABLE leads ADD COLUMN {col} {typ.replace(' WITH TIME ZONE', '')}"))
+                        await conn.execute(text(f"ALTER TABLE leads ADD COLUMN {col} {typ.replace(' WITH TIME ZONE', '').replace(' ON DELETE SET NULL', '')}"))
                 ucols = {row[1] for row in (await conn.execute(text("PRAGMA table_info(users)"))).fetchall()}
                 if ucols and "joining_date" not in ucols:
                     await conn.execute(text("ALTER TABLE users ADD COLUMN joining_date DATE"))

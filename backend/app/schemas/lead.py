@@ -76,6 +76,10 @@ class LeadRead(BaseModel):
     onboarded_by_id: Optional[int] = None
     onboarded_by_name: Optional[str] = None
     onboard_response: Optional[str] = None
+    deed_requested_at: Optional[datetime] = None
+    deed_requested_by_name: Optional[str] = None
+    deed_request_note: Optional[str] = None
+    deed_request_response: Optional[str] = None
     fair_id: Optional[int] = None
     fair_name: Optional[str] = None
     crm_lead_code: Optional[str] = None
@@ -99,6 +103,10 @@ class LeadOnboardResponse(BaseModel):
     webhook_dispatched: bool = False
     webhook_status_code: Optional[int] = None
     webhook_error: Optional[str] = None
+
+
+class DeedRequestCreate(BaseModel):
+    note: Optional[str] = Field(None, max_length=1000)
 
 
 class OnboardedLeadsSummary(BaseModel):

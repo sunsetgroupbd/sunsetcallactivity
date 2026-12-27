@@ -187,6 +187,7 @@ Individual leads owned by an executive, replacing pure manual tallying.
   * Dispatches an outbound webhook (`event: "lead.onboarded"`) containing lead data, owner, onboarder, and the last 10 call remarks. Headers: `Authorization: Bearer <key>` and `X-API-Key: <key>`. Timeout 10s. Response stored in `onboard_response`.
   * Config in `app_settings` namespace `integrations`: `onboard_webhook_url`, `onboard_api_key` (editable in `/settings`). If no URL is set, the lead is saved locally only.
   * Retry: `POST /{id}/resend-onboard` (single) and `POST /onboarded/resend-all` (bulk resend failures).
+  * **Deed Request** (booking done): button per customer on the Onboarded Leads list (`components/leads/deed-request-button.tsx`, used by `/onboarded-leads` and the Call page's Onboarded tab; optional note, no popup). `POST /{id}/deed-request` (owner, cover, onboarder or admin; lead must be onboarded) POSTs `{"event": "lead.deed_requested", "timestamp", "lead": {same as onboarding}, "deed_request": {requested_at, requested_by, note}}` to `integrations.deed_request_url`, or the onboarding Webhook URL when blank, with the same `onboard_api_key` (Bearer + X-API-Key). Kept on the lead (`deed_requested_at`, `deed_requested_by_id`, `deed_request_note`, `deed_request_response`); sent once, a failed send (no URL, portal error) can be sent again. Tests: `backend/tests/test_deed_request.py`.
   * Listed at `/onboarded-leads` and the "Onboarded" tab on `/calls`.
 * **Fair Leads (bulk numbers)**: at a fair the executive taps **Fair Leads** (next to New Lead on `/calls`; for admin / sub admin only when an executive is chosen) and types only phone numbers (`+ Add number`, Enter adds the next row, pasting many lines fills many rows). Flow in `components/leads/fair-leads-sheet.tsx` (full screen on phones):
   * Pick the fair (active fairs that have not ended) or **"Fair not in list"** (saved with `leads.fair_id = NULL`, set later).
@@ -601,7 +602,7 @@ Shared frontend modules: `lib/api.ts` (API client), `lib/auth-context.tsx`, `lib
 | `/notices` | `notices.py` | list, `text`, `pdf`, `{id}/review`, delete |
 | `/teams` | `teams.py` | CRUD, `{id}/assign` |
 | `/crm` | `crm.py` | see §5 |
-| `/leads-workflow` | `lead_workflow.py` | list/create, `summary`, `pipeline-summary`, `{id}/call-outcome`, `{id}/call-logs`, `delegate`/`revoke-delegation` (+ bulk), `shareable-colleagues`, `transfer-preview`, `transfer`, `transfer-history`, `{id}/onboard`, `{id}/resend-onboard`, `onboarded`, `onboarded/resend-all`, delete |
+| `/leads-workflow` | `lead_workflow.py` | list/create, `summary`, `pipeline-summary`, `{id}/call-outcome`, `{id}/call-logs`, `delegate`/`revoke-delegation` (+ bulk), `shareable-colleagues`, `transfer-preview`, `transfer`, `transfer-history`, `{id}/onboard`, `{id}/resend-onboard`, `{id}/deed-request`, `onboarded`, `onboarded/resend-all`, delete |
 
 Backend layering: `endpoints → services → repositories → models`, Pydantic schemas in `app/schemas/`.
 

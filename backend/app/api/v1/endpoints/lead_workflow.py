@@ -10,6 +10,7 @@ from app.core.permissions import forbid_sub_admin_delete, get_current_user
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.lead import (
+    DeedRequestCreate,
     LeadCallLogRead,
     LeadCallOutcome,
     LeadCreate,
@@ -99,6 +100,17 @@ async def resend_onboard_lead(
     """
     svc = LeadService(db)
     return await svc.resend_onboard_lead(lead_id, current_user)
+
+
+@router.post("/{lead_id}/deed-request", response_model=LeadOnboardResponse)
+async def request_deed(
+    lead_id: int,
+    body: Optional[DeedRequestCreate] = None,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Booking done: send the onboarded customer's deed request to the CR portal (once; a failed send can be retried)."""
+    return await LeadService(db).request_deed(lead_id, current_user, body.note if body else None)
 
 
 @router.get("/summary", response_model=LeadSummaryResponse)

@@ -25,10 +25,11 @@ import {
   RotateCw,
   Send,
 } from "lucide-react";
-import { WorkflowLead, OnboardedLeadsSummary, User as UserType } from "@/types";
+import { WorkflowLead, OnboardedLeadsSummary, LeadOnboardResponse, User as UserType } from "@/types";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { formatReadableDate, cn, getDhakaToday } from "@/lib/utils";
+import { DeedRequestButton } from "./deed-request-button";
 
 interface OnboardedLeadsViewProps {
   initialEmployeeId?: number;
@@ -224,6 +225,15 @@ export function OnboardedLeadsView({ initialEmployeeId }: OnboardedLeadsViewProp
     } finally {
       setResendingId(null);
     }
+  };
+
+  // the customer's executive (owner, cover, onboarder) or an admin may ask for the deed
+  const canRequestDeed = (lead: WorkflowLead) =>
+    isSupervisor || (!!user && [lead.assigned_to_id, lead.delegated_to_id, lead.onboarded_by_id].includes(user.id));
+
+  const onDeedDone = (res: LeadOnboardResponse) => {
+    setLeads((prev) => prev.map((l) => (l.id === res.lead.id ? res.lead : l)));
+    setActionMessage({ type: res.success ? "success" : "error", text: res.success ? `Deed request for ${res.lead.name} sent to the CR portal.` : res.message });
   };
 
   const handleResendAll = async () => {
@@ -605,6 +615,12 @@ export function OnboardedLeadsView({ initialEmployeeId }: OnboardedLeadsViewProp
                     </div>
                   );
                 })()}
+
+                {/* Deed request (booking done) */}
+                <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2">
+                  <span className="text-[11px] font-bold text-slate-500">Deed</span>
+                  <DeedRequestButton lead={lead} canAct={canRequestDeed(lead)} onDone={onDeedDone} />
+                </div>
               </div>
             ))}
           </div>
@@ -623,6 +639,7 @@ export function OnboardedLeadsView({ initialEmployeeId }: OnboardedLeadsViewProp
                     <th className="px-4 py-3">Onboarded At</th>
                     <th className="px-3 py-3">Onboarded By</th>
                     <th className="px-4 py-3">Sync Status</th>
+                    <th className="px-4 py-3">Deed</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -754,6 +771,11 @@ export function OnboardedLeadsView({ initialEmployeeId }: OnboardedLeadsViewProp
                             </div>
                           );
                         })()}
+                      </td>
+
+                      {/* Deed request (booking done) */}
+                      <td className="px-4 py-3 align-top">
+                        <DeedRequestButton lead={lead} canAct={canRequestDeed(lead)} onDone={onDeedDone} compact />
                       </td>
                     </tr>
                   ))}

@@ -1451,6 +1451,9 @@ export const api = {
         method: "POST",
       });
     },
+    /** Booking done: ask the CR portal for the customer's deed (once; a failed send can be sent again) */
+    requestDeed: async (leadId: number, note?: string): Promise<LeadOnboardResponse> =>
+      request(`/leads-workflow/${leadId}/deed-request`, { method: "POST", body: JSON.stringify({ note: note || null }) }),
     resendOnboardLead: async (leadId: number): Promise<LeadOnboardResponse> => {
       return request(`/leads-workflow/${leadId}/resend-onboard`, {
         method: "POST",

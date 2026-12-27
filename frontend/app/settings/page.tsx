@@ -40,6 +40,8 @@ function SettingsContent() {
   // External Integration Webhook State (Lead Onboarding)
   const [onboardWebhookUrl, setOnboardWebhookUrl] = useState<string>("");
   const [onboardApiKey, setOnboardApiKey] = useState<string>("");
+  /** Deed requests: own URL if the portal wants one, else the Webhook URL (same key) */
+  const [deedRequestUrl, setDeedRequestUrl] = useState<string>("");
   const [savingWebhook, setSavingWebhook] = useState(false);
 
   const [statusMessage, setStatusMessage] = useState<{
@@ -74,6 +76,8 @@ function SettingsContent() {
         const apiKey = integrations.find((r) => r.key === "onboard_api_key");
         if (webhookUrl?.value) setOnboardWebhookUrl(webhookUrl.value);
         if (apiKey?.value) setOnboardApiKey(apiKey.value);
+        const deedUrl = integrations.find((r) => r.key === "deed_request_url");
+        if (deedUrl?.value) setDeedRequestUrl(deedUrl.value);
       }
     } catch (err: unknown) {
       if (err instanceof ApiError) {
@@ -164,6 +168,12 @@ function SettingsContent() {
           key: "onboard_api_key",
           value: onboardApiKey.trim(),
           description: "Secret API token sent in Bearer and X-API-Key headers to authenticate webhook",
+        }),
+        api.settings.updateSystemSetting({
+          namespace: "integrations",
+          key: "deed_request_url",
+          value: deedRequestUrl.trim(),
+          description: "Optional URL for deed requests (event lead.deed_requested); blank = the Webhook URL",
         }),
       ]);
       setStatusMessage({
@@ -387,9 +397,26 @@ function SettingsContent() {
                 </div>
               </div>
 
+              {/* Deed Request URL (optional) */}
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-slate-700">
+                  Deed Request URL <span className="text-slate-400 font-normal">(Optional)</span>
+                </label>
+                <input
+                  type="url"
+                  value={deedRequestUrl}
+                  onChange={(e) => setDeedRequestUrl(e.target.value)}
+                  placeholder="Blank = same Webhook URL (event: lead.deed_requested)"
+                  className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono bg-slate-50/50 text-slate-800 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none transition"
+                />
+                <p className="text-[11px] text-slate-400">
+                  The Deed Request button on Onboarded Leads sends here with the same API Key.
+                </p>
+              </div>
+
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1 border-t border-slate-100">
                 <span className="text-[11px] text-slate-400">
-                  Sends: name, phone, status, owner &amp; call remarks in JSON payload
+                  Sends: name, phone, status, owner &amp; call remarks in JSON payload; deed requests add who asked and a note
                 </span>
                 <Button
                   type="submit"

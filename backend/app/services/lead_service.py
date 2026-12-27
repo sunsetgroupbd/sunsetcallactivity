@@ -60,6 +60,11 @@ def get_dhaka_date_and_time() -> Tuple[date, datetime, int]:
     return dhaka_now.date(), dhaka_now, dhaka_now.hour
 
 
+def deed_sent(response: Optional[str]) -> bool:
+    """The portal took the deed request (HTTP 2xx)."""
+    return bool(response and response.startswith("HTTP 2"))
+
+
 class LeadService:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
@@ -154,6 +159,10 @@ class LeadService:
             onboarded_by_id=getattr(l, "onboarded_by_id", None),
             onboarded_by_name=onboarded_by_name,
             onboard_response=getattr(l, "onboard_response", None),
+            deed_requested_at=getattr(l, "deed_requested_at", None),
+            deed_requested_by_name=l.deed_requested_by.full_name if getattr(l, "deed_requested_by", None) else None,
+            deed_request_note=getattr(l, "deed_request_note", None),
+            deed_request_response=getattr(l, "deed_request_response", None),
             fair_id=getattr(l, "fair_id", None),
             fair_name=l.fair.name if getattr(l, "fair", None) else None,
             crm_lead_code=getattr(l, "crm_lead_code", None),
@@ -813,101 +822,136 @@ class LeadService:
         data = await self.lead_repo.get_pipeline_summary()
         return LeadPipelineSummaryResponse(**data)
 
+    def _portal_lead(self, lead: Lead, user: User, now_utc: datetime) -> dict:
+        """The lead as the portal gets it (onboarding and deed request send the same)."""
+        owner = lead.assigned_to
+        recent_remarks = [
+            {
+                "to_status": log.to_status,
+                "called_at": log.called_at.isoformat() if log.called_at else None,
+                "caller_name": log.caller.full_name if log.caller else None,
+                "notes": log.notes,
+            }
+            for log in (lead.call_logs or [])[:10]
+        ]
+        onboarder = getattr(lead, "onboarded_by", None)
+        return {
+            "id": lead.id,
+            "name": lead.name,
+            "phone": lead.phone,
+            "status": lead.status,
+            "source": lead.source,
+            "lead_date": str(lead.lead_date),
+            "last_called_at": lead.last_called_at.isoformat() if lead.last_called_at else None,
+            "total_calls_count": lead.total_calls_count,
+            "notes": lead.notes,
+            "owner": {
+                "id": lead.assigned_to_id,
+                "name": owner.full_name if owner else f"User #{lead.assigned_to_id}",
+                "email": owner.email if owner else None,
+                "phone": getattr(owner, "phone", None) if owner else None,
+            },
+            "onboarded_by": {
+                "id": lead.onboarded_by_id or user.id,
+                "name": onboarder.full_name if onboarder else (user.full_name or user.username),
+                "email": onboarder.email if onboarder else user.email,
+            },
+            "onboarded_at": (lead.onboarded_at or now_utc).isoformat(),
+            "call_history": recent_remarks,
+        }
+
+    async def _post_to_portal(
+        self, payload: dict, url_key: str = "onboard_webhook_url"
+    ) -> tuple[bool, Optional[int], Optional[str], str]:
+        """
+        POST to the portal URL from Settings (``url_key``; falls back to the onboarding URL),
+        with the Lead Onboarding API key. Returns (dispatched, status_code, error, log).
+        """
+        try:
+            settings_repo = SettingsRepository(self.db)
+
+            async def value(key: str) -> Optional[str]:
+                row = await settings_repo.get("integrations", key)
+                return row.value.strip() if (row and row.value and row.value.strip()) else None
+
+            webhook_url = await value(url_key) or (await value("onboard_webhook_url") if url_key != "onboard_webhook_url" else None)
+            api_key = await value("onboard_api_key")
+            if not webhook_url:
+                return False, None, None, "Saved locally. External Webhook URL not configured in Settings."
+
+            headers = {"Content-Type": "application/json", "User-Agent": "Sunset-Dashboard-Onboard-Hook/1.0"}
+            if api_key:
+                headers["Authorization"] = f"Bearer {api_key}"
+                headers["X-API-Key"] = api_key
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.post(webhook_url, json=payload, headers=headers)
+            error = f"External API returned HTTP {resp.status_code}" if resp.status_code >= 400 else None
+            return True, resp.status_code, error, f"HTTP {resp.status_code}: {resp.text[:1000]}"
+        except Exception as e:
+            logger.warning("Error sending to the portal: %s", e)
+            return False, None, str(e), f"Webhook dispatch error: {e}"
+
     async def _dispatch_onboard_webhook(
         self,
         lead: Lead,
         user: User,
     ) -> tuple[bool, Optional[int], Optional[str], str]:
-        """
-        Sends the lead payload to the configured external webhook URL.
-        Returns: (webhook_dispatched, webhook_status_code, webhook_error, dispatch_log)
-        """
-        webhook_dispatched = False
-        webhook_status_code = None
-        webhook_error = None
-        dispatch_log = None
+        """Send the onboarded lead to the portal. Returns (dispatched, status_code, error, log)."""
         now_utc = datetime.now(timezone.utc)
+        payload = {"event": "lead.onboarded", "timestamp": now_utc.isoformat(), "lead": self._portal_lead(lead, user, now_utc)}
+        return await self._post_to_portal(payload)
 
-        try:
-            settings_repo = SettingsRepository(self.db)
-            url_setting = await settings_repo.get("integrations", "onboard_webhook_url")
-            key_setting = await settings_repo.get("integrations", "onboard_api_key")
-            webhook_url = url_setting.value.strip() if (url_setting and url_setting.value) else None
-            api_key = key_setting.value.strip() if (key_setting and key_setting.value) else None
+    async def request_deed(self, lead_id: int, current_user: User, note: Optional[str] = None) -> LeadOnboardResponse:
+        """
+        Booking done: ask the CR portal for the customer's deed. Sent once; a failed send
+        (portal down, URL not set yet) can be sent again.
+        """
+        lead = await self.lead_repo.get_by_id(lead_id)
+        if not lead or not lead.is_active:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lead not found")
+        allowed = (
+            current_user.role in (UserRole.ADMIN, UserRole.SUB_ADMIN)
+            or current_user.id in (lead.assigned_to_id, lead.delegated_to_id, lead.onboarded_by_id)
+        )
+        if not allowed:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the customer's executive or an admin can request the deed.")
+        if not lead.is_onboarded:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Onboard the customer first, then request the deed.")
+        if lead.deed_requested_at and deed_sent(lead.deed_request_response):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The deed is already requested for this customer.")
 
-            if webhook_url:
-                owner_name = lead.assigned_to.full_name if lead.assigned_to else f"User #{lead.assigned_to_id}"
-                owner_email = lead.assigned_to.email if lead.assigned_to else None
-                owner_phone = getattr(lead.assigned_to, "phone", None) if lead.assigned_to else None
+        now_utc = datetime.now(timezone.utc)
+        if not lead.deed_requested_at:
+            lead.deed_requested_at = now_utc
+            lead.deed_requested_by_id = current_user.id
+        if note and note.strip():
+            lead.deed_request_note = note.strip()
+        by = lead.deed_requested_by or current_user
+        payload = {
+            "event": "lead.deed_requested",
+            "timestamp": now_utc.isoformat(),
+            "lead": self._portal_lead(lead, current_user, now_utc),
+            "deed_request": {
+                "requested_at": lead.deed_requested_at.isoformat(),
+                "requested_by": {"id": by.id, "name": by.full_name or by.username, "email": by.email, "phone": getattr(by, "phone", None)},
+                "note": lead.deed_request_note,
+            },
+        }
+        dispatched, code, error, log = await self._post_to_portal(payload, "deed_request_url")
+        lead.deed_request_response = log
+        await self.lead_repo.update(lead)
+        await self.db.commit()
+        await self.db.refresh(lead)
 
-                recent_remarks = []
-                for log in (lead.call_logs or [])[:10]:
-                    recent_remarks.append({
-                        "to_status": log.to_status,
-                        "called_at": log.called_at.isoformat() if log.called_at else None,
-                        "caller_name": log.caller.full_name if log.caller else None,
-                        "notes": log.notes,
-                    })
-
-                onboarder_id = lead.onboarded_by_id or user.id
-                onboarder_name = (
-                    lead.onboarded_by.full_name if getattr(lead, "onboarded_by", None) else (user.full_name or user.username)
-                )
-                onboarder_email = lead.onboarded_by.email if getattr(lead, "onboarded_by", None) else user.email
-
-                payload = {
-                    "event": "lead.onboarded",
-                    "timestamp": now_utc.isoformat(),
-                    "lead": {
-                        "id": lead.id,
-                        "name": lead.name,
-                        "phone": lead.phone,
-                        "status": lead.status,
-                        "source": lead.source,
-                        "lead_date": str(lead.lead_date),
-                        "last_called_at": lead.last_called_at.isoformat() if lead.last_called_at else None,
-                        "total_calls_count": lead.total_calls_count,
-                        "notes": lead.notes,
-                        "owner": {
-                            "id": lead.assigned_to_id,
-                            "name": owner_name,
-                            "email": owner_email,
-                            "phone": owner_phone,
-                        },
-                        "onboarded_by": {
-                            "id": onboarder_id,
-                            "name": onboarder_name,
-                            "email": onboarder_email,
-                        },
-                        "onboarded_at": (lead.onboarded_at or now_utc).isoformat(),
-                        "call_history": recent_remarks,
-                    },
-                }
-
-                headers = {
-                    "Content-Type": "application/json",
-                    "User-Agent": "Sunset-Dashboard-Onboard-Hook/1.0",
-                }
-                if api_key:
-                    headers["Authorization"] = f"Bearer {api_key}"
-                    headers["X-API-Key"] = api_key
-
-                async with httpx.AsyncClient(timeout=10.0) as client:
-                    resp = await client.post(webhook_url, json=payload, headers=headers)
-                    webhook_dispatched = True
-                    webhook_status_code = resp.status_code
-                    resp_text = resp.text[:1000]
-                    dispatch_log = f"HTTP {resp.status_code}: {resp_text}"
-                    if resp.status_code >= 400:
-                        webhook_error = f"External API returned HTTP {resp.status_code}"
-            else:
-                dispatch_log = "Saved locally. External Webhook URL not configured in Settings."
-        except Exception as e:
-            logger.warning("Error dispatching lead onboard webhook: %s", e)
-            webhook_error = str(e)
-            dispatch_log = f"Webhook dispatch error: {e}"
-
-        return webhook_dispatched, webhook_status_code, webhook_error, dispatch_log
+        ok = deed_sent(log)
+        return LeadOnboardResponse(
+            success=ok,
+            message="Deed request sent to the portal." if ok else f"Deed request saved, but not sent: {error or log}",
+            lead=self._to_lead_read(lead, current_user.id),
+            webhook_dispatched=dispatched,
+            webhook_status_code=code,
+            webhook_error=error,
+        )
 
     async def onboard_lead(
         self,

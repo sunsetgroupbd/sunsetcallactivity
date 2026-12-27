@@ -732,7 +732,7 @@ async def ensure_schema_updates(engine: AsyncEngine, is_sqlite: bool) -> None:
             "exchange_count": "INTEGER NOT NULL DEFAULT 0",
             "junk_at": "TIMESTAMP WITH TIME ZONE",
             "junk_given_at": "TIMESTAMP WITH TIME ZONE",
-            "ni_since": "TIMESTAMP WITH TIME ZONE",
+            "ni_marked_at": "TIMESTAMP WITH TIME ZONE",
         }
         async with engine.begin() as conn:
             if is_sqlite:

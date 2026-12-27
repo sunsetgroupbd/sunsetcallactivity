@@ -1,4 +1,4 @@
-"""Lead Exchange (New Assignment not dialed in 14 h), NI Exchange (30 days) and Junk leads."""
+"""Lead Exchange (New Assignment not dialed in 14 h), NI Exchange (24 h after NI) and Junk leads."""
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
@@ -11,6 +11,7 @@ from app.core.security import hash_password
 from app.models.lead import Lead, LeadCallLog, LeadExchange
 from app.models.team import Team
 from app.models.user import User, UserRole
+from app.repositories.lead_repo import LeadRepository
 from app.services import crm_assignment_service as crm
 from app.services import lead_exchange_service as ex
 from tests.conftest import admin_headers
@@ -121,23 +122,23 @@ async def test_after_a_week_goes_company_wide(db, no_commit):
 @pytest.mark.asyncio
 async def test_junk_lead_goes_to_new_joiner(db, no_commit):
     old_hands = []
-    for n in range(1, 4):
+    for n in range(1, 6):
         u = await _user(db, n, None)
         u.created_at = NOW - timedelta(days=200)
         old_hands.append(u)
     joiner = await _user(db, 30, None)  # added today = new joiner
     await db.flush()
     lead = Lead(name="Tired", phone="01799999999", source="fb_lead", status="ni", assigned_to_id=old_hands[0].id,
-                lead_date=date.today(), ni_since=NOW)
+                lead_date=date.today(), ni_marked_at=NOW)
     db.add(lead)
     await db.flush()
-    for u in old_hands[:2]:
+    for u in old_hands[:4]:
         db.add(LeadCallLog(lead_id=lead.id, caller_id=u.id, to_status="ni", called_at=NOW))
         db.add(LeadCallLog(lead_id=lead.id, caller_id=u.id, to_status="ni", called_at=NOW))
     await db.flush()
-    assert await ex.mark_junk(db, NOW) == 0  # NI from 2 people only
+    assert await ex.mark_junk(db, NOW) == 0  # NI from 4 people only
 
-    db.add(LeadCallLog(lead_id=lead.id, caller_id=old_hands[2].id, to_status="ni", called_at=NOW))
+    db.add(LeadCallLog(lead_id=lead.id, caller_id=old_hands[4].id, to_status="ni", called_at=NOW))
     await db.flush()
     assert await ex.mark_junk(db, NOW) == 1
     given = await ex.give_junk(db, await ex.new_joiners(db), "junk", per_day=ex.JUNK_PER_DAY, now=NOW)
@@ -146,58 +147,102 @@ async def test_junk_lead_goes_to_new_joiner(db, no_commit):
     assert await ex.mark_junk(db, NOW) == 0  # not junked twice
 
 
-async def _ni_lead(db, holder: User, days_ago: float) -> Lead:
-    lead = Lead(name="Karim", phone="01788888888", source="fb_lead", status="ni", assigned_to_id=holder.id,
-                lead_date=date.today(), ni_since=NOW - timedelta(days=days_ago))
+async def _mark_ni(db, lead: Lead, who: User, hours_ago: float) -> None:
+    """`who` marks the lead NI (what log_call does)."""
+    at = NOW - timedelta(hours=hours_ago)
+    lead.status, lead.ni_marked_at = "ni", at
+    db.add(LeadCallLog(lead_id=lead.id, caller_id=who.id, to_status="ni", called_at=at))
+    await db.flush()
+
+
+async def _ni_lead(db, holder: User, hours_ago: float, phone: str = "01788888888") -> Lead:
+    lead = Lead(name="Karim", phone=phone, source="fb_lead", status="fup", assigned_to_id=holder.id, lead_date=date.today())
     db.add(lead)
     await db.flush()
-    db.add(LeadCallLog(lead_id=lead.id, caller_id=holder.id, to_status="ni", called_at=NOW - timedelta(days=days_ago)))
-    await db.flush()
+    await _mark_ni(db, lead, holder, hours_ago)
     return lead
 
 
 @pytest.mark.asyncio
-async def test_ni_after_30_days_goes_to_best_in_company(db, no_commit):
+async def test_ni_after_24h_goes_to_team_then_company(db, no_commit):
     a, b = Team(name="A"), Team(name="B")
     db.add_all([a, b])
     await db.flush()
     holder = await _user(db, 1, a)
-    good = await _user(db, 2, b)
+    good = await _user(db, 2, a)
     weak = await _user(db, 3, a)
+    outsider = await _user(db, 4, b)
     await _dials(db, good, 10, "hp")
     await _dials(db, weak, 10, "nr")
+    await _dials(db, outsider, 10, "hp")
     fresh = await _ni_lead(db, holder, 10)
-    due = await _ni_lead(db, holder, 31)
-    due.phone = "01788888889"
+    due = await _ni_lead(db, holder, 25, "01788888889")
 
     out = await ex.run_ni_exchange(db, NOW)
-    assert out["moved"] == 1
-    assert fresh.assigned_to_id == holder.id  # only 10 days NI
+    assert out["team"] == 1 and out["company"] == 0
+    assert fresh.assigned_to_id == holder.id  # NI only 10 hours ago
     assert due.assigned_to_id == good.id and due.status == "fup" and due.exchange_count == 1
-    assert due.ni_since == NOW  # 30 days again with the new holder
+    assert due.ni_marked_at is None  # starts when the new holder marks it NI
     row = (await db.execute(select(LeadExchange).where(LeadExchange.lead_id == due.id))).scalar_one()
     assert row.kind == "ni" and row.from_employee_id == holder.id
+
+    out = await ex.run_ni_exchange(db, NOW + timedelta(days=3))
+    assert out["moved"] == 1 and fresh.assigned_to_id == good.id  # `fresh` is due now
+    assert due.assigned_to_id == good.id  # `due` stays: good has not marked it NI
+
+    await _mark_ni(db, due, good, 25)
+    await ex.run_ni_exchange(db, NOW)
+    assert due.assigned_to_id == weak.id  # next in the team
+    await _mark_ni(db, due, weak, 25)
+    out = await ex.run_ni_exchange(db, NOW)
+    assert due.assigned_to_id == outsider.id and out["company"] >= 1  # nobody new left in the team
+
+
+@pytest.mark.asyncio
+async def test_log_call_starts_and_stops_the_ni_clock(db, no_commit):
+    holder = await _user(db, 1, None)
+    lead = Lead(name="L", phone="01766666666", source="fb_lead", status="fup", assigned_to_id=holder.id, lead_date=date.today())
+    db.add(lead)
+    await db.flush()
+    repo = LeadRepository(db)
+    await repo.log_call(lead, holder.id, "fup", "ni")
+    started = lead.ni_marked_at
+    assert started is not None
+    await repo.log_call(lead, holder.id, "ni", "nr")
+    assert lead.ni_marked_at == started  # NR after NI keeps the clock
+    await repo.log_call(lead, holder.id, "nr", "fup")
+    assert lead.ni_marked_at is None
+
+
+@pytest.mark.asyncio
+async def test_ni_clock_stops_when_holder_moves_it_on(db, no_commit):
+    holder = await _user(db, 1, None)
+    await _user(db, 2, None)
+    lead = await _ni_lead(db, holder, 25)
+    lead.status = "fup"  # the holder tried again and made it FUP
+    out = await ex.run_ni_exchange(db, NOW)
+    assert out["moved"] == 0 and lead.ni_marked_at is None and lead.assigned_to_id == holder.id
 
 
 @pytest.mark.asyncio
 async def test_ni_with_nobody_new_left_becomes_junk(db, no_commit):
     holder = await _user(db, 1, None)
-    lead = await _ni_lead(db, holder, 31)
+    lead = await _ni_lead(db, holder, 25)
     out = await ex.run_ni_exchange(db, NOW)
-    assert out == {"checked": 1, "moved": 0, "junk": 1, "waiting": 0}
+    assert out == {"checked": 1, "team": 0, "company": 0, "moved": 0, "junk": 1, "waiting": 0}
     assert lead.junk_at is not None and lead.assigned_to_id == holder.id
 
 
 @pytest.mark.asyncio
-async def test_old_ni_leads_start_their_clock_now(db, no_commit):
+async def test_old_ni_leads_stay_put(db, no_commit):
     holder = await _user(db, 1, None)
     await _user(db, 2, None)
     lead = Lead(name="Old", phone="01777777777", source="fb_lead", status="ni", assigned_to_id=holder.id,
                 lead_date=date.today() - timedelta(days=200))
     db.add(lead)
     await db.flush()
-    out = await ex.run_ni_exchange(db, NOW)
-    assert out["moved"] == 0 and lead.ni_since == NOW and lead.assigned_to_id == holder.id
+    out = await ex.run_ni_exchange(db, NOW + timedelta(days=5))
+    assert out["checked"] == 0 and lead.assigned_to_id == holder.id
 
 
 @pytest.mark.asyncio

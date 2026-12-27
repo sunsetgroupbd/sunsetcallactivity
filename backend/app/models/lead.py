@@ -95,9 +95,9 @@ class Lead(Base):
     exchange_first_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     exchange_assigned_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     exchange_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
-    # NI Exchange: when this holder's NI period started (30 days, then it moves on)
-    ni_since: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
-    # Junk: NI from 3 different employees; then given to new joiners
+    # NI Exchange: when the holder marked it NI (24 hours later it moves on)
+    ni_marked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    # Junk: NI from 5 different employees; then given to new joiners
     junk_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     junk_given_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -213,7 +213,7 @@ class LeadExchange(Base):
     """Lead Exchange history: a lead moved to someone else by the system (or an admin, for junk).
 
     kind: "team" (not dialed in 14 h, same team), "company" (after a week, anyone),
-    "ni" (NI for 30 days with the holder, to someone new), "junk" (junk lead given to a
+    "ni" (NI for 24 h with the holder, to someone new: team first, then company), "junk" (junk lead given to a
     new joiner automatically), "junk_admin" (by an admin).
     """
 

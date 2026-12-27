@@ -117,7 +117,7 @@ async def summary(
         "rules": {
             "dial_hours": int(ex.DIAL_WINDOW.total_seconds() // 3600),
             "team_days": ex.TEAM_PERIOD.days,
-            "ni_days": ex.NI_DAYS,
+            "ni_hours": int(ex.NI_WAIT.total_seconds() // 3600),
             "ni_per_day": ex.NI_PER_DAY,
             "junk_ni_people": ex.JUNK_NI_PEOPLE,
             "new_joiner_days": ex.NEW_JOINER_DAYS,

@@ -256,11 +256,12 @@ class LeadRepository:
         current_stage = (lead.status or "").lower().strip()
         if not (to_status == "nr" and current_stage in ("new", "hp", "p", "fup")):
             lead.status = to_status
-        # NI Exchange clock: starts when the lead becomes NI, stops once it is HP / P
-        if lead.status == "ni" and lead.ni_since is None:
-            lead.ni_since = now
-        elif lead.status in ("hp", "p"):
-            lead.ni_since = None
+        # NI Exchange clock: starts when the holder marks it NI; stops if they move it
+        # on (FUP / HP / P ...). An NR dial after the NI keeps it running.
+        if to_status == "ni" and lead.ni_marked_at is None:
+            lead.ni_marked_at = now
+        elif lead.status not in ("ni", "nr"):
+            lead.ni_marked_at = None
         lead.last_called_at = now
         lead.total_calls_count = (lead.total_calls_count or 0) + 1
         lead.updated_at = now

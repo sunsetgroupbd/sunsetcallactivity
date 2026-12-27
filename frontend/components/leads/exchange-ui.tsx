@@ -13,7 +13,7 @@ export const exchangeTimeFmt = new Intl.DateTimeFormat("en-GB", {
 const KIND: Record<ExchangeKind, { label: string; cls: string }> = {
   team: { label: "Team", cls: "bg-indigo-50 text-indigo-700 ring-indigo-200" },
   company: { label: "Company", cls: "bg-violet-50 text-violet-700 ring-violet-200" },
-  ni: { label: "NI 30 days", cls: "bg-amber-50 text-amber-700 ring-amber-200" },
+  ni: { label: "NI 24 h", cls: "bg-amber-50 text-amber-700 ring-amber-200" },
   junk: { label: "Junk · auto", cls: "bg-slate-100 text-slate-700 ring-slate-300" },
   junk_admin: { label: "Junk · admin", cls: "bg-slate-100 text-slate-700 ring-slate-300" },
 };

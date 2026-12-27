@@ -103,9 +103,10 @@ export function LeadExchangeSection() {
                 <b className="text-slate-800">Performance:</b> connect rate + HP/P rate over the last 30 days.
               </li>
               <li>
-                <b className="text-slate-800">NI Exchange:</b> an NI lead stays {rules.ni_days} days with its holder. If it
-                is still not HP / P, it goes to the best performer in the company who has not had it, as FUP, with{" "}
-                {rules.ni_days} days again (up to {rules.ni_per_day} a person a day).
+                <b className="text-slate-800">NI Exchange:</b> {rules.ni_hours} hours after the holder marks a lead NI, it
+                goes to the best performer in their team who has not had it, as FUP. If they mark it NI too, it moves
+                again {rules.ni_hours} hours later. Nobody new left in the team: anyone in the company (up to{" "}
+                {rules.ni_per_day} a person a day).
               </li>
               <li>
                 <b className="text-slate-800">Junk:</b> NI from {rules.junk_ni_people} different employees. See{" "}

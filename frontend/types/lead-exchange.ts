@@ -35,7 +35,7 @@ export interface LeadExchangeRun {
   error: string | null;
   ran_at: string;
   exchange?: { started: number; checked: number; team: number; company: number; stuck: number };
-  ni_exchange?: { checked: number; moved: number; junk: number; waiting: number };
+  ni_exchange?: { checked: number; team: number; company: number; moved: number; junk: number; waiting: number };
   junk_marked?: number;
   junk_given?: number;
 }
@@ -53,7 +53,7 @@ export interface LeadExchangeSummary {
   rules: {
     dial_hours: number;
     team_days: number;
-    ni_days: number;
+    ni_hours: number;
     ni_per_day: number;
     junk_ni_people: number;
     new_joiner_days: number;

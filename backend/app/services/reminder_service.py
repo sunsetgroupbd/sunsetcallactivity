@@ -375,7 +375,7 @@ class ReminderService:
             out.append(ReminderItem(
                 id=f"lx-got-{today_str}-{exchanged}", type="lead_exchange", severity="info",
                 title=f"{exchanged} lead{'s' if exchanged > 1 else ''} from Lead Exchange",
-                message="Not dialed in 14 hours, or NI for 30 days, with the last holder. Give them a fresh try.",
+                message="Not dialed in 14 hours, or marked NI 24 hours ago, by the last holder. Give them a fresh try.",
                 date=today_str, link="/calls", action_label="Open",
             ))
         if junk:
@@ -398,7 +398,7 @@ class ReminderService:
             out.append(ReminderItem(
                 id=f"lx-lost-{today_str}-{lost}", type="lead_exchange", severity="warning",
                 title=f"{lost} lead{'s' if lost > 1 else ''} moved to others",
-                message="New Assignment leads not dialed in 14 hours, and NI leads after 30 days, go to someone else.",
+                message="New Assignment leads not dialed in 14 hours, and NI leads after 24 hours, go to someone else.",
                 date=today_str, link="/calls", action_label="Open",
             ))
         soon = (

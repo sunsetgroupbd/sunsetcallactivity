@@ -7,11 +7,12 @@ Exchange (only New Assignment leads):
   * From 7 days after the lead first arrived, it goes to anyone in the company.
   * People who already had the lead are skipped while someone new is left.
 
-NI Exchange (any lead): a lead that is NI stays 30 days with its holder (who can try
-again). Still not HP / P after that, it goes to the best performer in the company who
-has not had it, as FUP, with 30 days again (at most NI_PER_DAY a person a day).
+NI Exchange (any lead): 24 hours after the holder marks a lead NI (and it is still NI,
+or NR after the NI), it goes to the best performer in the holder's team who has not had it, as FUP.
+If that person marks it NI too, 24 hours later it moves again. Nobody new left in the
+team: anyone in the company. At most NI_PER_DAY a person a day.
 
-Junk: NI from 3 different employees (or nobody new is left to try it). Junk leads are
+Junk: NI from 5 different employees (or nobody new is left to try it). Junk leads are
 given to new joiners (joined in the last 30 days) automatically, or by an admin to
 picked employees. A junk lead given out starts again as FUP and is never junked again.
 
@@ -43,9 +44,9 @@ DIAL_WINDOW = timedelta(hours=14)
 TEAM_PERIOD = timedelta(days=7)
 PERF_DAYS = 30
 MAX_PENDING = 25  # skip people already sitting on this many undialed New Assignment leads
-NI_DAYS = 30
+NI_WAIT = timedelta(hours=24)  # NI with the holder this long, then it moves
 NI_PER_DAY = 20  # most NI leads one person gets by NI Exchange in a day
-JUNK_NI_PEOPLE = 3  # NI from this many different employees -> junk
+JUNK_NI_PEOPLE = 5  # NI from this many different employees -> junk
 NEW_JOINER_DAYS = 30
 JUNK_PER_DAY = 30  # most junk leads one new joiner gets automatically in a day
 SALES_ROLES = (UserRole.EMPLOYEE, UserRole.TL, UserRole.CO)
@@ -280,7 +281,7 @@ def _open_lead():
 
 
 async def mark_junk(db: AsyncSession, now: Optional[datetime] = None) -> int:
-    """NI leads that 3 different employees marked NI become junk."""
+    """NI leads that JUNK_NI_PEOPLE different employees marked NI become junk."""
     now = now or _now()
     candidates = (
         await db.execute(select(Lead.id).where(Lead.status == "ni", *_open_lead()))
@@ -293,48 +294,43 @@ async def mark_junk(db: AsyncSession, now: Optional[datetime] = None) -> int:
         return 0
     for lead in (await db.execute(select(Lead).where(Lead.id.in_(junk_ids)))).scalars().all():
         lead.junk_at = now
-        lead.ni_since = None
+        lead.ni_marked_at = None
     await db.flush()
     return len(junk_ids)
 
 
-async def _ni_clock(db: AsyncSession, now: datetime) -> None:
-    """Start the 30 days for NI leads with no clock (made before this feature: from now);
-    stop it for leads that became HP / P or onboarded."""
-    for lead in (
-        await db.execute(select(Lead).where(Lead.status == "ni", Lead.ni_since.is_(None), *_open_lead()))
-    ).scalars().all():
-        lead.ni_since = now
+async def _ni_clock(db: AsyncSession) -> None:
+    """Stop the clock for leads no longer NI (or NR after the NI), onboarded or junk."""
     for lead in (
         await db.execute(
             select(Lead).where(
-                Lead.ni_since.is_not(None),
-                or_(Lead.status.in_(("hp", "p")), Lead.is_onboarded.is_(True), Lead.junk_at.is_not(None)),
+                Lead.ni_marked_at.is_not(None),
+                or_(Lead.status.not_in(("ni", "nr")), Lead.is_onboarded.is_(True), Lead.junk_at.is_not(None)),
             )
         )
     ).scalars().all():
-        lead.ni_since = None
+        lead.ni_marked_at = None
 
 
 async def run_ni_exchange(db: AsyncSession, now: Optional[datetime] = None) -> Dict[str, int]:
-    """Leads NI (or moved here as NI and not made HP / P) for 30 days go to someone new."""
+    """Leads marked NI 24 hours ago (and still NI) go to someone new: team first."""
     now = now or _now()
-    await _ni_clock(db, now)
+    await _ni_clock(db)
     due = list(
         (
             await db.execute(
                 select(Lead)
                 .where(
-                    Lead.ni_since.is_not(None),
-                    Lead.ni_since <= now - timedelta(days=NI_DAYS),
-                    Lead.status.not_in(("hp", "p")),
+                    Lead.ni_marked_at.is_not(None),
+                    Lead.ni_marked_at <= now - NI_WAIT,
+                    Lead.status.in_(("ni", "nr")),
                     *_open_lead(),
                 )
-                .order_by(Lead.ni_since, Lead.id)
+                .order_by(Lead.ni_marked_at, Lead.id)
             )
         ).scalars().all()
     )
-    result = {"checked": len(due), "moved": 0, "junk": 0, "waiting": 0}
+    result = {"checked": len(due), "team": 0, "company": 0, "moved": 0, "junk": 0, "waiting": 0}
     if not due:
         await db.flush()
         return result
@@ -347,6 +343,10 @@ async def run_ni_exchange(db: AsyncSession, now: Optional[datetime] = None) -> D
     ids = [l.id for l in due]
     had = await _history(db, ids)
     said_ni = await _ni_people(db, ids)
+    holders = {l.assigned_to_id for l in due if l.assigned_to_id}
+    holder_team = dict(
+        (await db.execute(select(User.id, User.team_id).where(User.id.in_(holders or {0})))).all()
+    )
     touched: Set[int] = set()
 
     for lead in due:
@@ -355,10 +355,13 @@ async def run_ni_exchange(db: AsyncSession, now: Optional[datetime] = None) -> D
         fresh = [u for u in staff if u.id not in tried and pending.get(u.id, 0) < MAX_PENDING]
         if not fresh:
             lead.junk_at = now  # nobody new is left to try it
-            lead.ni_since = None
+            lead.ni_marked_at = None
             result["junk"] += 1
             continue
-        open_now = [u for u in fresh if today_n[u.id] < NI_PER_DAY]
+        team_id = holder_team.get(holder)
+        team_fresh = [u for u in fresh if team_id is not None and u.team_id == team_id]
+        pool, where = (team_fresh, "team") if team_fresh else (fresh, "company")
+        open_now = [u for u in pool if today_n[u.id] < NI_PER_DAY]
         if not open_now:
             result["waiting"] += 1  # everyone got enough today; next day
             continue
@@ -369,11 +372,12 @@ async def run_ni_exchange(db: AsyncSession, now: Optional[datetime] = None) -> D
         lead.delegated_at = None
         lead.delegation_notes = None
         lead.status = "fup"  # a fresh try with the new holder
-        lead.ni_since = now  # 30 days again
+        lead.ni_marked_at = None  # starts again when the new holder marks it NI
         lead.exchange_count = (lead.exchange_count or 0) + 1
         had[lead.id].update({holder, pick.id})
         today_n[pick.id] += 1
         touched.update({holder, pick.id})
+        result[where] += 1
         result["moved"] += 1
 
     await db.flush()

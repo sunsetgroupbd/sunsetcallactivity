@@ -322,7 +322,6 @@ export interface SalesCollectionEntry {
   id: number;
   report_id: number;
   category: SalesCollectionCategory;
-  is_collection: boolean;
   amount: number;
   /** the customer (lead), when the entry was made by picking one */
   lead_id?: number | null;

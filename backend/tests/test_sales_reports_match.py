@@ -94,13 +94,20 @@ async def test_reports_count_quick_entries_like_the_old_form(client: AsyncClient
         assert r.status_code == 200, (url, r.text)
         return r.json()
 
-    # the day's own totals
+    # the day's own totals, and the daily report summary (report page and print)
+    day_summary = []
     for h in (ha, hb):
         rid = (await client.get(f"/api/v1/reports/by-date/{day.isoformat()}", headers=h)).json()["id"]
+        r = await client.get(f"/api/v1/reports/{rid}/summary", headers=h)
+        assert r.status_code == 200, r.text
+        day_summary.append(_clean(r.json()))
         summary = (await client.get(f"/api/v1/reports/{rid}/sales-collections", headers=h)).json()
         got = sum(float(e["amount"]) for e in summary["entries"] if "_commit_" not in e["category"])
         due = sum(float(e["amount"]) for e in summary["entries"] if "_commit_" in e["category"])
         assert (float(got), float(due)) == (265000.0, 340000.0)
+    assert not (d := _diff(*day_summary)), d[:15]
+    sm = day_summary[0]
+    assert (float(sm["actual_collection_bdt"]), float(sm["commitments_bdt"]), float(sm["total_tb_collection"]), float(sm["total_emi_collection"])) == (265000.0, 340000.0, 50000.0, 15000.0)
 
     # dashboard, monthly tracker, performance & collection, promises: A equals B
     for url, extra in (

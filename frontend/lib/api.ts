@@ -323,6 +323,11 @@ function normalizeReport(raw: Record<string, unknown>): Report {
   };
 }
 
+/** The server sends money as text ("200000.00"); totals need numbers */
+function withAmount<T extends { amount: number }>(e: T): T {
+  return { ...e, amount: Number(e.amount) || 0 };
+}
+
 export const api = {
   auth: {
     login: async (username: string, password: string): Promise<AuthTokenResponse> => {
@@ -739,36 +744,42 @@ export const api = {
 
   sales: {
     get: async (reportId: number): Promise<SalesCollectionResponse> => {
-      return request<SalesCollectionResponse>(`/reports/${reportId}/sales-collections`);
+      const res = await request<SalesCollectionResponse>(`/reports/${reportId}/sales-collections`);
+      return { ...res, entries: (res.entries || []).map(withAmount) };
     },
     create: async (
       reportId: number,
       entry: Omit<SalesCollectionEntry, "id" | "report_id">
     ): Promise<SalesCollectionEntry> => {
-      return request<SalesCollectionEntry>(`/reports/${reportId}/sales-collections`, {
-        method: "POST",
-        body: JSON.stringify(entry),
-      });
+      return withAmount(
+        await request<SalesCollectionEntry>(`/reports/${reportId}/sales-collections`, {
+          method: "POST",
+          body: JSON.stringify(entry),
+        })
+      );
     },
     update: async (
       reportId: number,
       entryId: number,
       entry: Partial<SalesCollectionEntry> & { reschedule_reason?: string }
     ): Promise<SalesCollectionEntry> => {
-      return request<SalesCollectionEntry>(
-        `/reports/${reportId}/sales-collections/${entryId}`,
-        {
+      return withAmount(
+        await request<SalesCollectionEntry>(`/reports/${reportId}/sales-collections/${entryId}`, {
           method: "PUT",
           body: JSON.stringify(entry),
-        }
+        })
       );
     },
     /** One customer's sales / collection on one day, saved into that day's report */
-    quick: async (body: QuickEntryPayload): Promise<QuickEntryResult> =>
-      request<QuickEntryResult>("/sales-collections/quick", { method: "POST", body: JSON.stringify(body) }),
+    quick: async (body: QuickEntryPayload): Promise<QuickEntryResult> => {
+      const res = await request<QuickEntryResult>("/sales-collections/quick", { method: "POST", body: JSON.stringify(body) });
+      return { ...res, entries: res.entries.map(withAmount) };
+    },
     /** A customer's latest payments and commitments */
-    leadPayments: async (leadId: number): Promise<{ lead_id: number; entries: LeadPaymentItem[] }> =>
-      request(`/sales-collections/lead/${leadId}`),
+    leadPayments: async (leadId: number): Promise<{ lead_id: number; entries: LeadPaymentItem[] }> => {
+      const res = await request<{ lead_id: number; entries: LeadPaymentItem[] }>(`/sales-collections/lead/${leadId}`);
+      return { ...res, entries: res.entries.map(withAmount) };
+    },
     delete: async (reportId: number, entryId: number): Promise<void> => {
       return request<void>(`/reports/${reportId}/sales-collections/${entryId}`, {
         method: "DELETE",
@@ -784,7 +795,8 @@ export const api = {
       if (params?.date_from) search.set("date_from", params.date_from);
       if (params?.date_to) search.set("date_to", params.date_to);
       const q = search.toString();
-      return request<CommitmentPipelineResponse>(`/sales-collections/commitments/pipeline${q ? `?${q}` : ""}`);
+      const res = await request<CommitmentPipelineResponse>(`/sales-collections/commitments/pipeline${q ? `?${q}` : ""}`);
+      return { ...res, total_promised_amount: Number(res.total_promised_amount) || 0, items: (res.items || []).map(withAmount) };
     },
   },
 

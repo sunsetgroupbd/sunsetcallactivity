@@ -726,7 +726,7 @@ function PrintableReportContent() {
                           {catDef?.label || s.category}
                         </td>
                         <td className="py-1.5 px-2 text-center font-bold">
-                          {s.is_collection ? (
+                          {(catDef ? catDef.isCollection : !s.category.includes("_commit_")) ? (
                             <span className="text-emerald-800 bg-emerald-100/70 px-1.5 py-0.5 rounded text-[10px]">
                               Actual
                             </span>

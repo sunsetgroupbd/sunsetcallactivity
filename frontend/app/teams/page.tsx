@@ -595,7 +595,10 @@ export default function TeamHierarchyPage() {
   // ─── Actions: Add Team Leader (T.L.) ────────────────────────────────────────
   const handleAddTl = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!addTlModal.team || !addTlModal.co) return;
+    // team null = no group (independent team); co null = no C.O. above the T.L.
+    const tlTeam = addTlModal.team;
+    const tlCo = addTlModal.co;
+    const under = tlCo ? `under C.O. ${tlCo.full_name}` : tlTeam ? `in ${tlTeam.name} (no C.O.)` : "as an independent team";
     setTlSubmitting(true);
     try {
       if (addTlMode === "existing") {
@@ -604,21 +607,23 @@ export default function TeamHierarchyPage() {
           setTlSubmitting(false);
           return;
         }
-        try {
-          await api.teams.bulkAssign(
-            addTlModal.team.id,
-            [Number(selectedExistingTlId)],
-            "tl",
-            addTlModal.co.id
-          );
-        } catch {
-          await api.employees.update(Number(selectedExistingTlId), {
-            team_id: addTlModal.team.id,
+        const fallback = () =>
+          api.employees.update(Number(selectedExistingTlId), {
+            team_id: tlTeam ? tlTeam.id : null,
             role: "tl",
-            reporting_manager_id: addTlModal.co.id,
-          });
+            reporting_manager_id: tlCo ? tlCo.id : null,
+          } as any);
+        if (tlTeam) {
+          try {
+            // 0 clears the supervisor
+            await api.teams.bulkAssign(tlTeam.id, [Number(selectedExistingTlId)], "tl", tlCo ? tlCo.id : 0);
+          } catch {
+            await fallback();
+          }
+        } else {
+          await fallback();
         }
-        showToast(`Staff assigned as Team Leader under C.O. ${addTlModal.co.full_name}`);
+        showToast(`Staff assigned as Team Leader ${under}`);
       } else {
         if (!newTlName.trim() || !newTlUsername.trim()) {
           alert("Please enter full name and username");
@@ -632,11 +637,11 @@ export default function TeamHierarchyPage() {
           phone: newTlPhone.trim() || null,
           password: newTlPassword,
           role: "tl",
-          team_id: addTlModal.team.id,
-          reporting_manager_id: addTlModal.co.id,
+          team_id: tlTeam ? tlTeam.id : null,
+          reporting_manager_id: tlCo ? tlCo.id : null,
           designation: "Team Leader (T.L.)",
-        });
-        showToast(`New Team Leader created under C.O. ${addTlModal.co.full_name}`);
+        } as any);
+        showToast(`New Team Leader created ${under}`);
       }
       setAddTlModal({ isOpen: false, team: null, co: null });
       setSelectedExistingTlId("");
@@ -1115,6 +1120,20 @@ export default function TeamHierarchyPage() {
                       >
                         <Plus className="w-3.5 h-3.5" />
                         <span>Add C.O.</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAddTlModal({ isOpen: true, team, co: null });
+                          setAddTlMode("existing");
+                          setSelectedExistingTlId("");
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold bg-amber-500 hover:bg-amber-600 text-white rounded-lg shadow-2xs transition"
+                        title="Add a Team Leader straight under this group (no C.O.)"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>T.L. (no C.O.)</span>
                       </button>
 
                       <button
@@ -1636,14 +1655,31 @@ export default function TeamHierarchyPage() {
             })}
 
             {/* Independent Teams: no group, a T.L. / C.O. with their people */}
-            {(selectedTeamFilter === "all" || selectedTeamFilter === "unassigned") && independentHeads.length > 0 && (
+            {(selectedTeamFilter === "all" || selectedTeamFilter === "unassigned") && (
               <div className="bg-white rounded-xl border border-indigo-200 p-4 shadow-2xs space-y-3">
-                <div className="border-b border-indigo-100 pb-2">
-                  <h3 className="text-sm font-bold text-slate-900">Independent Teams (no group) ({independentHeads.length})</h3>
-                  <p className="text-[11px] text-slate-500">
-                    Teams not under any group. Reports show them as &quot;Independent Teams&quot;. Use ⇄ to put one into a group.
-                  </p>
+                <div className="flex flex-wrap items-start justify-between gap-2 border-b border-indigo-100 pb-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">Independent Teams (no group) ({independentHeads.length})</h3>
+                    <p className="text-[11px] text-slate-500">
+                      Teams not under any group or C.O. Reports show them as &quot;Independent Teams&quot;. Use ⇄ to put one into a group.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddTlModal({ isOpen: true, team: null, co: null });
+                      setAddTlMode("existing");
+                      setSelectedExistingTlId("");
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-amber-500 hover:bg-amber-600 text-white rounded-md shadow-2xs transition"
+                  >
+                    <Plus className="w-3 h-3" />
+                    New Independent T.L.
+                  </button>
                 </div>
+                {independentHeads.length === 0 && (
+                  <p className="text-[11px] text-slate-400">No independent teams yet. Add a T.L., then add executives under them.</p>
+                )}
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                   {independentHeads.map((head) => {
                     const headRole = normalizeRole(head.role, head.designation);
@@ -1969,8 +2005,14 @@ export default function TeamHierarchyPage() {
         <Modal
           isOpen={addTlModal.isOpen}
           onClose={() => setAddTlModal({ isOpen: false, team: null, co: null })}
-          title={`Add Team Leader under C.O. ${addTlModal.co?.full_name || ""}`}
-          description={`Assigned under Coordinator ${addTlModal.co?.full_name} (${addTlModal.team?.name}).`}
+          title={addTlModal.co ? `Add Team Leader under C.O. ${addTlModal.co.full_name}` : "Add Team Leader (no C.O.)"}
+          description={
+            addTlModal.co
+              ? `Assigned under Coordinator ${addTlModal.co.full_name} (${addTlModal.team?.name}).`
+              : addTlModal.team
+                ? `Works straight under ${addTlModal.team.name}, no C.O. above. Add executives under them next.`
+                : "An independent team: no group and no C.O. Add executives under them next."
+          }
         >
           <form onSubmit={handleAddTl} className="space-y-4">
             <div className="flex items-center gap-2 p-1 bg-slate-100 rounded-lg">
@@ -2012,8 +2054,16 @@ export default function TeamHierarchyPage() {
                   accentColor="amber"
                 />
                 <p className="text-[11px] text-slate-500">
-                  Reports to Coordinator <strong>{addTlModal.co?.full_name}</strong> in{" "}
-                  <strong>{addTlModal.team?.name}</strong>.
+                  {addTlModal.co ? (
+                    <>
+                      Reports to Coordinator <strong>{addTlModal.co.full_name}</strong> in{" "}
+                      <strong>{addTlModal.team?.name}</strong>.
+                    </>
+                  ) : (
+                    <>
+                      No C.O. above. Group: <strong>{addTlModal.team?.name || "none (independent team)"}</strong>.
+                    </>
+                  )}
                 </p>
               </div>
             ) : (

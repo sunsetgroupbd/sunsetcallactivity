@@ -865,7 +865,8 @@ class DashboardService:
                 target_info = await self.get_target_with_carry_forward(date_to, emp.id)
                 dialed_tgt = target_info["dialed_target"] or 250
                 connected_tgt = target_info["connected_target"] or 100
-                outdoor_tgt = target_info["outdoor_target"] or 3
+                # No default: outdoor visits count only when a target is set
+                outdoor_tgt = target_info["outdoor_target"] or None
                 eff_financials = [
                     val for val in [target_info["sales_target"], target_info["tb_target"], target_info["emi_target"]]
                     if val is not None
@@ -901,7 +902,7 @@ class DashboardService:
                 target = await self.targets_repo.get_effective_target(date_to, emp.id)
                 dialed_base = (target.dialed_calls_target if target and target.dialed_calls_target else 250)
                 conn_base = (target.connected_calls_target if target and target.connected_calls_target else 100)
-                outdoor_base = (target.outdoor_visit_target if target and target.outdoor_visit_target else 3)
+                outdoor_base = target.outdoor_visit_target if target and target.outdoor_visit_target else None
                 daily_financials = [
                     val for val in [target.sales_target, target.tb_target, getattr(target, "emi_target", None)]
                     if val is not None
@@ -910,7 +911,7 @@ class DashboardService:
 
                 dialed_tgt = dialed_base * days_in_period
                 connected_tgt = conn_base * days_in_period
-                outdoor_tgt = outdoor_base * days_in_period
+                outdoor_tgt = outdoor_base * days_in_period if outdoor_base else None
                 collection_tgt = daily_coll * days_in_period
                 base_coll_tgt = daily_coll
                 cf_deficit = 0.0
@@ -939,10 +940,14 @@ class DashboardService:
 
             dialed_pct = min(200.0, round((dialed / adjusted_dialed_tgt * 100), 1)) if adjusted_dialed_tgt > 0 else 100.0
             connected_pct = min(200.0, round((connected / connected_tgt * 100), 1)) if connected_tgt > 0 else 100.0
-            outdoor_pct = min(200.0, round((visits / outdoor_tgt * 100), 1)) if outdoor_tgt > 0 else 100.0
+            outdoor_pct = min(200.0, round((visits / outdoor_tgt * 100), 1)) if outdoor_tgt else None
             colls_pct = min(200.0, round((colls / collection_tgt * 100), 1)) if collection_tgt > 0 else 100.0
 
-            overall = round((dialed_pct * 0.25 + connected_pct * 0.35 + outdoor_pct * 0.20 + colls_pct * 0.20), 1)
+            if outdoor_pct is None:
+                # No outdoor target: its 20% is shared out over the other three by their weights
+                overall = round((dialed_pct * 0.25 + connected_pct * 0.35 + colls_pct * 0.20) / 0.80, 1)
+            else:
+                overall = round((dialed_pct * 0.25 + connected_pct * 0.35 + outdoor_pct * 0.20 + colls_pct * 0.20), 1)
 
             if overall >= 100.0:
                 status = "achieved"
@@ -1038,7 +1043,11 @@ class DashboardService:
                         title="Meeting Star",
                         metric="Client Outdoor Visits",
                         employee_name=top_visits.employee_name,
-                        value=f"{top_visits.outdoor_visits} visits ({top_visits.outdoor_pct}%)",
+                        value=(
+                            f"{top_visits.outdoor_visits} visits ({top_visits.outdoor_pct}%)"
+                            if top_visits.outdoor_pct is not None
+                            else f"{top_visits.outdoor_visits} visits"
+                        ),
                     )
                 )
 

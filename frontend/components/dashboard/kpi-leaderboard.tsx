@@ -112,7 +112,7 @@ export function KPILeaderboard({
         if (diff === 0) diff = b.connected_pct - a.connected_pct;
       } else if (sortBy === "visits") {
         diff = b.outdoor_visits - a.outdoor_visits;
-        if (diff === 0) diff = b.outdoor_pct - a.outdoor_pct;
+        if (diff === 0) diff = (b.outdoor_pct ?? 0) - (a.outdoor_pct ?? 0);
       } else if (sortBy === "collections") {
         diff = b.actual_collections - a.actual_collections;
         if (diff === 0) diff = b.collection_pct - a.collection_pct;
@@ -340,18 +340,30 @@ export function KPILeaderboard({
               <div className="flex items-baseline justify-between">
                 <span className="text-2xl font-extrabold text-slate-900">
                   {personal.outdoor_visits}
-                  <span className="text-sm font-normal text-slate-400 ml-1">/ {personal.outdoor_target}</span>
+                  {personal.outdoor_target != null && (
+                    <span className="text-sm font-normal text-slate-400 ml-1">/ {personal.outdoor_target}</span>
+                  )}
                 </span>
-                <span className="text-xs font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-full border border-purple-200">
-                  {personal.outdoor_pct}%
-                </span>
+                {personal.outdoor_pct != null && (
+                  <span className="text-xs font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-full border border-purple-200">
+                    {personal.outdoor_pct}%
+                  </span>
+                )}
               </div>
-              {renderProgressBar(personal.outdoor_pct)}
-              <p className="text-[11px] text-slate-500 pt-1 font-medium">
-                {personal.outdoor_visits >= personal.outdoor_target
-                  ? "Target reached! 🎉"
-                  : `${personal.outdoor_target - personal.outdoor_visits} client visits remaining`}
-              </p>
+              {personal.outdoor_target != null && personal.outdoor_pct != null ? (
+                <>
+                  {renderProgressBar(personal.outdoor_pct)}
+                  <p className="text-[11px] text-slate-500 pt-1 font-medium">
+                    {personal.outdoor_visits >= personal.outdoor_target
+                      ? "Target reached! 🎉"
+                      : `${personal.outdoor_target - personal.outdoor_visits} client visits remaining`}
+                  </p>
+                </>
+              ) : (
+                <p className="text-[11px] text-slate-500 pt-1 font-medium">
+                  {personal.outdoor_visits === 1 ? "1 visit" : `${personal.outdoor_visits} visits`} · no target
+                </p>
+              )}
             </div>
 
             {/* Collections */}
@@ -723,13 +735,18 @@ export function KPILeaderboard({
                     <td className={`py-3 px-3 ${sortBy === "visits" ? "bg-emerald-50/40" : ""}`}>
                       <div className="flex justify-between items-center text-xs">
                         <span className="font-semibold text-slate-800">
-                          {emp.outdoor_visits} <span className="text-slate-400 font-normal">/ {emp.outdoor_target}</span>
+                          {emp.outdoor_visits}
+                          {emp.outdoor_target != null && (
+                            <span className="text-slate-400 font-normal"> / {emp.outdoor_target}</span>
+                          )}
                         </span>
-                        <span className="text-[11px] font-bold text-slate-600">
-                          {emp.outdoor_pct}%
-                        </span>
+                        {emp.outdoor_pct != null && (
+                          <span className="text-[11px] font-bold text-slate-600">
+                            {emp.outdoor_pct}%
+                          </span>
+                        )}
                       </div>
-                      {renderProgressBar(emp.outdoor_pct)}
+                      {emp.outdoor_pct != null && renderProgressBar(emp.outdoor_pct)}
                     </td>
 
                     {/* Collections Target vs Actual */}
@@ -914,16 +931,20 @@ export function KPILeaderboard({
                         <MapPin className="w-3 h-3 text-purple-600 shrink-0" />
                         Visits
                       </span>
-                      <span className="text-[10px] font-extrabold text-purple-700 bg-purple-100/70 px-1.5 py-0.2 rounded-full">
-                        {emp.outdoor_pct}%
-                      </span>
+                      {emp.outdoor_pct != null && (
+                        <span className="text-[10px] font-extrabold text-purple-700 bg-purple-100/70 px-1.5 py-0.2 rounded-full">
+                          {emp.outdoor_pct}%
+                        </span>
+                      )}
                     </div>
                     <div>
                       <div className="text-xs font-bold text-slate-900">
-                        {emp.outdoor_visits}{" "}
-                        <span className="text-[10px] text-slate-400 font-normal">/ {emp.outdoor_target}</span>
+                        {emp.outdoor_visits}
+                        {emp.outdoor_target != null && (
+                          <span className="text-[10px] text-slate-400 font-normal"> / {emp.outdoor_target}</span>
+                        )}
                       </div>
-                      {renderProgressBar(emp.outdoor_pct)}
+                      {emp.outdoor_pct != null && renderProgressBar(emp.outdoor_pct)}
                     </div>
                   </div>
 

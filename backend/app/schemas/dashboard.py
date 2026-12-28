@@ -224,8 +224,8 @@ class EmployeeLeaderboardItem(BaseModel):
     connected_target: int
     connected_pct: float
     outdoor_visits: int
-    outdoor_target: int
-    outdoor_pct: float
+    outdoor_target: Optional[int] = None  # None = no outdoor target set
+    outdoor_pct: Optional[float] = None
     meeting_minutes: int
     actual_collections: float
     collection_target: float

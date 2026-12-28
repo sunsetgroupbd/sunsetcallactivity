@@ -129,3 +129,29 @@ async def test_meeting_minutes_are_not_counted_as_meetings(db, employee_user):
     assert row.indoor_cx_count == 1
     assert row.call_reduction == 30  # default indoor credit, once
     assert row.dialed_target == row.base_dialed_target - 30
+
+
+@pytest.mark.asyncio
+async def test_outdoor_left_out_of_score_without_a_target(db, employee_user):
+    """No outdoor target set: no 0/3 target and its 20% weight goes to the other KPIs."""
+    from datetime import date
+
+    from app.models.targets import DailyTargets
+    from app.services.dashboard_service import DashboardService
+
+    day = date(2026, 12, 20)
+    svc = DashboardService(db)
+
+    row = next(r for r in (await svc.get_performance_leaderboard(day, day, employee_user.id)).rankings
+               if r.employee_id == employee_user.id)
+    assert row.outdoor_target is None and row.outdoor_pct is None
+    expected = round((row.dialed_pct * 0.25 + row.connected_pct * 0.35 + row.collection_pct * 0.20) / 0.80, 1)
+    assert row.overall_score_pct == expected
+
+    db.add(DailyTargets(employee_id=employee_user.id, effective_from=date(2026, 12, 1), outdoor_visit_target=2))
+    await db.flush()
+    row = next(r for r in (await svc.get_performance_leaderboard(day, day, employee_user.id)).rankings
+               if r.employee_id == employee_user.id)
+    assert row.outdoor_target == 2 and row.outdoor_pct == 0.0
+    expected = round(row.dialed_pct * 0.25 + row.connected_pct * 0.35 + row.collection_pct * 0.20, 1)
+    assert row.overall_score_pct == expected

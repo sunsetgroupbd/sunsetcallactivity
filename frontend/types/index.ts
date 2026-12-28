@@ -543,8 +543,8 @@ export interface EmployeeLeaderboardItem {
   connected_target: number;
   connected_pct: number;
   outdoor_visits: number;
-  outdoor_target: number;
-  outdoor_pct: number;
+  outdoor_target: number | null; // null = no outdoor target set
+  outdoor_pct: number | null;
   meeting_minutes: number;
   actual_collections: number;
   collection_target: number;

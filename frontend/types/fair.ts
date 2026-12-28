@@ -12,6 +12,8 @@ export interface Fair {
   description?: string | null;
   /** Set when the fair comes from the Sunset CRM: name and dates are changed there */
   crm_id?: string | null;
+  /** Set when the fair was deleted in the CRM; then it can be deleted here if no lead uses it */
+  crm_removed_at?: string | null;
 }
 
 export interface FairPayload {

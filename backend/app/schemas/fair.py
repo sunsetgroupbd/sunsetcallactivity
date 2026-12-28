@@ -1,7 +1,7 @@
 """Fairs (admin) and bulk fair-lead entry (executives)."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import List, Literal, Optional
 
 from pydantic import BaseModel, Field, model_validator
@@ -41,6 +41,7 @@ class FairRead(BaseModel):
     is_active: bool = True
     description: Optional[str] = None
     crm_id: Optional[str] = None  # set = comes from the Sunset CRM (name and dates are edited there)
+    crm_removed_at: Optional[datetime] = None  # set = deleted in the CRM; can be deleted here if it has no leads
 
     model_config = {"from_attributes": True}
 

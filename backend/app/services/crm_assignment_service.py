@@ -214,7 +214,8 @@ async def save_fairs(db: AsyncSession, items: List[Dict[str, Any]]) -> Dict[str,
     """Create or update fairs from the CRM. Returns {crm id: fair id} for every CRM fair.
 
     Name, dates and description follow the CRM. A fair removed (or turned off)
-    in the CRM is hidden here; its leads keep it. Hiding one here stays hidden. Missing dates fall back to the
+    in the CRM is hidden here; its leads keep it. One gone from the CRM is also marked
+    crm_removed_at, so an admin can delete it here when no lead uses it. Hiding one here stays hidden. Missing dates fall back to the
     day it was made in the CRM."""
     today, _, _ = get_dhaka_date_and_time()
     have = {f.crm_id: f for f in (await db.execute(select(Fair).where(Fair.crm_id.is_not(None)))).scalars().all()}
@@ -246,10 +247,17 @@ async def save_fairs(db: AsyncSession, items: List[Dict[str, Any]]) -> Dict[str,
             for key, val in values.items():
                 if getattr(fair, key) != val:
                     setattr(fair, key, val)
+        if fair.crm_removed_at is not None:
+            fair.crm_removed_at = None  # back in the CRM
         seen[crm_id] = fair
+    now = datetime.now(timezone.utc)
     for crm_id, fair in have.items():
-        if crm_id not in seen and fair.is_active:
-            fair.is_active = False
+        if crm_id not in seen:
+            if fair.is_active:
+                fair.is_active = False
+            # a failed CRM call raises before this, so a missing fair really is gone from the CRM
+            if fair.crm_removed_at is None:
+                fair.crm_removed_at = now
     await db.flush()
     return {k: f.id for k, f in seen.items()}
 

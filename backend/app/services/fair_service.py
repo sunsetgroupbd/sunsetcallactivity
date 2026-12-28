@@ -114,7 +114,15 @@ class FairService:
     async def delete_fair(self, fair_id: int) -> None:
         fair = await self._get_fair(fair_id)
         if fair.crm_id:
-            raise HTTPException(status_code=400, detail="This fair comes from the CRM. Delete it in the CRM, or hide it here.")
+            if fair.crm_removed_at is None:
+                raise HTTPException(status_code=400, detail="This fair comes from the CRM. Delete it in the CRM, or hide it here.")
+            # deleted in the CRM: allowed only while no lead points to it, so reports keep their fair
+            used = (await self.db.execute(select(func.count()).select_from(Lead).where(Lead.fair_id == fair_id))).scalar_one()
+            if used:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"This fair has {used} lead(s), so it stays (hidden) to keep their fair in reports.",
+                )
         # its leads stay, as fair leads with no fair chosen
         await self.db.execute(update(Lead).where(Lead.fair_id == fair_id).values(fair_id=None))
         await self.db.delete(fair)

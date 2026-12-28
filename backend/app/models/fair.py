@@ -23,6 +23,8 @@ class Fair(Base):
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     # Set when the fair comes from the Sunset CRM (its campaign id); the CRM owns name and dates
     crm_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, unique=True)
+    # Set when a CRM fair is no longer in the CRM (deleted there); cleared if it comes back
+    crm_removed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_by_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )

@@ -137,3 +137,34 @@ async def test_no_fair_then_assign_and_delete(client: AsyncClient, no_commit, ad
     assert r.status_code == 204
     r = await client.get("/api/v1/fairs/leads?which=no_fair", headers=eh)
     assert r.json()["no_fair"] == 2
+
+
+@pytest.mark.asyncio
+async def test_crm_fair_deleted_in_crm_can_be_deleted_when_unused(client: AsyncClient, no_commit, db, admin_user, employee_user):
+    from app.services.crm_assignment_service import save_fairs
+
+    ah = await admin_headers(client, admin_user)
+    crm = [{"id": "c1", "name": "ICCB Fair"}, {"id": "c2", "name": "Rehab CRM Fair"}]
+    ids = await save_fairs(db, crm)
+    unused, used = ids["c1"], ids["c2"]
+    eh = await emp_headers(client, employee_user)
+    r = await client.post("/api/v1/fairs/leads", json={"phones": ["01911000009"], "fair_id": used}, headers=eh)
+    assert r.status_code in (200, 201), r.text
+
+    # still in the CRM: cannot delete here
+    r = await client.delete(f"/api/v1/fairs/{unused}", headers=ah)
+    assert r.status_code == 400
+
+    # both deleted in the CRM (it may have no fairs left at all)
+    await save_fairs(db, [])
+    by_id = {f["id"]: f for f in (await client.get("/api/v1/fairs", headers=ah)).json()}
+    assert by_id[unused]["crm_removed_at"] and by_id[unused]["is_active"] is False
+    r = await client.delete(f"/api/v1/fairs/{used}", headers=ah)
+    assert r.status_code == 400 and "1 lead" in r.json()["detail"]
+    r = await client.delete(f"/api/v1/fairs/{unused}", headers=ah)
+    assert r.status_code == 204
+
+    # back in the CRM: the mark is cleared
+    await save_fairs(db, [{"id": "c2", "name": "Rehab CRM Fair"}])
+    by_id = {f["id"]: f for f in (await client.get("/api/v1/fairs", headers=ah)).json()}
+    assert by_id[used]["crm_removed_at"] is None

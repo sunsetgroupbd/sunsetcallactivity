@@ -220,7 +220,7 @@ export function FairsSection() {
                         <span className={cn("shrink-0 rounded-full px-2 py-px text-[10px] font-bold", ph.chip)}>{ph.label}</span>
                         {f.crm_id && (
                           <span className="shrink-0 rounded-full bg-rose-50 px-2 py-px text-[10px] font-bold text-rose-700 ring-1 ring-rose-200" title="Made in the CRM">
-                            CRM
+                            {f.crm_removed_at ? "Deleted in CRM" : "CRM"}
                           </span>
                         )}
                       </div>
@@ -237,7 +237,8 @@ export function FairsSection() {
                     <button type="button" onClick={() => openEdit(f)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-500 active:bg-slate-100 cursor-pointer" title="Edit">
                       <Pencil className="h-4 w-4" />
                     </button>
-                    {canDelete && !f.crm_id && (
+                    {/* a CRM fair can be deleted here only once it is gone from the CRM and has no leads */}
+                    {canDelete && (!f.crm_id || (!!f.crm_removed_at && f.stats.total === 0)) && (
                       <button type="button" onClick={() => setToDelete(f)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-400 active:bg-rose-50 hover:text-rose-600 cursor-pointer" title="Delete">
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -309,7 +310,11 @@ export function FairsSection() {
       <Modal isOpen={toDelete !== null} onClose={() => setToDelete(null)} title="Delete fair" maxWidth="max-w-sm">
         <div className="space-y-3 p-4 text-sm text-slate-700">
           <p>
-            Delete <b>{toDelete?.name}</b>? Its {toDelete?.stats.total ?? 0} leads stay with the executives, as fair leads with no fair.
+            {toDelete?.crm_id ? (
+              <>Delete <b>{toDelete.name}</b>? It was deleted in the CRM and has no leads, so nothing else changes.</>
+            ) : (
+              <>Delete <b>{toDelete?.name}</b>? Its {toDelete?.stats.total ?? 0} leads stay with the executives, as fair leads with no fair.</>
+            )}
           </p>
           <div className="flex gap-2">
             <button type="button" onClick={() => setToDelete(null)} className="h-11 flex-1 rounded-xl border border-slate-300 text-sm font-bold text-slate-700 cursor-pointer">Cancel</button>

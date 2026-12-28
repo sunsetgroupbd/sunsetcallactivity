@@ -782,7 +782,7 @@ async def ensure_schema_updates(engine: AsyncEngine, is_sqlite: bool) -> None:
 
     # Fairs from the Sunset CRM: CRM id and the fair's description
     try:
-        fair_cols = {"description": "TEXT", "crm_id": "VARCHAR(64)"}
+        fair_cols = {"description": "TEXT", "crm_id": "VARCHAR(64)", "crm_removed_at": "TIMESTAMP WITH TIME ZONE"}
         async with engine.begin() as conn:
             if is_sqlite:
                 have = {row[1] for row in (await conn.execute(text("PRAGMA table_info(fairs)"))).fetchall()}

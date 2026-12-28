@@ -193,7 +193,7 @@ export function Modal({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-150 overflow-y-auto">
       <div
         className={cn(
-          "bg-white rounded-xl shadow-2xl border border-slate-200 w-full flex flex-col max-h-[92vh] sm:max-h-[88vh] overflow-hidden my-auto animate-in zoom-in-95 duration-150",
+          "bg-white rounded-xl shadow-2xl border border-slate-200 w-full flex flex-col max-h-[calc(100svh-1rem)] sm:max-h-[88svh] overflow-hidden my-auto animate-in zoom-in-95 duration-150",
           maxWidth
         )}
       >
@@ -215,7 +215,7 @@ export function Modal({
             ✕
           </button>
         </div>
-        <div className="p-4 sm:p-6 overflow-y-auto overscroll-contain flex-1">
+        <div className="p-4 sm:p-6 overflow-y-auto overscroll-contain flex-1 min-h-0 [-webkit-overflow-scrolling:touch]">
           {children}
         </div>
       </div>

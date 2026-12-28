@@ -511,7 +511,7 @@ export function MeetingSheet({
 
         {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">{error}</p>}
 
-        <div className="flex items-center gap-2 border-t border-slate-100 pt-3">
+        <div className="sticky bottom-0 z-10 -mx-4 -mb-4 flex items-center gap-2 border-t border-slate-100 bg-white px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:-mx-6 sm:-mb-6 sm:px-6">
           {isEdit && !locked && !isCancelled && !cancelling && (
             <Button variant="outline" size="sm" onClick={() => setCancelling(true)} disabled={saving} className="border-rose-300 text-rose-700">
               <Ban className="mr-1 h-4 w-4" />

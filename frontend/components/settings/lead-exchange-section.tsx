@@ -66,7 +66,7 @@ export function LeadExchangeSection() {
               Lead Exchange
             </CardTitle>
             <p className="mt-0.5 text-xs text-slate-500">
-              New Assignment leads not dialed in time, and leads NI for too long, move to someone else.
+              Leads not dialed in time, or left NI, move to someone else.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -94,28 +94,19 @@ export function LeadExchangeSection() {
           {rules && (
             <ul className="space-y-1 rounded-xl bg-slate-50 p-3 text-[11px] leading-relaxed text-slate-600">
               <li>
-                <b className="text-slate-800">Exchange:</b> a New Assignment lead not dialed within {rules.dial_hours} hours ({rules.next_dial_hours} hours for each holder after a move)
-                (any dial counts, NR too) goes to the best performer in the holder&apos;s team; after {rules.team_days} days
-                to anyone in the company. People who had it are skipped; anyone with {rules.max_pending}+ undialed New
-                Assignment leads is skipped.
+                <b className="text-slate-800">Not dialed:</b> {rules.dial_hours}h (then {rules.next_dial_hours}h) → best in team; after{" "}
+                {rules.team_days} days → company.
               </li>
               <li>
-                <b className="text-slate-800">Performance</b> (last 30 days): HP/P rate 40%, meetings done with a lead 30%, leads
-                onboarded 20%, dials against the daily target 10%. Under 50 dials: the team&apos;s average.
+                <b className="text-slate-800">NI:</b> after {rules.ni_hours}h → best in team as FUP.
               </li>
               <li>
-                <b className="text-slate-800">NI Exchange:</b> {rules.ni_hours} hours after the holder marks a lead NI, it
-                goes to the best performer in their team who has not had it, as FUP. If they mark it NI too, it moves
-                again {rules.ni_hours} hours later. Nobody new left in the team: anyone in the company (up to{" "}
-                {rules.ni_per_day} a person a day).
-              </li>
-              <li>
-                <b className="text-slate-800">Junk:</b> NI from {rules.junk_ni_people} different employees. See{" "}
+                <b className="text-slate-800">Junk:</b> NI from {rules.junk_ni_people} people →{" "}
                 <Link href="/junk-leads" className="font-bold text-emerald-700 underline">
                   Junk Leads
                 </Link>
-                .
               </li>
+              <li className="text-slate-500">Best = HP/P, meetings, onboards and dials of the last 30 days.</li>
             </ul>
           )}
 

@@ -361,7 +361,7 @@ export function KPILeaderboard({
                 </>
               ) : (
                 <p className="text-[11px] text-slate-500 pt-1 font-medium">
-                  {personal.outdoor_visits === 1 ? "1 visit" : `${personal.outdoor_visits} visits`} · no target
+                  {personal.outdoor_visits === 1 ? "1 visit" : `${personal.outdoor_visits} visits`}
                 </p>
               )}
             </div>

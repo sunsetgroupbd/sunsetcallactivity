@@ -98,7 +98,8 @@ async def global_exception_handler(request: Request, exc: Exception):
         headers["Access-Control-Allow-Credentials"] = "true"
     return JSONResponse(
         status_code=500,
-        content={"detail": f"Internal server error: {str(exc)}"},
+        # the details (SQL etc.) go to the server log only; people get a plain message
+        content={"detail": "Something went wrong on the server. Please try again; if it keeps happening, tell the admin."},
         headers=headers,
     )
 

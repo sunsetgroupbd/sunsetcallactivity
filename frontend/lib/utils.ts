@@ -119,6 +119,10 @@ export function formatEmployeeId(
     return `${year}${String(seq).padStart(4, "0")}`;
   }
 
+  // A custom ID with 5+ digits (e.g. 11111111) is shown as typed. Adding the year in front
+  // would make a different, too-large number, and saving the form would then fail.
+  if (id >= 10000) return String(id);
+
   // Determine year: from createdAtOrYear, or fallback to current calendar year
   let year: number;
   if (typeof createdAtOrYear === "number") {

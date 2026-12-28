@@ -632,8 +632,8 @@ export default function EmployeesPage() {
         const trimmedId = employeeIdInput.trim();
         if (trimmedId) {
           const parsedId = parseInt(trimmedId, 10);
-          if (isNaN(parsedId) || parsedId <= 0) {
-            setFormError("Employee ID must be a valid positive number.");
+          if (isNaN(parsedId) || parsedId <= 0 || parsedId > 2147483647) {
+            setFormError("Employee ID must be a number from 1 to 2147483647 (at most 10 digits), e.g. 20260012.");
             setFormSubmitting(false);
             return;
           }
@@ -662,8 +662,8 @@ export default function EmployeesPage() {
         const trimmedId = employeeIdInput.trim();
         if (trimmedId) {
           parsedId = parseInt(trimmedId, 10);
-          if (isNaN(parsedId) || parsedId <= 0) {
-            setFormError("Employee ID must be a valid positive number.");
+          if (isNaN(parsedId) || parsedId <= 0 || parsedId > 2147483647) {
+            setFormError("Employee ID must be a number from 1 to 2147483647 (at most 10 digits), e.g. 20260012.");
             setFormSubmitting(false);
             return;
           }
@@ -1334,7 +1334,7 @@ export default function EmployeesPage() {
                   }
                   value={employeeIdInput}
                   onChange={(e) => {
-                    const val = e.target.value.replace(/\D/g, "");
+                    const val = e.target.value.replace(/\D/g, "").slice(0, 10);
                     setEmployeeIdInput(val);
                   }}
                   className={`w-full font-mono font-bold text-xs px-3 py-2 border rounded-lg focus:outline-none transition-colors ${

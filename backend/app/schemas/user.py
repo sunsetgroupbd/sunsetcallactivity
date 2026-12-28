@@ -44,13 +44,26 @@ class UserBase(BaseModel):
         return _parse_role(v)
 
 
+MAX_EMPLOYEE_ID = 2_147_483_647  # the database id column is a 32-bit integer
+
+
+def _check_employee_id(v: Optional[int]) -> Optional[int]:
+    if v is not None and not (1 <= v <= MAX_EMPLOYEE_ID):
+        raise ValueError("Employee ID must be a number from 1 to 2147483647 (at most 10 digits), e.g. 20260012.")
+    return v
+
+
 class UserCreate(UserBase):
     password: str = Field(..., min_length=8, max_length=128)
     id: Optional[int] = Field(None, description="Optional custom numeric Employee ID")
 
+    _id_range = field_validator("id")(_check_employee_id)
+
 
 class UserUpdate(BaseModel):
     id: Optional[int] = Field(None, description="Optional updated numeric Employee ID")
+
+    _id_range = field_validator("id")(_check_employee_id)
     full_name: Optional[str] = Field(None, max_length=200)
     email: Optional[str] = Field(None, max_length=255)
     phone: Optional[str] = Field(None, max_length=50)

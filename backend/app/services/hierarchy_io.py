@@ -63,6 +63,8 @@ def employee_code(u: User) -> str:
         return str(i)
     if 2000000 <= i < 3000000:
         return f"{i // 1000}{i % 1000:04d}"
+    if i >= 10000:
+        return str(i)  # a custom ID (e.g. 11111111) is shown as typed
     year = u.created_at.year if u.created_at and u.created_at.year >= 2000 else datetime.now().year
     return f"{year}{i:04d}"
 

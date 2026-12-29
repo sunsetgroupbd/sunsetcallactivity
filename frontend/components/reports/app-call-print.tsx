@@ -32,8 +32,13 @@ function dur(sec?: number | null): string {
 }
 
 const dhaka = (opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Dhaka", ...opts });
-const callTime = dhaka({ day: "2-digit", month: "short", hour: "numeric", minute: "2-digit" });
-const printedAt = dhaka({ day: "2-digit", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+// Bangladesh time with AM/PM, e.g. "29 Dec, 6:25 PM"
+const ampm = (opts: Intl.DateTimeFormatOptions) => {
+  const f = dhaka({ ...opts, hour12: true });
+  return { format: (d: Date) => f.format(d).replace(/\b(am|pm)\b/i, (m) => m.toUpperCase()) };
+};
+const callTime = ampm({ day: "2-digit", month: "short", hour: "numeric", minute: "2-digit" });
+const printedAt = ampm({ day: "2-digit", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
 const dayFmt = dhaka({ day: "2-digit", month: "short", year: "numeric" });
 
 /** When the phone last synced (same time the report page shows) */

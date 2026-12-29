@@ -36,8 +36,11 @@ const dateTimeFmt = new Intl.DateTimeFormat("en-GB", {
   month: "short",
   hour: "numeric",
   minute: "2-digit",
+  hour12: true,
 });
-const when = (iso?: string | null) => (iso ? dateTimeFmt.format(new Date(iso)) : "Never");
+// Bangladesh time with AM/PM, e.g. "29 Dec, 6:25 PM"
+const when = (iso?: string | null) =>
+  iso ? dateTimeFmt.format(new Date(iso)).replace(/\b(am|pm)\b/i, (m) => m.toUpperCase()) : "Never";
 
 const inputCls =
   "h-9 rounded-md border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-green-600";

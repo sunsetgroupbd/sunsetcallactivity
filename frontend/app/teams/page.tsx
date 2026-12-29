@@ -1002,6 +1002,30 @@ export default function TeamHierarchyPage() {
     return () => window.removeEventListener("beforeunload", warn);
   }, [pendingCount]);
 
+  // While dragging, scroll the page when the pointer is near the top or bottom of the screen
+  useEffect(() => {
+    if (dragId == null) return;
+    let y = -1;
+    let frame = 0;
+    const edge = 120;
+    const maxStep = 28;
+    const onOver = (e: DragEvent) => {
+      y = e.clientY;
+    };
+    const tick = () => {
+      const h = window.innerHeight;
+      if (y >= 0 && y < edge) window.scrollBy(0, -Math.ceil(((edge - y) / edge) * maxStep));
+      else if (y > h - edge) window.scrollBy(0, Math.ceil((Math.min(edge, y - (h - edge)) / edge) * maxStep));
+      frame = requestAnimationFrame(tick);
+    };
+    document.addEventListener("dragover", onOver);
+    frame = requestAnimationFrame(tick);
+    return () => {
+      document.removeEventListener("dragover", onOver);
+      cancelAnimationFrame(frame);
+    };
+  }, [dragId]);
+
   // ─── Security Check ─────────────────────────────────────────────────────────
   if (!authLoading && !isAdmin && !isSubAdmin) {
     return (

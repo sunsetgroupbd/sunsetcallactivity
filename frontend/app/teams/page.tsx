@@ -30,6 +30,7 @@ import {
   RefreshCw,
   SlidersHorizontal,
   ChevronsUpDown,
+  GripVertical,
 } from "lucide-react";
 
 import { HierarchyImportExport } from "@/components/teams/hierarchy-io";
@@ -248,6 +249,53 @@ function IdTag({ id }: { id: number }) {
   );
 }
 
+// ─── Rearrange (drag and drop) helpers ───────────────────────────────────────
+type Placement = { role: UserRole; team_id: number | null; reporting_manager_id: number | null };
+type DropTarget =
+  | { kind: "lead"; lead: User }
+  | { kind: "group"; teamId: number }
+  | { kind: "independent" }
+  | { kind: "unassigned" };
+
+function dropKey(t: DropTarget) {
+  return t.kind === "lead" ? `lead-${t.lead.id}` : t.kind === "group" ? `group-${t.teamId}` : t.kind;
+}
+
+/** True when id reports (directly or further down) to managerId */
+function isUnder(id: number, managerId: number, people: User[]) {
+  const byId = new Map(people.map((p) => [p.id, p]));
+  let cur = byId.get(id);
+  for (let i = 0; cur && cur.reporting_manager_id && i < 20; i++) {
+    if (cur.reporting_manager_id === managerId) return true;
+    cur = byId.get(cur.reporting_manager_id);
+  }
+  return false;
+}
+
+/**
+ * Where a dragged person lands on a target, or null when that drop is not allowed.
+ * Roles never change by dragging: Executive -> T.L. / C.O. / group / Unassigned,
+ * T.L. -> C.O. / group / Independent, C.O. -> group / Independent.
+ */
+function placementFor(person: User, target: DropTarget, people: User[]): Placement | null {
+  const role = normalizeRole(person.role, person.designation);
+  if (role === "admin" || role === "sub_admin") return null;
+  if (target.kind === "lead") {
+    const lead = people.find((p) => p.id === target.lead.id) ?? target.lead;
+    if (lead.id === person.id || isUnder(lead.id, person.id, people)) return null;
+    const leadRole = normalizeRole(lead.role, lead.designation);
+    if (role === "employee" || (role === "tl" && leadRole === "co")) {
+      return { role, team_id: lead.team_id ?? null, reporting_manager_id: lead.id };
+    }
+    return null;
+  }
+  if (target.kind === "group") return { role, team_id: target.teamId, reporting_manager_id: null };
+  if (target.kind === "independent") {
+    return role === "employee" ? null : { role, team_id: null, reporting_manager_id: null };
+  }
+  return role === "employee" ? { role, team_id: null, reporting_manager_id: null } : null;
+}
+
 export default function TeamHierarchyPage() {
   const router = useRouter();
   const { user: currentUser, isAdmin, isSubAdmin, canDelete, loading: authLoading } = useAuth();
@@ -413,6 +461,21 @@ export default function TeamHierarchyPage() {
     setCollapsedNodes(next);
   };
 
+  // ─── Rearrange mode (desktop): drag people around, then Save all at once ──────
+  const [rearrange, setRearrange] = useState(false);
+  const [pending, setPending] = useState<Record<number, Placement>>({});
+  const [dragId, setDragId] = useState<number | null>(null);
+  const [overKey, setOverKey] = useState<string | null>(null);
+  const [savingPending, setSavingPending] = useState(false);
+  const pendingCount = Object.keys(pending).length;
+
+  // The tree shows unsaved moves in place
+  const viewEmployees = useMemo(
+    () => employees.map((e) => (pending[e.id] ? { ...e, ...pending[e.id] } : e)),
+    [employees, pending]
+  );
+  const originalById = useMemo(() => new Map(employees.map((e) => [e.id, e])), [employees]);
+
   // ─── Computed Hierarchy Metrics ─────────────────────────────────────────────
   const stats = useMemo(() => {
     let totalCo = 0;
@@ -420,7 +483,7 @@ export default function TeamHierarchyPage() {
     let totalExec = 0;
     let totalUnassigned = 0;
 
-    employees.forEach((emp) => {
+    viewEmployees.forEach((emp) => {
       const role = normalizeRole(emp.role, emp.designation);
       if (role === "admin" || role === "sub_admin") return;
       if (!emp.team_id) {
@@ -437,12 +500,12 @@ export default function TeamHierarchyPage() {
       totalTl,
       totalExec,
       totalUnassigned,
-      totalStaff: employees.filter((e) => {
+      totalStaff: viewEmployees.filter((e) => {
         const r = normalizeRole(e.role, e.designation);
         return r !== "admin" && r !== "sub_admin";
       }).length,
     };
-  }, [teams, employees]);
+  }, [teams, viewEmployees]);
 
   // ─── Filtered Data ──────────────────────────────────────────────────────────
   const visibleTeams = useMemo(() => {
@@ -454,7 +517,7 @@ export default function TeamHierarchyPage() {
 
   // No group: a T.L. / C.O. with their people is an independent team; the rest is unassigned
   const { independentHeads, independentUnder, unassignedEmployees } = useMemo(() => {
-    const noGroup = employees.filter((emp) => {
+    const noGroup = viewEmployees.filter((emp) => {
       const role = normalizeRole(emp.role, emp.designation);
       return !emp.team_id && role !== "admin" && role !== "sub_admin";
     });
@@ -470,7 +533,7 @@ export default function TeamHierarchyPage() {
         (e) => !managerIds.has(e.id) && !(e.reporting_manager_id && managerIds.has(e.reporting_manager_id))
       ),
     };
-  }, [employees]);
+  }, [viewEmployees]);
 
   // Available staff for promoting/assigning (excluding admins)
   const assignableEmployees = useMemo(() => {
@@ -804,6 +867,141 @@ export default function TeamHierarchyPage() {
     }
   };
 
+  // ─── Rearrange: drag, drop, save ────────────────────────────────────────────
+  const dragged = dragId != null ? viewEmployees.find((e) => e.id === dragId) ?? null : null;
+  const canDrop = (t: DropTarget) => !!dragged && !!placementFor(dragged, t, viewEmployees);
+
+  const applyDrop = (target: DropTarget) => {
+    const person = dragged;
+    setDragId(null);
+    setOverKey(null);
+    if (!person) return;
+    const place = placementFor(person, target, viewEmployees);
+    if (!place) return;
+    // a T.L. / C.O. moving to another group takes everyone under them along
+    const team = (person.team_id ?? null) !== place.team_id
+      ? viewEmployees.filter((e) => e.id !== person.id && isUnder(e.id, person.id, viewEmployees))
+      : [];
+    setPending((prev) => {
+      const next = { ...prev };
+      const put = (id: number, p: Placement) => {
+        const o = originalById.get(id);
+        const same =
+          o &&
+          normalizeRole(o.role, o.designation) === p.role &&
+          (o.team_id ?? null) === p.team_id &&
+          (o.reporting_manager_id ?? null) === p.reporting_manager_id;
+        if (same) delete next[id];
+        else next[id] = p;
+      };
+      put(person.id, place);
+      team.forEach((e) =>
+        put(e.id, {
+          role: normalizeRole(e.role, e.designation),
+          team_id: place.team_id,
+          reporting_manager_id: e.reporting_manager_id ?? null,
+        })
+      );
+      return next;
+    });
+  };
+
+  const dragProps = (u: User) =>
+    rearrange
+      ? {
+          draggable: true,
+          onDragStart: (ev: React.DragEvent) => {
+            ev.stopPropagation();
+            ev.dataTransfer.effectAllowed = "move";
+            ev.dataTransfer.setData("text/plain", String(u.id));
+            setDragId(u.id);
+          },
+          onDragEnd: () => {
+            setDragId(null);
+            setOverKey(null);
+          },
+        }
+      : {};
+  const dragCls = (u: User) =>
+    cn(
+      rearrange && "cursor-grab active:cursor-grabbing",
+      pending[u.id] && "ring-2 ring-indigo-400 ring-offset-1",
+      dragId === u.id && "opacity-40"
+    );
+  const dropProps = (t: DropTarget) =>
+    rearrange
+      ? {
+          onDragOver: (ev: React.DragEvent) => {
+            if (!canDrop(t)) return; // let it reach the block around it
+            ev.preventDefault();
+            ev.stopPropagation();
+            ev.dataTransfer.dropEffect = "move";
+            const k = dropKey(t);
+            if (overKey !== k) setOverKey(k);
+          },
+          onDrop: (ev: React.DragEvent) => {
+            if (!canDrop(t)) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            applyDrop(t);
+          },
+        }
+      : {};
+  const dropCls = (t: DropTarget) =>
+    dragged && canDrop(t)
+      ? overKey === dropKey(t)
+        ? "ring-2 ring-indigo-500 ring-offset-2"
+        : "ring-1 ring-indigo-200"
+      : "";
+
+  const describePlace = (p: Placement) => {
+    if (p.reporting_manager_id) {
+      const m = viewEmployees.find((e) => e.id === p.reporting_manager_id);
+      return m ? `${m.full_name} (${leadLabel(m)})` : "a leader";
+    }
+    if (p.team_id) return `${teams.find((t) => t.id === p.team_id)?.name ?? "a group"} (no C.O.)`;
+    return p.role === "employee" ? "Unassigned" : "Independent";
+  };
+
+  const cancelRearrange = () => {
+    if (pendingCount > 0 && !window.confirm(`Discard ${pendingCount} unsaved change${pendingCount === 1 ? "" : "s"}?`)) return;
+    setPending({});
+    setDragId(null);
+    setOverKey(null);
+    setRearrange(false);
+  };
+
+  const savePending = async () => {
+    const ids = Object.keys(pending).map(Number);
+    if (ids.length === 0) return;
+    setSavingPending(true);
+    const failed: string[] = [];
+    for (const id of ids) {
+      try {
+        await api.employees.update(id, pending[id] as any);
+      } catch (err: any) {
+        failed.push(`${originalById.get(id)?.full_name ?? id}: ${err?.message || "not saved"}`);
+      }
+    }
+    setPending({});
+    setRearrange(false);
+    setSavingPending(false);
+    await loadData();
+    if (failed.length) alert(`Some changes were not saved:\n${failed.join("\n")}`);
+    else showToast(`Saved ${ids.length} hierarchy change${ids.length === 1 ? "" : "s"}`);
+  };
+
+  // Warn before leaving the page with unsaved moves
+  useEffect(() => {
+    if (pendingCount === 0) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [pendingCount]);
+
   // ─── Security Check ─────────────────────────────────────────────────────────
   if (!authLoading && !isAdmin && !isSubAdmin) {
     return (
@@ -1011,8 +1209,70 @@ export default function TeamHierarchyPage() {
             >
               Collapse All
             </button>
+            <button
+              type="button"
+              onClick={() => (rearrange ? cancelRearrange() : setRearrange(true))}
+              className={cn(
+                "hidden lg:inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg border transition",
+                rearrange
+                  ? "bg-indigo-700 text-white border-indigo-700 hover:bg-indigo-800"
+                  : "text-indigo-700 border-indigo-300 bg-indigo-50 hover:bg-indigo-100"
+              )}
+              title="Drag people between T.L.s, C.O.s and groups, then save"
+            >
+              <GripVertical className="w-3.5 h-3.5" />
+              {rearrange ? "Exit Rearrange" : "Rearrange"}
+            </button>
           </div>
         </div>
+
+        {/* Rearrange bar (desktop only) */}
+        {rearrange && (
+          <div className="sticky top-2 z-30 hidden lg:block rounded-xl border border-indigo-300 bg-indigo-50/95 p-3 shadow-md space-y-2">
+            <div className="flex items-center gap-3">
+              <GripVertical className="w-4 h-4 text-indigo-600 shrink-0" />
+              <div className="flex-1 min-w-0">
+                <p className="text-xs text-indigo-950">
+                  <span className="font-bold">Rearrange mode:</span> drag a name onto a T.L., C.O. or group. Nothing is saved until you press Save.
+                </p>
+                <p className="text-[11px] text-indigo-700">
+                  Executive → T.L., C.O., group or Unassigned · T.L. → C.O., group or Independent · C.O. → group or Independent. A T.L. or C.O. takes their team along.
+                </p>
+              </div>
+              <span className="text-xs font-bold text-indigo-800 shrink-0">
+                {pendingCount} change{pendingCount === 1 ? "" : "s"}
+              </span>
+              <Button variant="outline" size="sm" onClick={cancelRearrange} disabled={savingPending} className="h-8 text-xs shrink-0">
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                onClick={savePending}
+                loading={savingPending}
+                disabled={pendingCount === 0}
+                className="h-8 text-xs bg-indigo-700 hover:bg-indigo-800 text-white shrink-0"
+              >
+                Save changes
+              </Button>
+            </div>
+            {pendingCount > 0 && (
+              <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                {Object.entries(pending).map(([id, p]) => {
+                  const o = originalById.get(Number(id));
+                  const followsLead = o && (o.reporting_manager_id ?? null) === p.reporting_manager_id;
+                  return (
+                    <span key={id} className="rounded-full border border-indigo-200 bg-white px-2 py-0.5 text-[11px] text-slate-700">
+                      <span className="font-semibold">{o?.full_name ?? id}</span> →{" "}
+                      {followsLead && p.reporting_manager_id
+                        ? `${teams.find((t) => t.id === p.team_id)?.name ?? "no group"} (with their leader)`
+                        : describePlace(p)}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Loading Skeleton */}
         {loading && (
@@ -1042,7 +1302,7 @@ export default function TeamHierarchyPage() {
           <div className="space-y-4">
             {/* If Teams exist, render each GL Team Card */}
             {visibleTeams.map((team) => {
-              const teamMembers = employees.filter((e) => e.team_id === team.id);
+              const teamMembers = viewEmployees.filter((e) => e.team_id === team.id);
               const cos = teamMembers.filter((e) => normalizeRole(e.role, e.designation) === "co");
               const tls = teamMembers.filter((e) => normalizeRole(e.role, e.designation) === "tl");
               const execs = teamMembers.filter((e) => normalizeRole(e.role, e.designation) === "employee");
@@ -1069,7 +1329,11 @@ export default function TeamHierarchyPage() {
               return (
                 <div
                   key={team.id}
-                  className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden transition-all"
+                  {...dropProps({ kind: "group", teamId: team.id })}
+                  className={cn(
+                    "bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden transition-all",
+                    dropCls({ kind: "group", teamId: team.id })
+                  )}
                 >
                   {/* GL Team Level Header */}
                   <div className="p-3.5 sm:p-4 bg-slate-50/80 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1214,7 +1478,13 @@ export default function TeamHierarchyPage() {
                             return (
                               <div
                                 key={co.id}
-                                className="bg-white border border-sky-200/80 rounded-xl overflow-hidden shadow-2xs"
+                                {...dragProps(co)}
+                                {...dropProps({ kind: "lead", lead: co })}
+                                className={cn(
+                                  "bg-white border border-sky-200/80 rounded-xl overflow-hidden shadow-2xs",
+                                  dragCls(co),
+                                  dropCls({ kind: "lead", lead: co })
+                                )}
                               >
                                 {/* C.O. Header Bar */}
                                 <div className="p-3 sm:p-3.5 bg-gradient-to-r from-sky-50/70 to-white border-b border-sky-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -1345,7 +1615,13 @@ export default function TeamHierarchyPage() {
                                           return (
                                             <div
                                               key={tl.id}
-                                              className="bg-amber-50/30 border border-amber-200/90 rounded-lg overflow-hidden"
+                                              {...dragProps(tl)}
+                                              {...dropProps({ kind: "lead", lead: tl })}
+                                              className={cn(
+                                                "bg-amber-50/30 border border-amber-200/90 rounded-lg overflow-hidden",
+                                                dragCls(tl),
+                                                dropCls({ kind: "lead", lead: tl })
+                                              )}
                                             >
                                               {/* T.L. Header */}
                                               <div className="p-2.5 sm:p-3 bg-gradient-to-r from-amber-50/90 to-white border-b border-amber-200/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -1439,7 +1715,11 @@ export default function TeamHierarchyPage() {
                                                       {execsUnderTl.map((ex) => (
                                                         <div
                                                           key={ex.id}
-                                                          className="flex items-center justify-between gap-1.5 p-1.5 bg-slate-50 hover:bg-slate-100/80 rounded border border-slate-200 transition"
+                                                          {...dragProps(ex)}
+                                                          className={cn(
+                                                            "flex items-center justify-between gap-1.5 p-1.5 bg-slate-50 hover:bg-slate-100/80 rounded border border-slate-200 transition",
+                                                            dragCls(ex)
+                                                          )}
                                                         >
                                                           <div className="flex items-center gap-1.5 min-w-0">
                                                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
@@ -1494,7 +1774,8 @@ export default function TeamHierarchyPage() {
                                           {directExecsUnderCo.map((ex) => (
                                             <span
                                               key={ex.id}
-                                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-slate-200 text-xs text-slate-700 shadow-2xs"
+                                              {...dragProps(ex)}
+                                              className={cn("inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-slate-200 text-xs text-slate-700 shadow-2xs", dragCls(ex))}
                                             >
                                               <span className="font-medium">{ex.full_name}</span> <IdTag id={ex.id} />
                                               <button
@@ -1541,7 +1822,16 @@ export default function TeamHierarchyPage() {
                           {tlsNoCo.map((tl) => {
                             const execsUnderTl = execs.filter((ex) => ex.reporting_manager_id === tl.id);
                             return (
-                              <div key={tl.id} className="rounded-lg border border-amber-200/90 bg-amber-50/30 p-2.5 space-y-2">
+                              <div
+                                key={tl.id}
+                                {...dragProps(tl)}
+                                {...dropProps({ kind: "lead", lead: tl })}
+                                className={cn(
+                                  "rounded-lg border border-amber-200/90 bg-amber-50/30 p-2.5 space-y-2",
+                                  dragCls(tl),
+                                  dropCls({ kind: "lead", lead: tl })
+                                )}
+                              >
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                   <div className="flex flex-wrap items-center gap-1.5">
                                     <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300">T.L.</span>
@@ -1586,7 +1876,8 @@ export default function TeamHierarchyPage() {
                                     {execsUnderTl.map((ex) => (
                                 <span
                                   key={ex.id}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-slate-200 text-xs text-slate-700 shadow-2xs"
+                                  {...dragProps(ex)}
+                                  className={cn("inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-slate-200 text-xs text-slate-700 shadow-2xs", dragCls(ex))}
                                 >
                                   <span className="font-medium">{ex.full_name}</span> <IdTag id={ex.id} />
                                   <button
@@ -1622,7 +1913,8 @@ export default function TeamHierarchyPage() {
                                 {execsDirect.map((ex) => (
                                   <span
                                   key={ex.id}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-slate-200 text-xs text-slate-700 shadow-2xs"
+                                  {...dragProps(ex)}
+                                  className={cn("inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-slate-200 text-xs text-slate-700 shadow-2xs", dragCls(ex))}
                                 >
                                   <span className="font-medium">{ex.full_name}</span> <IdTag id={ex.id} />
                                   <button
@@ -1656,7 +1948,10 @@ export default function TeamHierarchyPage() {
 
             {/* Independent Teams: no group, a T.L. / C.O. with their people */}
             {(selectedTeamFilter === "all" || selectedTeamFilter === "unassigned") && (
-              <div className="bg-white rounded-xl border border-indigo-200 p-4 shadow-2xs space-y-3">
+              <div
+                {...dropProps({ kind: "independent" })}
+                className={cn("bg-white rounded-xl border border-indigo-200 p-4 shadow-2xs space-y-3", dropCls({ kind: "independent" }))}
+              >
                 <div className="flex flex-wrap items-start justify-between gap-2 border-b border-indigo-100 pb-2">
                   <div>
                     <h3 className="text-sm font-bold text-slate-900">Independent Teams (no group) ({independentHeads.length})</h3>
@@ -1691,7 +1986,8 @@ export default function TeamHierarchyPage() {
                         {execsOf.map((ex) => (
                           <span
                           key={ex.id}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-slate-200 text-xs text-slate-700 shadow-2xs"
+                          {...dragProps(ex)}
+                          className={cn("inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-slate-200 text-xs text-slate-700 shadow-2xs", dragCls(ex))}
                         >
                           <span className="font-medium">{ex.full_name}</span> <IdTag id={ex.id} />
                           <button type="button" onClick={() => openMoveModal(ex)} className="text-slate-400 hover:text-slate-700 ml-0.5" title="Move">
@@ -1718,7 +2014,16 @@ export default function TeamHierarchyPage() {
                       </div>
                     );
                     return (
-                      <div key={head.id} className="rounded-lg border border-slate-200 bg-slate-50/40 p-3 space-y-2">
+                      <div
+                        key={head.id}
+                        {...dragProps(head)}
+                        {...dropProps({ kind: "lead", lead: head })}
+                        className={cn(
+                          "rounded-lg border border-slate-200 bg-slate-50/40 p-3 space-y-2",
+                          dragCls(head),
+                          dropCls({ kind: "lead", lead: head })
+                        )}
+                      >
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                             <span className={cn("text-[9.5px] font-bold px-1.5 py-0.5 rounded border", headRole === "co" ? "bg-sky-100 text-sky-900 border-sky-300" : "bg-amber-100 text-amber-900 border-amber-300")}>
@@ -1732,7 +2037,16 @@ export default function TeamHierarchyPage() {
                           </button>
                         </div>
                         {subTls.map((tl) => (
-                          <div key={tl.id} className="rounded-md border border-amber-200 bg-amber-50/40 p-2 space-y-1.5">
+                          <div
+                            key={tl.id}
+                            {...dragProps(tl)}
+                            {...dropProps({ kind: "lead", lead: tl })}
+                            className={cn(
+                              "rounded-md border border-amber-200 bg-amber-50/40 p-2 space-y-1.5",
+                              dragCls(tl),
+                              dropCls({ kind: "lead", lead: tl })
+                            )}
+                          >
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-[11px] font-bold text-slate-800">
                                 T.L. {tl.full_name} <IdTag id={tl.id} /> <span className="font-mono font-normal text-slate-500">@{tl.username}</span>
@@ -1753,8 +2067,11 @@ export default function TeamHierarchyPage() {
             )}
 
             {/* Unassigned Staff Section */}
-            {unassignedEmployees.length > 0 && (
-              <div className="bg-white rounded-xl border border-rose-200 p-4 shadow-2xs space-y-3">
+            {(unassignedEmployees.length > 0 || rearrange) && (
+              <div
+                {...dropProps({ kind: "unassigned" })}
+                className={cn("bg-white rounded-xl border border-rose-200 p-4 shadow-2xs space-y-3", dropCls({ kind: "unassigned" }))}
+              >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-rose-100 pb-3">
                   <div className="flex items-center gap-2">
                     <div className="w-7 h-7 rounded-lg bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
@@ -1837,8 +2154,10 @@ export default function TeamHierarchyPage() {
                     return (
                       <label
                         key={emp.id}
+                        {...dragProps(emp)}
                         className={cn(
                           "flex items-center gap-2 p-2 rounded-lg border text-xs cursor-pointer select-none transition",
+                          dragCls(emp),
                           isSelected
                             ? "bg-rose-50 border-rose-400 text-rose-950 font-semibold"
                             : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"

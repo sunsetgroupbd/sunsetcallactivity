@@ -74,7 +74,7 @@ export default function LoginPage() {
             priority
           />
           <h1 className="text-xs text-green-700 font-bold uppercase tracking-widest block mt-0.5">
-            Daily Call Activity Dashboard
+            Daily Call &amp; Activity Dashboard
           </h1>
         </div>
         <h2 className="mt-4 text-center text-xl font-bold tracking-tight text-slate-900">

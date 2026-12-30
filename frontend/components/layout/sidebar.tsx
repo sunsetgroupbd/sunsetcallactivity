@@ -109,7 +109,7 @@ export function Sidebar({
                 SUNSET GROUP
               </span>
               <span className="text-[10px] uppercase font-bold text-green-700 tracking-wider block mt-0.5">
-                Daily Call Activity
+                Daily Call &amp; Activity
               </span>
             </div>
           )}

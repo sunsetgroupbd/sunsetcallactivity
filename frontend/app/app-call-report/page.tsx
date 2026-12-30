@@ -588,7 +588,27 @@ export default function AppCallReportPage() {
             <summary className="cursor-pointer select-none text-xs font-semibold text-slate-700">
               No data from the app yet ({data.no_app.length})
             </summary>
-            <p className="mt-2 text-xs leading-relaxed text-slate-600">{data.no_app.join(", ")}</p>
+            <ol className="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200 max-h-96 overflow-y-auto">
+              {data.no_app.map((entry, i) => {
+                // "Name (ID 16)" with " (no phone number)" when the Phone field is empty
+                const noPhone = entry.endsWith(" (no phone number)");
+                const base = noPhone ? entry.slice(0, -" (no phone number)".length) : entry;
+                const m = base.match(/^(.*) \(ID (\d+)\)$/);
+                const name = m ? m[1] : base;
+                return (
+                  <li key={`${entry}-${i}`} className="flex items-center gap-3 px-3 py-1.5 text-xs">
+                    <span className="w-6 shrink-0 text-right tabular-nums text-slate-400">{i + 1}.</span>
+                    <span className="min-w-0 flex-1 truncate font-semibold text-slate-800">{name}</span>
+                    {m && <span className="shrink-0 tabular-nums text-slate-500">ID {m[2]}</span>}
+                    {noPhone && (
+                      <span className="shrink-0 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                        No phone number
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
           </details>
         )}
       </div>

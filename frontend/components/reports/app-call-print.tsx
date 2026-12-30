@@ -144,6 +144,7 @@ export function AppCallPrint({ job, onDone }: { job: AppCallPrintJob; onDone: ()
       <table>
         <thead>
           <tr>
+            <th className="n">#</th>
             <th>ID</th>
             <th>Employee</th>
             <th>SIM</th>
@@ -158,8 +159,9 @@ export function AppCallPrint({ job, onDone }: { job: AppCallPrintJob; onDone: ()
           </tr>
         </thead>
         <tbody>
-          {job.rows.map((r) => (
+          {job.rows.map((r, i) => (
             <tr key={r.sim_number}>
+              <td className="n">{i + 1}</td>
               <td>{r.employee_id ?? "—"}</td>
               <td>{r.employee_name}</td>
               <td>0{r.sim_number}</td>
@@ -177,7 +179,7 @@ export function AppCallPrint({ job, onDone }: { job: AppCallPrintJob; onDone: ()
         {job.rows.length > 1 && (
           <tfoot>
             <tr>
-              <td colSpan={3}>Total ({job.rows.length})</td>
+              <td colSpan={4}>Total ({job.rows.length})</td>
               <td className="n">{totals.total}</td>
               <td className="n">{totals.outgoing}</td>
               <td className="n">{totals.connected}</td>

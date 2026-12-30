@@ -465,7 +465,7 @@ export default function AppCallReportPage() {
           <>
             {/* Mobile cards */}
             <ul className="sm:hidden space-y-2">
-              {rows.map((r) => (
+              {rows.map((r, i) => (
                 <li key={r.sim_number}>
                   <button
                     type="button"
@@ -476,6 +476,7 @@ export default function AppCallReportPage() {
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="truncate text-sm font-bold text-slate-900">
+                        <span className="mr-1.5 tabular-nums text-slate-400">{i + 1}.</span>
                         {r.employee_name}
                         {r.employee_id ? <span className="ml-1.5 text-[11px] font-semibold text-slate-500">ID {r.employee_id}</span> : null}
                       </span>
@@ -500,6 +501,7 @@ export default function AppCallReportPage() {
               <table className="w-full text-xs">
                 <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-500">
                   <tr>
+                    <th className="w-10 px-3 py-2 text-right">#</th>
                     <th className="px-3 py-2 text-left">ID</th>
                     <th className="px-3 py-2 text-left">Employee</th>
                     <th className="px-3 py-2 text-right">Total calls</th>
@@ -513,7 +515,7 @@ export default function AppCallReportPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {rows.map((r) => {
+                  {rows.map((r, i) => {
                     const active = selected?.sim_number === r.sim_number;
                     return (
                       <tr
@@ -521,6 +523,7 @@ export default function AppCallReportPage() {
                         onClick={() => open(r)}
                         className={`cursor-pointer ${active ? "bg-green-50" : "hover:bg-slate-50"}`}
                       >
+                        <td className="px-3 py-2 text-right tabular-nums text-slate-400">{i + 1}</td>
                         <td className="px-3 py-2 tabular-nums text-slate-500">{r.employee_id ?? "—"}</td>
                         <td className="px-3 py-2 font-semibold text-slate-900">{r.employee_name}</td>
                         <td className="px-3 py-2 text-right font-bold tabular-nums text-slate-900">{totalCalls(r.calls)}</td>

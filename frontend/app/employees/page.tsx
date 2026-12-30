@@ -299,7 +299,8 @@ export default function EmployeesPage() {
       const roleParam = roleFilter === "all" ? undefined : roleFilter;
 
       const data = await api.employees.list({
-        search: debouncedSearch.trim() || undefined,
+        // A number (Employee ID or phone) is matched on this page: the ID shown can differ from the stored one
+        search: /^#?\d+$/.test(debouncedSearch.trim()) ? undefined : debouncedSearch.trim() || undefined,
         role: roleParam,
         is_active: activeParam,
         limit: 500,
@@ -351,8 +352,12 @@ export default function EmployeesPage() {
 
     if (!search.trim()) return list;
     const q = search.trim().toLowerCase();
+    const idQ = q.replace(/^#/, "");
+    const isNum = /^\d+$/.test(idQ);
     return list.filter(
       (emp) =>
+        (isNum &&
+          (formatEmployeeId(emp.id, emp.created_at).includes(idQ) || String(emp.id).includes(idQ))) ||
         emp.full_name?.toLowerCase().includes(q) ||
         emp.username?.toLowerCase().includes(q) ||
         emp.email?.toLowerCase().includes(q) ||
@@ -773,7 +778,7 @@ export default function EmployeesPage() {
                   <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
                   <input
                     type="text"
-                    placeholder="Search by name, username, email or phone..."
+                    placeholder="Search by name, ID, username, email or phone..."
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     className="w-full pl-9 pr-8 py-1.5 text-xs font-semibold text-slate-800 placeholder:text-slate-500 border border-slate-300 rounded focus:ring-1 focus:ring-green-600 focus:outline-none bg-white"

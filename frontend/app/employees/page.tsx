@@ -455,14 +455,18 @@ export default function EmployeesPage() {
   };
 
   const downloadSampleCsv = () => {
-    const csvContent =
-      "Employee ID,Full Name,Email,Phone Number,Designation,Role,GL Team,Reporting Manager\n" +
-      "101,Gazi Coordinator 1,co1@sunset.com,01700000001,Coordinator,co,Gazi Sir Team,\n" +
-      "102,Gazi TL 1,tl1@sunset.com,01700000002,Team Leader,tl,Gazi Sir Team,Gazi Coordinator 1\n" +
-      "103,Executive 1,exec1@sunset.com,01700000003,Sales Executive,employee,Gazi Sir Team,Gazi TL 1\n" +
-      "201,Hasib Coordinator 1,co2@sunset.com,01700000004,Coordinator,co,Hasib Sir Team,\n" +
-      "202,Hasib TL 1,tl2@sunset.com,01700000005,Team Leader,tl,Hasib Sir Team,Hasib Coordinator 1\n" +
-      "203,Executive 2,exec2@sunset.com,01700000006,Sales Executive,employee,Hasib Sir Team,Hasib TL 1\n";
+    // Employee ID is left empty: a new employee gets an ID on import. A filled-in ID that already
+    // exists updates that employee, so only put an ID here to update someone on purpose.
+    const group = teams[0]?.name ?? "Your Group Name";
+    const q = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+    const rows = [
+      ["Employee ID", "Full Name", "Email", "Phone Number", "Designation", "Role", "GL Team", "Reporting Manager"],
+      ["", "Sample Coordinator", "sample.co@example.com", "01700000001", "Coordinator", "co", group, ""],
+      ["", "Sample Team Leader", "sample.tl@example.com", "01700000002", "Team Leader", "tl", group, "Sample Coordinator"],
+      ["", "Sample Executive 1", "sample.exec1@example.com", "01700000003", "Sales Executive", "employee", group, "Sample Team Leader"],
+      ["", "Sample Executive 2", "sample.exec2@example.com", "01700000004", "Sales Executive", "employee", group, "Sample Team Leader"],
+    ];
+    const csvContent = rows.map((r) => r.map(q).join(",")).join("\n") + "\n";
 
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -1740,7 +1744,7 @@ export default function EmployeesPage() {
                     <span className="text-[11px] text-slate-500 block">
                       {bulkPreviewCount > 0
                         ? `${bulkPreviewCount} records detected`
-                        : "ID, Name, Email, Phone, Designation, Role, Team, Manager"}
+                        : "ID (empty for new), Name, Email, Phone, Designation, Role, Team, Manager"}
                     </span>
                   </div>
                 </label>

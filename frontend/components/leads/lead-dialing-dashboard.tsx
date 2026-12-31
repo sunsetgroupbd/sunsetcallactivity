@@ -1031,7 +1031,7 @@ export function LeadDialingDashboard({
       </div>
 
       {/* ── 1. Category Switcher (Sources) ─────────────────────────────────────── */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         {[ALL_SOURCE, ...SOURCES].map((src) => {
           const isSelected = selectedSource === src.key;
           const counts = src.key === "all" ? allCounts : summary ? summary[src.key] : null;

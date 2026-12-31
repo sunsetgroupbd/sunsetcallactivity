@@ -557,7 +557,8 @@ function ReportsContent() {
         )}
 
         {/* ── Filters Card ─────────────────────────────────────────────────── */}
-        <Card>
+        {/* not <Card>: its overflow-hidden cut off the open Employee list */}
+        <div className="relative z-20 bg-white border border-slate-200 rounded-lg shadow-xs">
           <CardContent className="p-4">
             <div className="flex flex-col gap-3">
               {/* Row 1: Search Bar & Actions */}
@@ -725,7 +726,7 @@ function ReportsContent() {
               </div>
             </div>
           </CardContent>
-        </Card>
+        </div>
 
         {/* ── Alerts ──────────────────────────────────────────────────────── */}
         {successMessage && (

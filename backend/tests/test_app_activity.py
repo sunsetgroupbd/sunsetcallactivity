@@ -184,6 +184,40 @@ async def test_delete_app_data_admin_only(client: AsyncClient, app_key, db, admi
 
 
 @pytest.mark.asyncio
+async def test_remove_device_keeps_calls_and_comes_back_on_sync(client: AsyncClient, app_key, db, admin_user, employee_user):
+    employee_user.phone = "01711000001"
+    await db.flush()
+    now = datetime.now(DHAKA)
+    old = (now - timedelta(days=40)).replace(microsecond=0).isoformat()
+    await client.post(
+        "/api/v1/app-activity/calls/sync",
+        json=_device(calls=[{"client_id": "r1", "number": "1", "type": "outgoing", "started_at": old, "duration_sec": 9}]),
+        headers=KEY,
+    )
+    h = await admin_headers(client, admin_user)
+    today = now.date().isoformat()
+    window = {"date_from": today, "date_to": today}
+    rep = (await client.get("/api/v1/app-activity/report", params=window, headers=h)).json()
+    assert [r["sim_number"] for r in rep["rows"]] == ["1711000001"]  # listed with 0 calls today
+
+    r = await client.delete("/api/v1/app-activity/device", params={"sim_number": "01711000001"}, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"devices": 1}
+    rep = (await client.get("/api/v1/app-activity/report", params=window, headers=h)).json()
+    assert rep["rows"] == []
+    assert any("(ID" in s for s in rep["no_app"])
+    # old calls are kept
+    past = (now - timedelta(days=40)).date().isoformat()
+    rep = (await client.get("/api/v1/app-activity/report", params={"date_from": past, "date_to": past}, headers=h)).json()
+    assert rep["rows"][0]["calls"]["outgoing"] == 1
+
+    # installed again: the next sync brings the phone back
+    await client.post("/api/v1/app-activity/ping", json=_device(device_id="device-0002"), headers=KEY)
+    rep = (await client.get("/api/v1/app-activity/report", params=window, headers=h)).json()
+    assert [r["sim_number"] for r in rep["rows"]] == ["1711000001"]
+
+
+@pytest.mark.asyncio
 async def test_office_hours_call_filter(client: AsyncClient, app_key, db, admin_user, employee_user):
     """hours=office counts only calls that start 10:00-19:00 Dhaka time, also on an off day (Friday here)."""
     employee_user.phone = "01711-000001"

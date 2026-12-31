@@ -115,6 +115,18 @@ async def delete_data(
     return await AppActivityService(db).delete_sim_data(_sim(sim_number))
 
 
+@router.delete("/device")
+async def remove_device(
+    sim_number: str = Query(...),
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Remove the app's phone from the report (app uninstalled). Old calls are kept. Admin only, not Sub Admin."""
+    if current_user.role != UserRole.ADMIN:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only an administrator can remove the app")
+    return await AppActivityService(db).remove_devices(_sim(sim_number))
+
+
 @router.get("/usage", response_model=AppUsageListResponse)
 async def usage(
     sim_number: str = Query(...),

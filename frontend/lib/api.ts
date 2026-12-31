@@ -1530,6 +1530,11 @@ export const api = {
       const q = new URLSearchParams(params);
       return request(`/app-activity/usage?${q.toString()}`);
     },
+    /** Admin only: take the phone off the report (app uninstalled); old calls stay, the next sync brings it back */
+    removeDevice: async (simNumber: string): Promise<{ devices: number }> => {
+      const q = new URLSearchParams({ sim_number: simNumber });
+      return request(`/app-activity/device?${q.toString()}`, { method: "DELETE" });
+    },
     /** Admin only: delete every call, usage row and device of one SIM number */
     deleteData: async (simNumber: string): Promise<{ calls: number; usage_rows: number; devices: number }> => {
       const q = new URLSearchParams({ sim_number: simNumber });

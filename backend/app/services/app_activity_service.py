@@ -444,6 +444,13 @@ class AppActivityService:
         await self.db.commit()
         return counts
 
+    async def remove_devices(self, sim: str) -> dict[str, int]:
+        """Forget the phone(s) of this SIM so it leaves the report; calls and usage stay.
+        If the app is installed again, its next sync registers the phone again."""
+        res = await self.db.execute(delete(AppDevice).where(AppDevice.sim_number == sim))
+        await self.db.commit()
+        return {"devices": res.rowcount or 0}
+
     async def list_calls(
         self, sim: str, date_from: date, date_to: date, call_type: Optional[str] = None, office_only: bool = False
     ) -> AppCallListResponse:

@@ -25,6 +25,7 @@ DELETE_URLS = [
     "/api/v1/leads-workflow/999999",
     "/api/v1/outdoor-logs/999999",
     "/api/v1/app-activity/data?sim_number=01711111111",
+    "/api/v1/app-activity/device?sim_number=01711111111",
 ]
 
 

@@ -210,6 +210,27 @@ export default function AppCallReportPage() {
     ];
   }, [today]);
 
+  const removeApp = async (r: AppEmployeeRow) => {
+    const who = r.employee_id ? r.employee_name : `number 0${r.sim_number}`;
+    if (
+      !window.confirm(
+        `Remove the app of ${who} from this report?\n\nUse this when the app was uninstalled. Old calls are kept. When the app is installed again, ${who} comes back after the first sync.`
+      )
+    )
+      return;
+    setDeleting(r.sim_number);
+    setError(null);
+    try {
+      await api.appActivity.removeDevice(r.sim_number);
+      if (selected?.sim_number === r.sim_number) setSelected(null);
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to remove the app.");
+    } finally {
+      setDeleting(null);
+    }
+  };
+
   const removeData = async (r: AppEmployeeRow) => {
     const who = r.employee_id ? r.employee_name : `number 0${r.sim_number}`;
     if (
@@ -313,6 +334,18 @@ export default function AppCallReportPage() {
             {selected.devices[0]?.app_version ? ` · app ${selected.devices[0].app_version}` : ""}
           </div>
         </div>
+        {canDelete && selected.devices.length > 0 && (
+          <button
+            type="button"
+            onClick={() => removeApp(selected)}
+            disabled={deleting === selected.sim_number}
+            title="App uninstalled: take this phone off the report. Old calls are kept."
+            className="inline-flex items-center gap-1 rounded-md border border-amber-200 px-2 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-50 disabled:opacity-50"
+          >
+            <Smartphone className="h-3.5 w-3.5" />
+            {deleting === selected.sim_number ? "Removing…" : "Remove app"}
+          </button>
+        )}
         {canDelete && (
           <button
             type="button"

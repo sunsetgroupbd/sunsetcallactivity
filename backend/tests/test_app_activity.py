@@ -181,3 +181,49 @@ async def test_delete_app_data_admin_only(client: AsyncClient, app_key, db, admi
     assert r.json() == {"calls": 1, "usage_rows": 0, "devices": 1}
     rep = (await client.get("/api/v1/app-activity/report", headers=h)).json()
     assert rep["rows"] == []
+
+
+@pytest.mark.asyncio
+async def test_office_hours_call_filter(client: AsyncClient, app_key, db, admin_user, employee_user):
+    """hours=office counts only calls that start 10:00-19:00 Dhaka time, also on an off day (Friday here)."""
+    employee_user.phone = "01711-000001"
+    await db.flush()
+    today = datetime.now(DHAKA).date()
+    day = today - timedelta(days=(today.weekday() - 4) % 7 or 7)  # the last Friday before today
+    at = lambda h, m: datetime(day.year, day.month, day.day, h, m, tzinfo=DHAKA).isoformat()  # noqa: E731
+    calls = [
+        {"client_id": "o1", "number": "01811111111", "type": "outgoing", "started_at": at(9, 59), "duration_sec": 10},
+        {"client_id": "o2", "number": "01811111112", "type": "outgoing", "started_at": at(10, 0), "duration_sec": 20},
+        {"client_id": "o3", "number": "01811111113", "type": "incoming", "started_at": at(18, 59), "duration_sec": 30},
+        {"client_id": "o4", "number": "01811111114", "type": "outgoing", "started_at": at(19, 0), "duration_sec": 40},
+        {"client_id": "o5", "number": "01811111115", "type": "missed", "started_at": at(21, 30), "duration_sec": 0},
+    ]
+    r = await client.post("/api/v1/app-activity/calls/sync", json=_device(calls=calls), headers=KEY)
+    assert r.status_code == 200, r.text
+
+    h = await admin_headers(client, admin_user)
+    params = {"date_from": day.isoformat(), "date_to": day.isoformat()}
+
+    def row(body):
+        return next(x for x in body["rows"] if x["employee_id"] == employee_user.id)["calls"]
+
+    full = await client.get("/api/v1/app-activity/report", params=params, headers=h)
+    assert full.status_code == 200 and full.json()["office_only"] is False
+    c = row(full.json())
+    assert (c["outgoing"], c["incoming"], c["missed"], c["talk_sec"]) == (3, 1, 1, 100)
+
+    office = await client.get("/api/v1/app-activity/report", params={**params, "hours": "office"}, headers=h)
+    assert office.status_code == 200 and office.json()["office_only"] is True
+    c = row(office.json())
+    assert (c["outgoing"], c["incoming"], c["missed"], c["talk_sec"]) == (1, 1, 0, 50)
+
+    lst = await client.get(
+        "/api/v1/app-activity/calls",
+        params={**params, "sim_number": "01711000001", "hours": "office"},
+        headers=h,
+    )
+    assert lst.status_code == 200
+    assert sorted(i["duration_sec"] for i in lst.json()["items"]) == [20, 30]
+
+    bad = await client.get("/api/v1/app-activity/report", params={**params, "hours": "night"}, headers=h)
+    assert bad.status_code == 422

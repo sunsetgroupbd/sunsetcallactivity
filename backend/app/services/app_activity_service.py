@@ -101,6 +101,13 @@ def office_window() -> tuple[time, time, set[int]]:
     return start, end, off
 
 
+def in_office_hours(started_at: datetime) -> bool:
+    """True when a call started inside office hours (Dhaka time, every day; off days are not applied)."""
+    o_start, o_end, _ = office_window()
+    local = _as_utc(started_at).astimezone(DHAKA_TZ).time()
+    return o_start <= local < o_end
+
+
 def office_seconds(day: date, intervals: Iterable[Iterable[str]]) -> int:
     """Seconds of the given foreground intervals that fall inside office hours on `day`.
 
@@ -308,20 +315,22 @@ class AppActivityService:
         )
 
     # ── report ──────────────────────────────────────────────────────────────
-    async def report(self, date_from: date, date_to: date) -> AppReportResponse:
+    async def report(self, date_from: date, date_to: date, office_only: bool = False) -> AppReportResponse:
         if date_from > date_to:
             date_from, date_to = date_to, date_from
         start, end = _utc_bounds(date_from, date_to)
         phone_map = await self._phone_map()
 
         calls: dict[str, CallTotals] = defaultdict(CallTotals)
-        for sim, ctype, dur in (
+        for sim, ctype, dur, started in (
             await self.db.execute(
-                select(AppCallRecord.sim_number, AppCallRecord.call_type, AppCallRecord.duration_sec).where(
-                    AppCallRecord.started_at >= start, AppCallRecord.started_at < end
-                )
+                select(
+                    AppCallRecord.sim_number, AppCallRecord.call_type, AppCallRecord.duration_sec, AppCallRecord.started_at
+                ).where(AppCallRecord.started_at >= start, AppCallRecord.started_at < end)
             )
         ).all():
+            if office_only and not in_office_hours(started):
+                continue
             t = calls[sim]
             if ctype == "outgoing":
                 t.outgoing += 1
@@ -422,6 +431,7 @@ class AppActivityService:
             rows=rows,
             unmatched=unmatched,
             no_app=no_app,
+            office_only=office_only,
             office_hours=f"{o_start:%H:%M}–{o_end:%H:%M}" + (f", off: {off_txt}" if off_txt else ""),
         )
 
@@ -435,7 +445,7 @@ class AppActivityService:
         return counts
 
     async def list_calls(
-        self, sim: str, date_from: date, date_to: date, call_type: Optional[str] = None
+        self, sim: str, date_from: date, date_to: date, call_type: Optional[str] = None, office_only: bool = False
     ) -> AppCallListResponse:
         if date_from > date_to:
             date_from, date_to = date_to, date_from
@@ -444,11 +454,14 @@ class AppActivityService:
             select(AppCallRecord)
             .where(AppCallRecord.sim_number == sim, AppCallRecord.started_at >= start, AppCallRecord.started_at < end)
             .order_by(AppCallRecord.started_at.desc(), AppCallRecord.id.desc())
-            .limit(MAX_LIST_ROWS + 1)
         )
+        if not office_only:
+            stmt = stmt.limit(MAX_LIST_ROWS + 1)
         if call_type:
             stmt = stmt.where(AppCallRecord.call_type == call_type)
         rows = (await self.db.execute(stmt)).scalars().all()
+        if office_only:
+            rows = [r for r in rows if in_office_hours(r.started_at)]
         return AppCallListResponse(
             items=[
                 AppCallItem(

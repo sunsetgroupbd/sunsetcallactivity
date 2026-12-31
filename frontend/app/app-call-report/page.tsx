@@ -104,6 +104,8 @@ export default function AppCallReportPage() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [search, setSearch] = useState("");
+  // "office" = only calls that started 10 AM - 7 PM
+  const [hours, setHours] = useState<"all" | "office">("all");
   const [data, setData] = useState<AppReportResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -125,14 +127,14 @@ export default function AppCallReportPage() {
     setLoading(true);
     setError(null);
     try {
-      setData(await api.appActivity.report({ date_from: from, date_to: to }));
+      setData(await api.appActivity.report({ date_from: from, date_to: to, hours }));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to load the app report.");
       setData(null);
     } finally {
       setLoading(false);
     }
-  }, [from, to]);
+  }, [from, to, hours]);
 
   useEffect(() => {
     if (canAccess) load();
@@ -144,14 +146,14 @@ export default function AppCallReportPage() {
     let cancelled = false;
     setDetailLoading(true);
     api.appActivity
-      .calls({ sim_number: selected.sim_number, date_from: from, date_to: to })
+      .calls({ sim_number: selected.sim_number, date_from: from, date_to: to, hours })
       .then((r) => !cancelled && setDetailCalls(r.items))
       .catch(() => !cancelled && setDetailCalls(null))
       .finally(() => !cancelled && setDetailLoading(false));
     return () => {
       cancelled = true;
     };
-  }, [selected, from, to]);
+  }, [selected, from, to, hours]);
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -230,7 +232,7 @@ export default function AppCallReportPage() {
         // a few at a time so a big team does not flood the server
         const worker = async () => {
           for (let r = queue.shift(); r; r = queue.shift()) {
-            const res = await api.appActivity.calls({ sim_number: r.sim_number, date_from: from, date_to: to });
+            const res = await api.appActivity.calls({ sim_number: r.sim_number, date_from: from, date_to: to, hours });
             calls![r.sim_number] = res.items;
             if (res.truncated) truncated.push(r.sim_number);
           }
@@ -241,6 +243,7 @@ export default function AppCallReportPage() {
         id: Date.now(),
         from,
         to,
+        hours,
         who: employeeId ? `${rows[0].employee_name}${rows[0].employee_id ? ` (ID ${rows[0].employee_id})` : ""}` : "All Employees",
         rows,
         calls,
@@ -359,6 +362,28 @@ export default function AppCallReportPage() {
                 </button>
               );
             })}
+          </div>
+
+          {/* Which calls count: the whole day, or office hours only */}
+          <div className="flex items-center gap-1.5">
+            <span className="text-[11px] font-semibold text-slate-500">Calls:</span>
+            {(
+              [
+                { key: "all", label: "24 hours" },
+                { key: "office", label: "10 AM – 7 PM" },
+              ] as const
+            ).map((o) => (
+              <button
+                key={o.key}
+                type="button"
+                onClick={() => setHours(o.key)}
+                className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold border transition-colors ${
+                  hours === o.key ? "bg-slate-900 border-slate-900 text-white" : "bg-white border-slate-300 text-slate-700 active:bg-slate-100"
+                }`}
+              >
+                {o.label}
+              </button>
+            ))}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

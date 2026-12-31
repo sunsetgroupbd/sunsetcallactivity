@@ -45,6 +45,8 @@ export interface AppReportResponse {
   rows: AppEmployeeRow[];
   unmatched: AppEmployeeRow[];
   no_app: string[];
+  /** calls counted only inside office hours */
+  office_only?: boolean;
   office_hours: string;
 }
 

@@ -1510,11 +1510,12 @@ export const api = {
   },
 
   appActivity: {
-    report: async (params: { date_from: string; date_to: string }): Promise<AppReportResponse> => {
+    /** hours "office" = only calls that started 10 AM - 7 PM (Dhaka time) */
+    report: async (params: { date_from: string; date_to: string; hours?: "all" | "office" }): Promise<AppReportResponse> => {
       const q = new URLSearchParams(params);
       return request<AppReportResponse>(`/app-activity/report?${q.toString()}`);
     },
-    calls: async (params: { sim_number: string; date_from: string; date_to: string }): Promise<{ items: AppCallItem[]; truncated: boolean }> => {
+    calls: async (params: { sim_number: string; date_from: string; date_to: string; hours?: "all" | "office" }): Promise<{ items: AppCallItem[]; truncated: boolean }> => {
       const q = new URLSearchParams(params);
       return request(`/app-activity/calls?${q.toString()}`);
     },

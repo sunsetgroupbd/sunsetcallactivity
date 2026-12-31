@@ -12,6 +12,8 @@ export interface AppCallPrintJob {
   id: number;
   from: string;
   to: string;
+  /** "office" = only calls that started 10 AM - 7 PM */
+  hours?: "all" | "office";
   /** "All Employees" or the picked employee */
   who: string;
   rows: AppEmployeeRow[];
@@ -132,6 +134,9 @@ export function AppCallPrint({ job, onDone }: { job: AppCallPrintJob; onDone: ()
         <div style={{ textAlign: "right" }}>
           <div>
             <b>Period:</b> {period(job.from, job.to)}
+          </div>
+          <div>
+            <b>Calls:</b> {job.hours === "office" ? "10 AM – 7 PM only" : "24 hours"}
           </div>
           <div>
             <b>Employee:</b> {job.who}

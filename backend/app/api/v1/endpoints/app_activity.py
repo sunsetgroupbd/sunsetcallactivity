@@ -79,10 +79,12 @@ def _range(date_from: Optional[date], date_to: Optional[date]) -> tuple[date, da
 async def report(
     date_from: Optional[date] = Query(None),
     date_to: Optional[date] = Query(None),
+    hours: str = Query("all", pattern="^(all|office)$"),
     _: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    return await AppActivityService(db).report(*_range(date_from, date_to))
+    """hours=office counts only calls that started in office hours (10:00-19:00 Dhaka time)."""
+    return await AppActivityService(db).report(*_range(date_from, date_to), office_only=hours == "office")
 
 
 @router.get("/calls", response_model=AppCallListResponse)
@@ -91,11 +93,14 @@ async def calls(
     date_from: Optional[date] = Query(None),
     date_to: Optional[date] = Query(None),
     call_type: Optional[str] = Query(None, pattern="^(outgoing|incoming|missed|rejected)$"),
+    hours: str = Query("all", pattern="^(all|office)$"),
     _: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
     d_from, d_to = _range(date_from, date_to)
-    return await AppActivityService(db).list_calls(_sim(sim_number), d_from, d_to, call_type)
+    return await AppActivityService(db).list_calls(
+        _sim(sim_number), d_from, d_to, call_type, office_only=hours == "office"
+    )
 
 
 @router.delete("/data")

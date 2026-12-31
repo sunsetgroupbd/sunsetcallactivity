@@ -136,6 +136,7 @@ class AppReportResponse(BaseModel):
     rows: List[EmployeeAppRow]
     unmatched: List[EmployeeAppRow] = []
     no_app: List[str] = []  # active staff with no data from the app yet
+    office_only: bool = False  # calls counted only inside office hours
     office_hours: str
 
 

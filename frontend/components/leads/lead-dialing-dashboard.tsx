@@ -43,6 +43,7 @@ import {
   Inbox,
   Recycle,
   MapPin,
+  Layers,
 } from "lucide-react";
 import {
   WorkflowLead,
@@ -50,6 +51,7 @@ import {
   WorkflowLeadStatus,
   LeadCallLog,
   LeadSummaryResponse,
+  LeadStatusCounts,
   CreateLeadPayload,
   User as UserType,
   LeadTransferPreview,
@@ -135,9 +137,23 @@ const SOURCES: {
   },
 ];
 
+/** "all" = the All Leads box: every lead of the executive together */
+type SourceKey = WorkflowLeadSource | "all";
+const ALL_SOURCE = {
+  key: "all" as const,
+  label: "All Leads",
+  icon: Layers,
+  activeBg: "bg-slate-900 border-slate-900 text-white",
+  badgeActiveBg: "bg-slate-700 text-white border-slate-600",
+  iconColor: "text-slate-800",
+};
+const sourceLabel = (lead: { source: string; junk_given_at?: string | null }) =>
+  lead.junk_given_at ? "Reassigned Lead" : SOURCES.find((x) => x.key === lead.source)?.label ?? lead.source;
+
 /** New leads can't be added to these boxes (they are filled by the server) */
 const SERVER_ONLY_SOURCES: WorkflowLeadSource[] = ["new_assignment", "reassigned"];
-const addableSource = (s: WorkflowLeadSource): WorkflowLeadSource => (SERVER_ONLY_SOURCES.includes(s) ? "fb_lead" : s);
+const addableSource = (s: SourceKey): WorkflowLeadSource =>
+  s === "all" || SERVER_ONLY_SOURCES.includes(s) ? "fb_lead" : s;
 
 const STATUSES: { key: WorkflowLeadStatus; label: string; fullLabel: string; badgeClass: string; chipBg: string }[] = [
   {
@@ -229,7 +245,7 @@ export function LeadDialingDashboard({
   const isSupervisor = isAdmin || isSubAdmin;
 
   // Selected Category & Sub-status filter
-  const [selectedSource, setSelectedSource] = useState<WorkflowLeadSource>("fb_lead");
+  const [selectedSource, setSelectedSource] = useState<SourceKey>("fb_lead");
   const [selectedStatus, setSelectedStatus] = useState<WorkflowLeadStatus | "all">("all");
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -885,7 +901,26 @@ export function LeadDialingDashboard({
   };
 
   // Current category counts helper
-  const currentCategoryCounts = summary ? summary[selectedSource] : null;
+  // All Leads box: the other boxes added up (they never share a lead)
+  const allCounts: LeadStatusCounts | null = summary
+    ? SOURCES.reduce<LeadStatusCounts>(
+        (a, src) => {
+          const c = summary[src.key];
+          if (!c) return a;
+          return {
+            new: (a.new ?? 0) + (c.new ?? 0),
+            hp: a.hp + c.hp,
+            p: a.p + c.p,
+            fup: a.fup + c.fup,
+            ni: a.ni + c.ni,
+            nr: a.nr + c.nr,
+            total: a.total + c.total,
+          };
+        },
+        { new: 0, hp: 0, p: 0, fup: 0, ni: 0, nr: 0, total: 0 }
+      )
+    : null;
+  const currentCategoryCounts = summary ? (selectedSource === "all" ? allCounts : summary[selectedSource]) : null;
 
   return (
     <div className="space-y-5">
@@ -996,10 +1031,10 @@ export function LeadDialingDashboard({
       </div>
 
       {/* ── 1. Category Switcher (Sources) ─────────────────────────────────────── */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
-        {SOURCES.map((src) => {
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
+        {[ALL_SOURCE, ...SOURCES].map((src) => {
           const isSelected = selectedSource === src.key;
-          const counts = summary ? summary[src.key] : null;
+          const counts = src.key === "all" ? allCounts : summary ? summary[src.key] : null;
           const total = counts ? counts.total : 0;
           const Icon = src.icon;
 
@@ -1059,7 +1094,7 @@ export function LeadDialingDashboard({
                   isSelected ? "text-white/85" : "text-slate-500"
                 )}
               >
-                {src.key === "new_assignment" ? `New: ${counts?.new || 0} • ` : ""}HP: {counts?.hp || 0} • P: {counts?.p || 0} • FUP: {counts?.fup || 0}
+                {src.key === "new_assignment" || (src.key === "all" && (counts?.new || 0) > 0) ? `New: ${counts?.new || 0} • ` : ""}HP: {counts?.hp || 0} • P: {counts?.p || 0} • FUP: {counts?.fup || 0}
               </span>
             </button>
           );
@@ -1137,7 +1172,7 @@ export function LeadDialingDashboard({
             </button>
 
             {/* HP, P, FUP Chips */}
-            {(selectedSource === "new_assignment" ? BADGE_STATUSES : STATUSES).map((st) => {
+            {(selectedSource === "new_assignment" || selectedSource === "all" ? BADGE_STATUSES : STATUSES).map((st) => {
               const isActive = selectedStatus === st.key;
               const count = currentCategoryCounts ? currentCategoryCounts[st.key as keyof typeof currentCategoryCounts] || 0 : 0;
 
@@ -1300,6 +1335,11 @@ export function LeadDialingDashboard({
                       <span className="text-[10.5px] text-slate-500 font-mono bg-slate-100 px-1.5 py-0.2 rounded">
                         {lead.phone}
                       </span>
+                      {selectedSource === "all" && (
+                        <span className="text-[10px] font-bold text-slate-600 bg-white border border-slate-300 px-1.5 py-0.5 rounded-full">
+                          {sourceLabel(lead)}
+                        </span>
+                      )}
                       {(lead.source === "fair_lead" || lead.fair_name) && (
                         <span className="flex min-w-0 max-w-full items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-full [overflow-wrap:anywhere]">
                           <Tent className="w-3 h-3" />

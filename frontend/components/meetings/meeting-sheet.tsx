@@ -354,7 +354,13 @@ export function MeetingSheet({
               </select>
             </label>
             <label className="block">
-              <span className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-600">End</span>
+              {/* duration sits above the box: on a computer the open time list covers whatever is below it */}
+              <span className="mb-1 flex items-baseline justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">End</span>
+                <span className="truncate text-[11px] font-semibold text-slate-500">
+                  Duration <span className="text-emerald-700">{durationLabel(duration)}</span>
+                </span>
+              </span>
               <select value={end} disabled={readOnly} onChange={(e) => setEnd(e.target.value)} className={selectCls}>
                 <option value="" disabled>
                   Select
@@ -367,7 +373,6 @@ export function MeetingSheet({
               </select>
             </label>
           </div>
-          <div className="text-right text-[11px] font-semibold text-slate-500">Duration: {durationLabel(duration)}</div>
         </div>
 
         {/* Purpose: indoor onboarded EMI / TB / New Share; outdoor Visit (+ Payment Collection if onboarded) */}

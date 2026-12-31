@@ -14,6 +14,8 @@ export interface AppCallPrintJob {
   to: string;
   /** "office" = only calls that started 10 AM - 7 PM */
   hours?: "all" | "office";
+  /** last-sync filter in use, e.g. "on 30 Dec 2026" */
+  syncNote?: string;
   /** "All Employees" or the picked employee */
   who: string;
   rows: AppEmployeeRow[];
@@ -138,6 +140,11 @@ export function AppCallPrint({ job, onDone }: { job: AppCallPrintJob; onDone: ()
           <div>
             <b>Calls:</b> {job.hours === "office" ? "10 AM – 7 PM only" : "24 hours"}
           </div>
+          {job.syncNote && (
+            <div>
+              <b>Last sync:</b> {job.syncNote}
+            </div>
+          )}
           <div>
             <b>Employee:</b> {job.who}
           </div>

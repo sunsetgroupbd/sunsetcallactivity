@@ -39,6 +39,11 @@ const dateTimeFmt = new Intl.DateTimeFormat("en-GB", {
   hour12: true,
 });
 // Bangladesh time with AM/PM, e.g. "29 Dec, 6:25 PM"
+// Dhaka calendar day (YYYY-MM-DD) of a time, for the last-sync filter
+const dhakaDay = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka" }).format(new Date(iso));
+const dayLabel = (d: string) =>
+  new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`));
+
 const when = (iso?: string | null) =>
   iso ? dateTimeFmt.format(new Date(iso)).replace(/\b(am|pm)\b/i, (m) => m.toUpperCase()) : "Never";
 
@@ -106,6 +111,9 @@ export default function AppCallReportPage() {
   const [search, setSearch] = useState("");
   // "office" = only calls that started 10 AM - 7 PM
   const [hours, setHours] = useState<"all" | "office">("all");
+  // Last sync filter: synced on a date, or not synced since a date
+  const [syncMode, setSyncMode] = useState<"any" | "on" | "not_since">("any");
+  const [syncDate, setSyncDate] = useState("");
   const [data, setData] = useState<AppReportResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -158,9 +166,15 @@ export default function AppCallReportPage() {
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
     const all = data?.rows ?? [];
-    const list = employeeId ? all.filter((r) => String(r.employee_id ?? "") === employeeId) : all;
+    let list = employeeId ? all.filter((r) => String(r.employee_id ?? "") === employeeId) : all;
+    if (syncMode !== "any" && syncDate) {
+      list = list.filter((r) => {
+        const d = r.last_seen_at ? dhakaDay(r.last_seen_at) : null;
+        return syncMode === "on" ? d === syncDate : !d || d < syncDate;
+      });
+    }
     return q ? list.filter((r) => r.employee_name.toLowerCase().includes(q) || r.sim_number.includes(q) || String(r.employee_id ?? "") === q.replace(/^#/, "")) : list;
-  }, [data, search, employeeId]);
+  }, [data, search, employeeId, syncMode, syncDate]);
 
   // One employee picked: open their call list straight away
   useEffect(() => {
@@ -244,6 +258,10 @@ export default function AppCallReportPage() {
         from,
         to,
         hours,
+        syncNote:
+          syncMode !== "any" && syncDate
+            ? `${syncMode === "on" ? "on" : "not since"} ${dayLabel(syncDate)}`
+            : undefined,
         who: employeeId ? `${rows[0].employee_name}${rows[0].employee_id ? ` (ID ${rows[0].employee_id})` : ""}` : "All Employees",
         rows,
         calls,
@@ -384,6 +402,39 @@ export default function AppCallReportPage() {
                 {o.label}
               </button>
             ))}
+          </div>
+
+          {/* Last sync filter: who synced on a day, or whose phone has not synced since a day */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-semibold text-slate-500">Last sync:</span>
+            <select
+              value={syncMode}
+              onChange={(e) => {
+                const v = e.target.value as "any" | "on" | "not_since";
+                setSyncMode(v);
+                if (v !== "any" && !syncDate) setSyncDate(today);
+              }}
+              className={inputCls}
+            >
+              <option value="any">Any time</option>
+              <option value="on">On date</option>
+              <option value="not_since">Not since date</option>
+            </select>
+            {syncMode !== "any" && (
+              <input
+                type="date"
+                value={syncDate}
+                max={today || undefined}
+                onChange={(e) => setSyncDate(e.target.value)}
+                className={inputCls}
+                aria-label="Last sync date"
+              />
+            )}
+            {syncMode !== "any" && (
+              <span className="text-[11px] text-slate-500">
+                {syncMode === "on" ? "Phones that last synced on this day" : "Phones with no sync on or after this day"}
+              </span>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

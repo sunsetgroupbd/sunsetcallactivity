@@ -17,6 +17,7 @@ import {
   Flag,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/layout/dashboard-layout";
+import { TrackerEmployeeSelect, type TrackerEmployeeOption } from "@/components/reports/tracker-employee-select";
 import {
   Card,
   CardHeader,
@@ -243,6 +244,21 @@ function ReportsContent() {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [deleteReportId, setDeleteReportId] = useState<number | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  // Same list as the other reports: active Exec / TL / CO by name (+ the chosen one if no longer active)
+  const employeeOptions = useMemo<TrackerEmployeeOption[]>(() => {
+    const chosen = selectedEmployeeId === "all" ? null : Number(selectedEmployeeId);
+    return employees
+      .filter(
+        (e) => e.id === chosen || (e.is_active && (e.role === "employee" || e.role === "tl" || e.role === "co"))
+      )
+      .map((e) => ({
+        id: e.id,
+        name: e.full_name || e.username,
+        role: e.role === "tl" ? "TL" : e.role === "co" ? "CO" : "Exec",
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [employees, selectedEmployeeId]);
 
   // Fetch employees for admin filter
   useEffect(() => {
@@ -696,28 +712,13 @@ function ReportsContent() {
                       <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
                         Employee
                       </label>
-                      <select
-                        value={selectedEmployeeId}
-                        onChange={(e) =>
-                          setSelectedEmployeeId(
-                            e.target.value === "all" ? "all" : Number(e.target.value)
-                          )
-                        }
-                        className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:ring-2 focus:ring-green-600/30 focus:border-green-600 focus:outline-none bg-white truncate"
-                      >
-                        <option value="all">All Employees</option>
-                        {selectedEmployeeId !== "all" &&
-                          !employees.some((e) => e.id === Number(selectedEmployeeId)) && (
-                            <option value={selectedEmployeeId}>
-                              [{formatEmployeeId(selectedEmployeeId)}] (Loading...)
-                            </option>
-                          )}
-                        {employees.map((emp) => (
-                          <option key={emp.id} value={emp.id}>
-                            [{formatEmployeeId(emp.id)}] {emp.full_name} (@{emp.username})
-                          </option>
-                        ))}
-                      </select>
+                      <TrackerEmployeeSelect
+                        employees={employeeOptions}
+                        value={selectedEmployeeId === "all" ? "" : String(selectedEmployeeId)}
+                        onChange={(v) => setSelectedEmployeeId(v ? Number(v) : "all")}
+                        allowAll
+                        fullWidth
+                      />
                     </div>
                   )}
                 </div>

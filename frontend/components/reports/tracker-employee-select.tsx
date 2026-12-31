@@ -57,11 +57,14 @@ export function TrackerEmployeeSelect({
   value,
   onChange,
   allowAll = false,
+  fullWidth = false,
 }: {
   employees: TrackerEmployeeOption[];
   value: string;
   onChange: (v: string) => void;
   allowAll?: boolean;
+  /** fill the parent on every screen (e.g. inside a filter grid cell) */
+  fullWidth?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -110,7 +113,7 @@ export function TrackerEmployeeSelect({
   const showAll = allowAll && (!q || "all employees".includes(q.toLowerCase()));
 
   return (
-    <div ref={rootRef} className="relative w-full sm:w-72 z-30">
+    <div ref={rootRef} className={fullWidth ? "relative w-full z-30" : "relative w-full sm:w-72 z-30"}>
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}

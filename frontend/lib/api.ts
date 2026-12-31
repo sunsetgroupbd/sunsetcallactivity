@@ -64,7 +64,7 @@ import type {
   TrackerInputsResponse,
   TrackerInputsSave,
 } from "@/types/monthly-tracker";
-import type { CallLogListResponse } from "@/types/call-logs";
+import type { CallLogFilters, CallLogListResponse } from "@/types/call-logs";
 import type { AppCallItem, AppReportResponse, AppUsageItem } from "@/types/app-activity";
 import type { CrmSyncResult, CrmSyncStatus } from "@/types/crm-assignment";
 import type {
@@ -1502,9 +1502,16 @@ export const api = {
   // ─── Monthly Tracker (per-employee scorecard) ───────────────────────────────
   // ─── Call Logs (admin: every call with recorded duration) ───────────────────
   callLogs: {
-    list: async (params: { date_from: string; date_to: string; employee_id?: number }): Promise<CallLogListResponse> => {
+    list: async (
+      params: { date_from: string; date_to: string; employee_id?: number } & CallLogFilters
+    ): Promise<CallLogListResponse> => {
       const q = new URLSearchParams({ date_from: params.date_from, date_to: params.date_to });
       if (params.employee_id) q.set("employee_id", String(params.employee_id));
+      if (params.status) q.set("status", params.status);
+      if (params.connected) q.set("connected", params.connected);
+      if (params.hours && params.hours !== "all") q.set("hours", params.hours);
+      if (params.min_sec != null) q.set("min_sec", String(params.min_sec));
+      if (params.max_sec != null) q.set("max_sec", String(params.max_sec));
       return request<CallLogListResponse>(`/call-logs?${q.toString()}`);
     },
   },

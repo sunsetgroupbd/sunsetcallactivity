@@ -8,7 +8,7 @@ import { TrackerEmployeeSelect, useTrackerEmployees } from "@/components/reports
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getDhakaToday } from "@/lib/utils";
-import type { CallLogListResponse } from "@/types/call-logs";
+import type { CallLogEmployeeSummary, CallLogFilters, CallLogItem, CallLogListResponse } from "@/types/call-logs";
 
 const TITLE = "Call Logs";
 const SUBTITLE = "Every call with the time it took";
@@ -71,6 +71,58 @@ function shiftDay(d: string, n: number): string {
 const longDayFmt = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Dhaka", weekday: "short", day: "2-digit", month: "short" });
 const dhakaDayKey = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka" });
 
+const DURATIONS: { key: string; label: string; min?: number; max?: number }[] = [
+  { key: "any", label: "Any duration" },
+  { key: "u30", label: "Under 30 sec", max: 30 },
+  { key: "30", label: "30 sec or more", min: 30 },
+  { key: "60", label: "1 min or more", min: 60 },
+  { key: "300", label: "5 min or more", min: 300 },
+];
+
+type SortKey = "name" | "dials" | "connected" | "nr" | "hp" | "p" | "fup" | "ni" | "rate" | "talk" | "avg";
+const SORT_COLS: { key: SortKey; label: string; title?: string }[] = [
+  { key: "dials", label: "Dial" },
+  { key: "connected", label: "Connected", title: "Any stage but NR" },
+  { key: "nr", label: "NR", title: "Not reached" },
+  { key: "hp", label: "HP" },
+  { key: "p", label: "P" },
+  { key: "fup", label: "FUP" },
+  { key: "ni", label: "NI" },
+  { key: "rate", label: "Connect %" },
+  { key: "talk", label: "Talk time" },
+  { key: "avg", label: "Avg / call" },
+];
+const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
+const sortValue = (e: CallLogEmployeeSummary, k: SortKey): number | string =>
+  k === "name"
+    ? e.employee_name.toLowerCase()
+    : k === "rate"
+    ? pct(e.connected, e.dials)
+    : k === "talk"
+    ? e.talk_seconds
+    : k === "avg"
+    ? (e.dials ? e.talk_seconds / e.dials : 0)
+    : e[k];
+
+/** Per-employee totals from listed calls (used while the search box filters the list) */
+function summarise(items: CallLogItem[]): CallLogEmployeeSummary[] {
+  const map = new Map<number, CallLogEmployeeSummary>();
+  for (const r of items) {
+    const e =
+      map.get(r.caller_id) ??
+      { employee_id: r.caller_id, employee_name: r.caller_name, dials: 0, connected: 0, nr: 0, hp: 0, p: 0, fup: 0, ni: 0, talk_seconds: 0 };
+    e.dials += 1;
+    e.talk_seconds += r.call_duration_seconds ?? 0;
+    if (r.to_status === "nr") e.nr += 1;
+    else {
+      e.connected += 1;
+      if (r.to_status === "hp" || r.to_status === "p" || r.to_status === "fup" || r.to_status === "ni") e[r.to_status] += 1;
+    }
+    map.set(r.caller_id, e);
+  }
+  return Array.from(map.values());
+}
+
 const inputCls =
   "h-9 rounded-md border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-green-600";
 
@@ -85,6 +137,11 @@ export default function CallLogsPage() {
   const [to, setTo] = useState("");
   const [employeeId, setEmployeeId] = useState("");
   const [search, setSearch] = useState("");
+  const [status, setStatus] = useState<"" | NonNullable<CallLogFilters["status"]>>("");
+  const [connected, setConnected] = useState<"" | "yes" | "no">("");
+  const [hours, setHours] = useState<"all" | "office">("all");
+  const [durKey, setDurKey] = useState("any");
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "dials", desc: true });
   const [data, setData] = useState<CallLogListResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -101,14 +158,26 @@ export default function CallLogsPage() {
     setLoading(true);
     setError(null);
     try {
-      setData(await api.callLogs.list({ date_from: from, date_to: to, employee_id: employeeId ? Number(employeeId) : undefined }));
+      const d = DURATIONS.find((x) => x.key === durKey);
+      setData(
+        await api.callLogs.list({
+          date_from: from,
+          date_to: to,
+          employee_id: employeeId ? Number(employeeId) : undefined,
+          status: status || undefined,
+          connected: connected || undefined,
+          hours,
+          min_sec: d?.min,
+          max_sec: d?.max,
+        })
+      );
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to load call logs.");
       setData(null);
     } finally {
       setLoading(false);
     }
-  }, [from, to, employeeId]);
+  }, [from, to, employeeId, status, connected, hours, durKey]);
 
   useEffect(() => {
     if (canAccess) load();
@@ -123,22 +192,34 @@ export default function CallLogsPage() {
     );
   }, [data, search]);
 
-  // Totals follow the search box, so typing a number shows that number's calls & time
-  const totals = useMemo(() => {
-    const total = rows.reduce((a, r) => a + (r.call_duration_seconds ?? 0), 0);
-    return { calls: rows.length, total, avg: rows.length ? Math.round(total / rows.length) : 0 };
-  }, [rows]);
-
+  // Without a search the totals come from the server (every matching call in the period);
+  // typing in the search box totals only the listed calls that match it
+  const searching = search.trim().length > 0;
   const perEmployee = useMemo(() => {
-    const map = new Map<number, { id: number; name: string; calls: number; total: number }>();
-    for (const r of rows) {
-      const e = map.get(r.caller_id) ?? { id: r.caller_id, name: r.caller_name, calls: 0, total: 0 };
-      e.calls += 1;
-      e.total += r.call_duration_seconds ?? 0;
-      map.set(r.caller_id, e);
+    const list = searching ? summarise(rows) : data?.by_employee ?? summarise(rows);
+    const dir = sort.desc ? -1 : 1;
+    return [...list].sort((a, b) => {
+      const x = sortValue(a, sort.key);
+      const y = sortValue(b, sort.key);
+      return (x < y ? -1 : x > y ? 1 : 0) * dir || a.employee_name.localeCompare(b.employee_name);
+    });
+  }, [rows, data, searching, sort]);
+
+  const totals = useMemo(() => {
+    const s = data?.summary;
+    if (!searching && s && s.connected !== undefined) {
+      return { calls: s.calls, total: s.total_seconds, avg: s.avg_seconds, connected: s.connected ?? 0, nr: s.nr ?? 0 };
     }
-    return Array.from(map.values()).sort((a, b) => b.total - a.total);
-  }, [rows]);
+    const t = perEmployee.reduce(
+      (a, e) => ({ calls: a.calls + e.dials, total: a.total + e.talk_seconds, connected: a.connected + e.connected, nr: a.nr + e.nr }),
+      { calls: 0, total: 0, connected: 0, nr: 0 }
+    );
+    return { ...t, avg: t.calls ? Math.round(t.total / t.calls) : 0 };
+  }, [data, searching, perEmployee]);
+
+  const sortBy = (key: SortKey) =>
+    setSort((cur) => (cur.key === key ? { key, desc: !cur.desc } : { key, desc: key !== "name" }));
+  const filtersOn = !!status || !!connected || hours !== "all" || durKey !== "any";
 
   const multiDay = from !== to;
 
@@ -265,13 +346,72 @@ export default function CallLogsPage() {
               </button>
             </div>
           </div>
+
+          {/* Call filters */}
+          <div className="flex flex-wrap items-center gap-2">
+            <select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} className={inputCls} aria-label="Stage after the call">
+              <option value="">All stages</option>
+              <option value="hp">HP</option>
+              <option value="p">P</option>
+              <option value="fup">FUP</option>
+              <option value="ni">NI</option>
+              <option value="nr">NR</option>
+            </select>
+            <select value={connected} onChange={(e) => setConnected(e.target.value as typeof connected)} className={inputCls} aria-label="Connected">
+              <option value="">Connected + not</option>
+              <option value="yes">Connected only</option>
+              <option value="no">Not connected (NR)</option>
+            </select>
+            <select value={durKey} onChange={(e) => setDurKey(e.target.value)} className={inputCls} aria-label="Duration">
+              {DURATIONS.map((d) => (
+                <option key={d.key} value={d.key}>
+                  {d.label}
+                </option>
+              ))}
+            </select>
+            <div className="flex items-center gap-1">
+              {(
+                [
+                  { key: "all", label: "24 hours" },
+                  { key: "office", label: "10 AM – 7 PM" },
+                ] as const
+              ).map((o) => (
+                <button
+                  key={o.key}
+                  type="button"
+                  onClick={() => setHours(o.key)}
+                  className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold border transition-colors ${
+                    hours === o.key ? "bg-slate-900 border-slate-900 text-white" : "bg-white border-slate-300 text-slate-700 active:bg-slate-100"
+                  }`}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
+            {filtersOn && (
+              <button
+                type="button"
+                onClick={() => {
+                  setStatus("");
+                  setConnected("");
+                  setHours("all");
+                  setDurKey("any");
+                }}
+                className="text-xs font-semibold text-slate-500 underline hover:text-slate-800"
+              >
+                Clear filters
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Summary */}
         {data && (
-          <div className="grid grid-cols-3 gap-2 sm:gap-3">
-            <Stat label="Calls" value={String(totals.calls)} />
-            <Stat label="Total time" value={duration(totals.total)} />
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 sm:gap-3">
+            <Stat label="Dials" value={String(totals.calls)} />
+            <Stat label="Connected" value={`${totals.connected} (${pct(totals.connected, totals.calls)}%)`} />
+            <Stat label="Not reached (NR)" value={String(totals.nr)} />
+            <Stat label="Talk time" value={duration(totals.total)} />
             <Stat label="Avg / call" value={duration(totals.avg)} />
           </div>
         )}
@@ -281,23 +421,24 @@ export default function CallLogsPage() {
           <div className="sm:hidden overflow-hidden rounded-2xl border border-slate-200 bg-white">
             <div className="px-3 pt-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">By employee</div>
             <ul className="divide-y divide-slate-100">
-              {perEmployee.map((e) => (
-                <li key={e.id}>
+              {perEmployee.map((e, i) => (
+                <li key={e.employee_id}>
                   <button
                     type="button"
-                    onClick={() => setEmployeeId(String(e.id))}
+                    onClick={() => setEmployeeId(String(e.employee_id))}
                     className="flex w-full items-center gap-3 px-3 py-2.5 text-left active:bg-slate-50"
                   >
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-green-50 text-sm font-bold text-green-700">
-                      {e.name.trim().charAt(0).toUpperCase() || "?"}
-                    </span>
+                    <span className="w-5 shrink-0 text-right text-xs tabular-nums text-slate-400">{i + 1}.</span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-semibold text-slate-900">{e.name}</span>
+                      <span className="block truncate text-sm font-semibold text-slate-900">{e.employee_name}</span>
                       <span className="block text-[11px] text-slate-500">
-                        {e.calls} calls • avg {duration(e.calls ? Math.round(e.total / e.calls) : 0)}
+                        {e.dials} dial • {e.connected} connected ({pct(e.connected, e.dials)}%) • {e.nr} NR
+                      </span>
+                      <span className="block text-[11px] text-slate-400">
+                        HP {e.hp} • P {e.p} • FUP {e.fup} • NI {e.ni}
                       </span>
                     </span>
-                    <span className="shrink-0 font-mono text-sm font-bold text-slate-900">{duration(e.total)}</span>
+                    <span className="shrink-0 font-mono text-sm font-bold text-slate-900">{duration(e.talk_seconds)}</span>
                   </button>
                 </li>
               ))}
@@ -307,28 +448,46 @@ export default function CallLogsPage() {
         {data && perEmployee.length > 1 && (
           <div className="hidden sm:block overflow-hidden rounded-xl border border-slate-200 bg-white">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[480px] text-left text-xs">
+              <table className="w-full min-w-[860px] text-left text-xs">
                 <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-500">
                   <tr>
-                    <th className="px-4 py-2.5">Employee</th>
-                    <th className="px-4 py-2.5 text-right">Calls</th>
-                    <th className="px-4 py-2.5 text-right">Total time</th>
-                    <th className="px-4 py-2.5 text-right">Average</th>
+                    <th className="w-10 px-3 py-2.5 text-right">#</th>
+                    <th className="px-3 py-2.5">
+                      <button type="button" onClick={() => sortBy("name")} className="font-semibold hover:text-slate-900">
+                        Employee{sort.key === "name" ? (sort.desc ? " ↓" : " ↑") : ""}
+                      </button>
+                    </th>
+                    {SORT_COLS.map((c) => (
+                      <th key={c.key} className="px-3 py-2.5 text-right" title={c.title}>
+                        <button type="button" onClick={() => sortBy(c.key)} className="font-semibold hover:text-slate-900">
+                          {c.label}
+                          {sort.key === c.key ? (sort.desc ? " ↓" : " ↑") : ""}
+                        </button>
+                      </th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {perEmployee.map((e) => (
+                  {perEmployee.map((e, i) => (
                     <tr
-                      key={e.id}
-                      onClick={() => setEmployeeId(String(e.id))}
+                      key={e.employee_id}
+                      onClick={() => setEmployeeId(String(e.employee_id))}
                       className="cursor-pointer hover:bg-slate-50"
                       title="Show only this employee's calls"
                     >
-                      <td className="px-4 py-2.5 font-medium text-slate-800">{e.name}</td>
-                      <td className="px-4 py-2.5 text-right text-slate-700">{e.calls}</td>
-                      <td className="px-4 py-2.5 text-right font-mono font-semibold text-slate-900">{duration(e.total)}</td>
-                      <td className="px-4 py-2.5 text-right font-mono text-slate-600">
-                        {duration(e.calls ? Math.round(e.total / e.calls) : 0)}
+                      <td className="px-3 py-2.5 text-right tabular-nums text-slate-400">{i + 1}</td>
+                      <td className="px-3 py-2.5 font-medium text-slate-800">{e.employee_name}</td>
+                      <td className="px-3 py-2.5 text-right font-bold tabular-nums text-slate-900">{e.dials}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums text-emerald-700">{e.connected}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums text-slate-500">{e.nr}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{e.hp}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{e.p}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{e.fup}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{e.ni}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums text-slate-700">{pct(e.connected, e.dials)}%</td>
+                      <td className="px-3 py-2.5 text-right font-mono font-semibold text-slate-900">{duration(e.talk_seconds)}</td>
+                      <td className="px-3 py-2.5 text-right font-mono text-slate-600">
+                        {duration(e.dials ? Math.round(e.talk_seconds / e.dials) : 0)}
                       </td>
                     </tr>
                   ))}
@@ -400,7 +559,7 @@ export default function CallLogsPage() {
             )}
             {data.truncated && (
               <p className="px-1 text-[11px] text-amber-700">
-                Showing the latest 2,000 calls. Pick a shorter date range or one employee to see the rest.
+                Listing the latest 2,000 calls; the totals above count every call. Pick a shorter range or one employee to list the rest.
               </p>
             )}
           </div>
@@ -460,7 +619,7 @@ export default function CallLogsPage() {
             </div>
             {data.truncated && (
               <div className="border-t border-slate-100 px-4 py-2 text-[11px] text-amber-700">
-                Showing the latest 2,000 calls. Pick a shorter date range or one employee to see the rest.
+                Listing the latest 2,000 calls; the totals above count every call. Pick a shorter range or one employee to list the rest.
               </div>
             )}
           </div>

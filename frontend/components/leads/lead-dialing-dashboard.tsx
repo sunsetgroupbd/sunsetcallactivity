@@ -363,6 +363,8 @@ export function LeadDialingDashboard({
 
   // Jump to New Assignment once if there are uncalled CRM leads
   const openedNewRef = useRef(false);
+  // Lead list panel: a source box click scrolls here (PC and mobile)
+  const listPanelRef = useRef<HTMLDivElement>(null);
   const [checkingCrm, setCheckingCrm] = useState(false);
 
   // ─── 1. Fetch Summary Counts ───────────────────────────────────────────────
@@ -1008,6 +1010,9 @@ export function LeadDialingDashboard({
               onClick={() => {
                 setSelectedSource(src.key);
                 setSelectedStatus("all"); // reset status filter when switching source
+                requestAnimationFrame(() =>
+                  listPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+                );
               }}
               className={cn(
                 "px-2.5 py-2 rounded-xl border text-left transition-all relative overflow-hidden flex flex-col gap-1 group",
@@ -1062,7 +1067,7 @@ export function LeadDialingDashboard({
       </div>
 
       {/* ── 2. Inside Category: HP, P, FUP Status Chips with Live Counts ─────── */}
-      <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
+      <div ref={listPanelRef} className="scroll-mt-20 bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
         {/* Leads View Filter */}
         <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5 flex-wrap">
           <div className="grid w-full grid-cols-3 gap-1.5 text-xs sm:flex sm:w-auto sm:items-center">

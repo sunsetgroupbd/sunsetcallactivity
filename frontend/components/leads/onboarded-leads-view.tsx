@@ -30,6 +30,7 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { formatReadableDate, cn, getDhakaToday } from "@/lib/utils";
 import { DeedRequestButton } from "./deed-request-button";
+import { TrackerEmployeeSelect, type TrackerEmployeeOption } from "@/components/reports/tracker-employee-select";
 
 interface OnboardedLeadsViewProps {
   initialEmployeeId?: number;
@@ -65,7 +66,7 @@ export function OnboardedLeadsView({ initialEmployeeId }: OnboardedLeadsViewProp
   const pageSize = 20;
 
   // Executive list for supervisor
-  const [executives, setExecutives] = useState<UserType[]>([]);
+  const [executives, setExecutives] = useState<TrackerEmployeeOption[]>([]);
 
   // Load executive options if supervisor
   useEffect(() => {
@@ -73,7 +74,17 @@ export function OnboardedLeadsView({ initialEmployeeId }: OnboardedLeadsViewProp
       api.employees
         .list({ is_active: true, limit: 500 })
         .then((data: UserType[]) => {
-          setExecutives(data.filter((u: UserType) => u.is_active));
+          // same list as the other reports: active Exec / TL / CO, by name
+          setExecutives(
+            data
+              .filter((u: UserType) => u.is_active && (u.role === "employee" || u.role === "tl" || u.role === "co"))
+              .map((u: UserType) => ({
+                id: u.id,
+                name: u.full_name || u.username,
+                role: u.role === "tl" ? "TL" : u.role === "co" ? "CO" : "Exec",
+              }))
+              .sort((a, b) => a.name.localeCompare(b.name))
+          );
         })
         .catch((err: unknown) => console.error("Error loading users for filter:", err));
     }
@@ -413,23 +424,16 @@ export function OnboardedLeadsView({ initialEmployeeId }: OnboardedLeadsViewProp
         {/* Supervisor Executive Filter */}
         {isSupervisor && executives.length > 0 && (
           <div className="flex items-center gap-2 pt-2 border-t border-slate-100 flex-wrap">
-            <span className="text-xs font-bold text-slate-600">Filter Executive:</span>
-            <select
-              value={selectedEmpId || ""}
-              onChange={(e) => {
-                const val = e.target.value ? Number(e.target.value) : undefined;
-                setSelectedEmpId(val);
+            <span className="text-xs font-bold text-slate-600">Employee:</span>
+            <TrackerEmployeeSelect
+              employees={executives}
+              value={selectedEmpId ? String(selectedEmpId) : ""}
+              onChange={(v) => {
+                setSelectedEmpId(v ? Number(v) : undefined);
                 setPage(1);
               }}
-              className="text-xs font-semibold bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            >
-              <option value="">All Executives (Whole Company)</option>
-              {executives.map((ex) => (
-                <option key={ex.id} value={ex.id}>
-                  {ex.full_name || ex.username}
-                </option>
-              ))}
-            </select>
+              allowAll
+            />
             {selectedEmpId && (
               <button
                 type="button"

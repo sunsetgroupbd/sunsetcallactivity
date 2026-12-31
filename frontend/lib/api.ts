@@ -1623,10 +1623,10 @@ export const api = {
         method: "POST",
         body: JSON.stringify({ phones, employee_id: employeeId ?? null }),
       }),
-    addLeads: async (phones: string[], fairId: number | null, employeeId?: number): Promise<FairLeadsCreated> =>
+    addLeads: async (phones: string[], fairId: number | null, employeeId?: number, names?: string[]): Promise<FairLeadsCreated> =>
       request<FairLeadsCreated>("/fairs/leads", {
         method: "POST",
-        body: JSON.stringify({ phones, fair_id: fairId, employee_id: employeeId ?? null }),
+        body: JSON.stringify({ phones, names: names ?? null, fair_id: fairId, employee_id: employeeId ?? null }),
       }),
     myLeads: async (which: "recent" | "no_name" | "no_fair", employeeId?: number): Promise<FairLeadsList> => {
       const q = new URLSearchParams({ which });

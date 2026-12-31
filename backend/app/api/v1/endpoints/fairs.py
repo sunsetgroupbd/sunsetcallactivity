@@ -72,7 +72,7 @@ async def check_numbers(data: PhoneList, user: User = Depends(get_current_user),
 async def add_fair_leads(
     data: FairLeadsCreate, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ):
-    return await FairService(db).create_leads(data.phones, data.fair_id, user, data.employee_id)
+    return await FairService(db).create_leads(data.phones, data.fair_id, user, data.employee_id, data.names)
 
 
 @router.get("/leads", response_model=FairLeadsList)

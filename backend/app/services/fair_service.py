@@ -216,7 +216,12 @@ class FairService:
         await sync_live_lead_counts_to_report(self.db, employee_id, report)
 
     async def create_leads(
-        self, phones: List[str], fair_id: Optional[int], user: User, employee_id: Optional[int]
+        self,
+        phones: List[str],
+        fair_id: Optional[int],
+        user: User,
+        employee_id: Optional[int],
+        names: Optional[List[str]] = None,
     ) -> FairLeadsCreated:
         fair_name = None
         if fair_id is not None:
@@ -226,10 +231,18 @@ class FairService:
         if not result.new:
             return FairLeadsCreated(created=[], check=result)
 
+        # clean number -> the first name typed next to it
+        name_of: Dict[str, str] = {}
+        for raw, nm in zip(phones, names or []):
+            num = normalize_bd_mobile(raw or "")
+            nm = " ".join((nm or "").split())[:200]
+            if num and nm and num not in name_of:
+                name_of[num] = nm
+
         today, _, _ = get_dhaka_date_and_time()
         leads = [
             Lead(
-                name="", phone=p, source=FAIR_SOURCE, status="fup", assigned_to_id=owner,
+                name=name_of.get(p, ""), phone=p, source=FAIR_SOURCE, status="fup", assigned_to_id=owner,
                 created_by_id=user.id, lead_date=today, fair_id=fair_id,
             )
             for p in result.new

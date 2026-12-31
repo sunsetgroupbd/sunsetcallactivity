@@ -90,6 +90,8 @@ class PhoneCheckResult(BaseModel):
 
 class FairLeadsCreate(PhoneList):
     fair_id: Optional[int] = None  # None = "Fair not in list"
+    # optional customer name for each number, same order as phones ("" = no name yet)
+    names: Optional[List[str]] = Field(None, max_length=MAX_PHONES)
 
 
 class FairLeadItem(BaseModel):

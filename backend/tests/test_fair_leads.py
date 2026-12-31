@@ -168,3 +168,22 @@ async def test_crm_fair_deleted_in_crm_can_be_deleted_when_unused(client: AsyncC
     await save_fairs(db, [{"id": "c2", "name": "Rehab CRM Fair"}])
     by_id = {f["id"]: f for f in (await client.get("/api/v1/fairs", headers=ah)).json()}
     assert by_id[used]["crm_removed_at"] is None
+
+
+@pytest.mark.asyncio
+async def test_names_saved_with_numbers(client: AsyncClient, no_commit, admin_user, employee_user):
+    eh = await emp_headers(client, employee_user)
+    r = await client.post(
+        "/api/v1/fairs/leads",
+        json={
+            "phones": ["01911000021", "+8801911000022", "01911000023"],
+            "names": ["  Rahim   Uddin ", "", "Karim"],
+            "fair_id": None,
+        },
+        headers=eh,
+    )
+    assert r.status_code == 200
+    got = {x["phone"]: x["name"] for x in r.json()["created"]}
+    assert got == {"01911000021": "Rahim Uddin", "01911000022": "", "01911000023": "Karim"}
+    r = await client.get("/api/v1/fairs/leads?which=no_name", headers=eh)
+    assert r.json()["no_name"] == 1

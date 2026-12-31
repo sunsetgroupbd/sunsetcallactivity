@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * Fair Leads: at a fair the executive types only phone numbers (+ adds another),
- * saves them all at once, and fills in name / stage later.
+ * Fair Leads: at a fair the executive types phone numbers (+ an optional name beside each),
+ * saves them all at once, and fills in the missing names / stage later.
  * Full screen on a phone, a centred panel on a computer.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -26,7 +26,7 @@ import type { WorkflowLeadStatus } from "@/types";
 import type { Fair, FairLeadItem, PhoneCheckResult } from "@/types/fair";
 
 type Step = "numbers" | "review" | "details" | "no_fair";
-type Row = { key: number; value: string };
+type Row = { key: number; value: string; name: string };
 const NOT_LISTED = "none";
 
 /** '01712-345678', '+8801712345678', '1712345678' -> '01712345678'; null if not a BD mobile. Same rule as the server. */
@@ -58,6 +58,18 @@ function shortDates(f: Fair): string {
   return `${a.day} ${a.mon} – ${b.day} ${b.mon}`;
 }
 
+const PHONE_IN_TEXT = /(?:\+?880|0)?1[3-9](?:[\s-]?\d){8}/g;
+
+/** a pasted line -> numbers in it; one number with other text = that text is the name */
+function parsePastedLine(line: string): { value: string; name: string }[] {
+  const found = line.match(PHONE_IN_TEXT) ?? [];
+  if (found.length === 0) return line.trim() ? [{ value: line.trim(), name: "" }] : [];
+  if (found.length > 1) return found.map((value) => ({ value: value.trim(), name: "" }));
+  const phone = found[0] ?? "";
+  const name = line.replace(phone, " ").replace(/[,;\t|:]+/g, " ").replace(/\s+/g, " ").trim();
+  return [{ value: phone.trim(), name }];
+}
+
 function errText(err: unknown, fallback: string): string {
   return err instanceof ApiError ? err.message : fallback;
 }
@@ -79,9 +91,10 @@ export function FairLeadsSheet({
   const [fairs, setFairs] = useState<Fair[]>([]);
   const [allFairs, setAllFairs] = useState<Fair[]>([]);
   const [fairId, setFairId] = useState<string>("");
-  const [rows, setRows] = useState<Row[]>([{ key: 1, value: "" }]);
+  const [rows, setRows] = useState<Row[]>([{ key: 1, value: "", name: "" }]);
   const nextKey = useRef(2);
   const inputs = useRef<Map<number, HTMLInputElement>>(new Map());
+  const nameInputs = useRef<Map<number, HTMLInputElement>>(new Map());
   const [focusKey, setFocusKey] = useState<number | null>(null);
   const [check, setCheck] = useState<PhoneCheckResult | null>(null);
   const [details, setDetails] = useState<FairLeadItem[]>([]);
@@ -107,7 +120,7 @@ export function FairLeadsSheet({
   useEffect(() => {
     if (!open) return;
     setStep("numbers");
-    setRows([{ key: 1, value: "" }]);
+    setRows([{ key: 1, value: "", name: "" }]);
     nextKey.current = 2;
     setFocusKey(1);
     setCheck(null);
@@ -162,25 +175,26 @@ export function FairLeadsSheet({
     setRows((prev) => {
       const i = after == null ? prev.length : prev.findIndex((r) => r.key === after) + 1;
       const copy = [...prev];
-      copy.splice(i, 0, { key, value });
+      copy.splice(i, 0, { key, value, name: "" });
       return copy;
     });
     setFocusKey(key);
   };
 
   const setRow = (key: number, value: string) => setRows((prev) => prev.map((r) => (r.key === key ? { ...r, value } : r)));
+  const setName = (key: number, name: string) => setRows((prev) => prev.map((r) => (r.key === key ? { ...r, name } : r)));
 
   const removeRow = (key: number) =>
-    setRows((prev) => (prev.length === 1 ? [{ key: prev[0].key, value: "" }] : prev.filter((r) => r.key !== key)));
+    setRows((prev) => (prev.length === 1 ? [{ key: prev[0].key, value: "", name: "" }] : prev.filter((r) => r.key !== key)));
 
-  /** pasting several numbers (one per line, or comma separated) fills several rows */
+  /** pasting several numbers (one per line, or comma separated) fills several rows; "01712345678 Rahim" keeps the name too */
   const onPaste = (key: number, e: React.ClipboardEvent<HTMLInputElement>) => {
-    const parts = e.clipboardData.getData("text").split(/[\n,;\t]+/).map((s) => s.trim()).filter(Boolean);
-    if (parts.length < 2) return;
+    const parts = e.clipboardData.getData("text").split(/[\n\r]+/).flatMap(parsePastedLine);
+    if (parts.length < 2 && !(parts.length === 1 && parts[0].name)) return;
     e.preventDefault();
     setRows((prev) => {
       const i = prev.findIndex((r) => r.key === key);
-      const fresh = parts.map((value) => ({ key: nextKey.current++, value }));
+      const fresh = parts.map((p) => ({ key: nextKey.current++, ...p }));
       const copy = [...prev];
       // an empty row is replaced; a filled one keeps its number and the pasted ones go after it
       if (prev[i].value.trim()) copy.splice(i + 1, 0, ...fresh);
@@ -190,14 +204,22 @@ export function FairLeadsSheet({
   };
 
   // ── save numbers ─────────────────────────────────────────────────────────
-  const phones = () => rows.map((r) => r.value).filter((v) => v.trim());
+  const filled = () => rows.filter((r) => r.value.trim());
+  const phones = () => filled().map((r) => r.value);
   const chosenFair = fairId && fairId !== NOT_LISTED ? Number(fairId) : null;
 
   const doSave = async () => {
     setBusy(true);
     setError(null);
     try {
-      const res = await api.fairs.addLeads(phones(), chosenFair, employeeId);
+      const list = filled();
+      const names = list.map((r) => r.name.trim());
+      const res = await api.fairs.addLeads(
+        list.map((r) => r.value),
+        chosenFair,
+        employeeId,
+        names.some(Boolean) ? names : undefined
+      );
       onSaved();
       if (res.created.length === 0) {
         setError("Nothing new to save: these numbers are already leads.");
@@ -338,7 +360,7 @@ export function FairLeadsSheet({
           </button>
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-base font-bold text-slate-900">{title}</h2>
-            {step === "numbers" && <p className="text-[11px] text-slate-500">Type the numbers now, add names later</p>}
+            {step === "numbers" && <p className="text-[11px] text-slate-500">Name is optional: add it now or later</p>}
           </div>
           {step === "details" && (
             <button type="button" onClick={onClose} className="rounded-full px-3 py-2 text-sm font-bold text-slate-500 active:bg-slate-100 cursor-pointer">
@@ -408,7 +430,9 @@ export function FairLeadsSheet({
               {/* numbers */}
               <section>
                 <div className="mb-1.5 flex items-center justify-between px-1">
-                  <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Phone numbers</h3>
+                  <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Phone numbers <span className="font-semibold normal-case tracking-normal text-slate-400">· name optional</span>
+                  </h3>
                   <span className="text-[11px] font-semibold text-slate-500">Paste many at once too</span>
                 </div>
                 <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white">
@@ -433,7 +457,7 @@ export function FairLeadsSheet({
                           onKeyDown={(e) => {
                             if (e.key === "Enter") {
                               e.preventDefault();
-                              addRow(r.key);
+                              nameInputs.current.get(r.key)?.focus();
                             } else if (e.key === "Backspace" && !r.value && rows.length > 1) {
                               e.preventDefault();
                               const prev = rows[i - 1] ?? rows[i + 1];
@@ -441,12 +465,37 @@ export function FairLeadsSheet({
                               if (prev) setFocusKey(prev.key);
                             }
                           }}
-                          className="h-11 min-w-0 flex-1 bg-transparent font-mono text-base tracking-wide text-slate-900 placeholder:text-slate-300 focus:outline-none"
+                          className="h-11 w-[8.25rem] shrink-0 bg-transparent font-mono text-base tracking-wide text-slate-900 placeholder:text-slate-300 focus:outline-none sm:w-[9rem]"
+                        />
+                        <input
+                          ref={(el) => {
+                            if (el) nameInputs.current.set(r.key, el);
+                            else nameInputs.current.delete(r.key);
+                          }}
+                          type="text"
+                          autoComplete="off"
+                          autoCapitalize="words"
+                          enterKeyHint="next"
+                          maxLength={200}
+                          placeholder="Name (optional)"
+                          aria-label={`Name for number ${i + 1}`}
+                          value={r.name}
+                          onChange={(e) => setName(r.key, e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              addRow(r.key);
+                            } else if (e.key === "Backspace" && !r.name) {
+                              e.preventDefault();
+                              inputs.current.get(r.key)?.focus();
+                            }
+                          }}
+                          className="h-9 min-w-0 flex-1 rounded-lg bg-slate-50 px-2 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
                         />
                         {st === "ok" && <Check className="h-4 w-4 shrink-0 text-emerald-600" aria-label="Valid" />}
                         {st === "bad" && <span className="shrink-0 text-[10px] font-bold text-rose-600">Wrong</span>}
                         {st === "twice" && <span className="shrink-0 text-[10px] font-bold text-amber-600">Twice</span>}
-                        {(r.value || rows.length > 1) && (
+                        {(r.value || r.name || rows.length > 1) && (
                           <button
                             type="button"
                             onClick={() => removeRow(r.key)}

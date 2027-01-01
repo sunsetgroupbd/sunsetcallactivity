@@ -74,7 +74,7 @@ class Settings(BaseSettings):
     SUNSET_CRM_JOB_ID: str = ""
     SUNSET_CRM_PASSWORD: str = ""
     SUNSET_CRM_TOKEN: str = ""  # optional fixed token, for a quick test only (it expires)
-    SUNSET_CRM_SYNC_MINUTES: int = 2  # 0 = no automatic sync (admins can still press Sync now)
+    SUNSET_CRM_SYNC_MINUTES: int = 1  # 0 = no automatic sync (admins can still press Sync now)
     LEAD_EXCHANGE_MINUTES: int = 5  # Lead Exchange + Junk check; 0 = off (admins can still press Run now)
 
     @property

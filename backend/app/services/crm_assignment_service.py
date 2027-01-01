@@ -54,6 +54,7 @@ _last_ok_at: float = 0.0  # time.monotonic() of the last successful sync
 
 # Employees' "Check new leads" and the automatic sync skip the CRM if it was read this recently
 MIN_GAP_SECONDS = 60
+LOOP_MIN_GAP_SECONDS = 20
 
 
 class CrmError(Exception):
@@ -445,7 +446,9 @@ async def sync_loop() -> None:
     while True:
         try:
             async with AsyncSessionFactory() as db:
-                out = await run_sync(db, min_gap=MIN_GAP_SECONDS) if await connection(db) else {"ok": True}
+                # a shorter gap than the employees' one: an employee's check 30 s ago should not make
+                # the automatic sync wait a whole extra minute
+                out = await run_sync(db, min_gap=LOOP_MIN_GAP_SECONDS) if await connection(db) else {"ok": True}
             if not out.get("ok"):
                 logger.warning("CRM New Assignment sync: %s", out.get("error"))
         except Exception:

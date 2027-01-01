@@ -97,6 +97,10 @@ class Lead(Base):
     crm_source: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     crm_project: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
     crm_area: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
+    # All assigned leads sync: the CRM's SR Job ID when last seen (a change = moved in the CRM),
+    # and hidden because the CRM deleted / junked / unassigned it (shown again if it comes back)
+    crm_sr_job_id: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    crm_hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0", nullable=False)
 
     # Lead Exchange (New Assignment leads not dialed in time move to someone else)
     exchange_first_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

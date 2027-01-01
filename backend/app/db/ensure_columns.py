@@ -708,13 +708,15 @@ async def ensure_schema_updates(engine: AsyncEngine, is_sqlite: bool) -> None:
             "crm_source": "VARCHAR(100)",
             "crm_project": "VARCHAR(150)",
             "crm_area": "VARCHAR(150)",
+            "crm_sr_job_id": "VARCHAR(30)",
+            "crm_hidden": "BOOLEAN NOT NULL DEFAULT FALSE",
         }
         async with engine.begin() as conn:
             if is_sqlite:
                 lead_cols = {row[1] for row in (await conn.execute(text("PRAGMA table_info(leads)"))).fetchall()}
                 for col, typ in crm_cols.items():
                     if lead_cols and col not in lead_cols:
-                        await conn.execute(text(f"ALTER TABLE leads ADD COLUMN {col} {typ}"))
+                        await conn.execute(text(f"ALTER TABLE leads ADD COLUMN {col} {typ.replace('FALSE', '0')}"))
             else:
                 for col, typ in crm_cols.items():
                     await conn.execute(text(f"ALTER TABLE leads ADD COLUMN IF NOT EXISTS {col} {typ};"))

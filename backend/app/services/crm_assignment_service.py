@@ -358,6 +358,7 @@ async def save_leads(
                 assigned_to_id=emp,
                 lead_date=today,
                 crm_lead_id=crm_id,
+                crm_sr_job_id=_text(it.get("assigned_sr_job_id"), 30),
                 fair_id=fair_id,
                 # Lead Exchange: 14 hours to dial starts now
                 exchange_first_at=datetime.now(timezone.utc),
@@ -384,6 +385,9 @@ async def run_sync(db: AsyncSession, min_gap: float = 0) -> Dict[str, Any]:
     successful sync was less than this many seconds ago. Admin Sync now uses 0.
     """
     global _last_result, _last_ok_at
+    # an employee's "Check new leads" must not wait behind a long import
+    if min_gap and _lock.locked():
+        return {"ok": True, "error": None, "skipped": True}
     async with _lock:
         if min_gap and _last_ok_at and time.monotonic() - _last_ok_at < min_gap:
             return {"ok": True, "error": None, "skipped": True}
@@ -400,6 +404,17 @@ async def run_sync(db: AsyncSession, min_gap: float = 0) -> Dict[str, Any]:
                 logger.warning("CRM fairs sync: %s", fairs_error)
             items = await fetch_new_assignment_leads(token)
             out = await save_leads(db, items, fair_ids)
+            # then every other assigned lead (FB, Fair, Personal, ...); its error does not undo the above
+            out["assigned"] = None
+            out["assigned_error"] = None
+            try:
+                from app.services.crm_assigned_service import sync_assigned
+
+                out["assigned"] = await sync_assigned(db, token, fair_ids)
+            except (CrmError, httpx.HTTPError) as e:
+                await db.rollback()
+                out["assigned_error"] = str(e) or e.__class__.__name__
+                logger.warning("CRM assigned leads sync: %s", out["assigned_error"])
             out["fairs"] = len(fair_ids)
             out["fairs_error"] = fairs_error
             out["ok"] = True

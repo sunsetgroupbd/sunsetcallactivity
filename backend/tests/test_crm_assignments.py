@@ -28,6 +28,17 @@ def no_crm_fairs(monkeypatch):
     monkeypatch.setattr(crm, "fetch_fairs", none)
 
 
+@pytest.fixture(autouse=True)
+def no_crm_assigned(monkeypatch):
+    """Never call the real CRM for all assigned leads in these tests (covered in test_crm_assigned.py)."""
+    from app.services import crm_assigned_service
+
+    async def nothing(db, token, fair_ids):
+        return {}
+
+    monkeypatch.setattr(crm_assigned_service, "sync_assigned", nothing)
+
+
 def _item(crm_id: str, job_id, mobile="01712345678", name="Rahim Uddin", **extra):
     return {
         "id": crm_id,

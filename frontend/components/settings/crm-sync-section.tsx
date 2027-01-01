@@ -140,7 +140,8 @@ export function CrmSyncSection() {
           </button>
         </div>
         <p className="text-xs text-slate-500">
-          Leads in the CRM&apos;s New Assignment stage go to the employee whose Employee ID is the lead&apos;s SR Job ID.
+          Leads the CRM assigns go to the employee whose Employee ID is the lead&apos;s SR Job ID: New Assignment leads
+          and every other assigned lead (FB, Fair, Personal, Reference, Cold).
         </p>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -193,6 +194,42 @@ export function CrmSyncSection() {
             ) : (
               <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
                 Last sync failed{last.synced_at ? ` (${timeFmt.format(new Date(last.synced_at))})` : ""}: {last.error}
+              </div>
+            )}
+
+            {last?.ok && (last.assigned || last.assigned_error) && (
+              <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+                <div className="text-xs font-bold text-slate-800">All assigned leads (FB, Fair, Personal, Reference, Cold)</div>
+                {last.assigned_error ? (
+                  <p className="mt-1 text-xs text-rose-700">{last.assigned_error}</p>
+                ) : last.assigned ? (
+                  <>
+                    <div className="mt-2 grid grid-cols-3 gap-1.5 text-center sm:grid-cols-5">
+                      {[
+                        { label: "Checked", value: last.assigned.received ?? 0 },
+                        { label: "Added", value: last.assigned.created ?? 0 },
+                        { label: "Linked", value: last.assigned.linked ?? 0 },
+                        { label: "Moved", value: last.assigned.moved ?? 0 },
+                        { label: "Hidden", value: last.assigned.hidden ?? 0 },
+                      ].map((t) => (
+                        <div key={t.label} className="min-w-0 rounded-lg bg-white py-1.5 ring-1 ring-slate-100">
+                          <div className="text-sm font-bold tabular-nums text-slate-900">{t.value}</div>
+                          <div className="truncate px-1 text-[10px] font-semibold uppercase text-slate-500">{t.label}</div>
+                        </div>
+                      ))}
+                    </div>
+                    <p className="mt-1.5 text-[11px] text-slate-500">
+                      Linked = the employee had already typed in this number. Hidden = deleted, junked or unassigned in the CRM.
+                      {(last.assigned.unmatched?.length ?? 0) > 0 &&
+                        ` ${last.assigned.unmatched!.length} lead(s) have no matching employee.`}
+                    </p>
+                    {(last.assigned.unknown_sources?.length ?? 0) > 0 && (
+                      <p className="mt-1 text-[11px] text-amber-800">
+                        Saved as Cold leads (source name not known): {last.assigned.unknown_sources!.join(", ")}
+                      </p>
+                    )}
+                  </>
+                ) : null}
               </div>
             )}
 

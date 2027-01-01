@@ -16,6 +16,27 @@ export interface CrmSyncResult {
   updated?: number;
   invalid?: number;
   unmatched?: CrmUnmatchedLead[];
+  /** All assigned leads (FB, Fair, Personal, ...) pulled after New Assignment; null if not reached */
+  assigned?: CrmAssignedResult | null;
+  assigned_error?: string | null;
+}
+
+export interface CrmAssignedResult {
+  received?: number;
+  created?: number;
+  /** typed in here by hand already: linked to the CRM lead, not added twice */
+  linked?: number;
+  /** the CRM gave it to another executive */
+  moved?: number;
+  /** deleted / junked / unassigned in the CRM */
+  hidden?: number;
+  shown?: number;
+  skipped_new?: number;
+  invalid?: number;
+  unmatched?: CrmUnmatchedLead[];
+  /** CRM source names that fell to Cold leads */
+  unknown_sources?: string[];
+  first_run?: boolean;
 }
 
 export interface CrmSyncStatus {

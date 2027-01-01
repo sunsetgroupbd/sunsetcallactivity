@@ -1,0 +1,168 @@
+"""All assigned CRM leads (FB, Fair, Personal, ...): no network, CRM items are given directly."""
+from __future__ import annotations
+
+from datetime import date, datetime, timezone
+
+import pytest
+from sqlalchemy import select
+
+from app.models.integration_secret import IntegrationSecret
+from app.models.lead import Lead
+from app.services import crm_assigned_service as svc
+from app.services.lead_service import get_dhaka_date_and_time
+
+
+@pytest.fixture
+def no_commit(monkeypatch, db):
+    monkeypatch.setattr(db, "commit", db.flush)
+
+
+def _item(crm_id: str, job_id, mobile="01712345678", name="Rahim Uddin", **extra):
+    return {
+        "id": crm_id,
+        "lead_code": f"L{crm_id}",
+        "name": name,
+        "mobile": mobile,
+        "source_name": "Facebook",
+        "stage_name": "Follow Up",
+        "project_name": "Purbachal Plot",
+        "area_name": "Uttara",
+        "assigned_sr_job_id": None if job_id is None else str(job_id),
+        "assigned_sr_name": "Someone",
+        "lead_date": "2026-03-05",
+        "updated_at": "2026-12-30T10:00:00Z",
+        "is_active": True,
+        **extra,
+    }
+
+
+async def _by_crm(db, crm_id):
+    return (await db.execute(select(Lead).where(Lead.crm_lead_id == crm_id))).scalar_one_or_none()
+
+
+def test_source_and_stage_mapping():
+    assert svc.map_source("Facebook Ads", False) == ("fb_lead", True)
+    assert svc.map_source("Reference", False) == ("reference", True)
+    assert svc.map_source("Cold Call", False) == ("cold_lead", True)
+    assert svc.map_source("Website", False) == ("cold_lead", False)
+    assert svc.map_source("Website", True) == ("fair_lead", True)
+    assert svc.map_stage("High Potential") == "hp"
+    assert svc.map_stage("Potential") == "p"
+    assert svc.map_stage("Follow Up") == "fup"
+    assert svc.map_stage("Not Interested") == "ni"
+    assert svc.map_stage("Not Reachable") == "nr"
+    assert svc.map_stage("HP") == "hp"
+    assert svc.map_stage(None) == "fup"
+    assert svc.is_new_assignment_stage("New Assignment")
+
+
+@pytest.mark.asyncio
+async def test_old_leads_added_with_crm_date_stage_and_no_timer(no_commit, db, employee_user):
+    today, _, _ = get_dhaka_date_and_time()
+    out = await svc.save_assigned(
+        db,
+        [
+            _item("o1", employee_user.id),
+            _item("o2", employee_user.id, mobile="01812345678", source_name="Personal", stage_name="High Potential"),
+            _item("o3", employee_user.id, mobile="01912345678", stage_name="New Assignment"),  # left to the other sync
+            _item("o4", 99999, mobile="01612345678"),  # no such employee
+            _item("o5", employee_user.id, mobile="01512345678", is_active=False),  # deleted before we saw it
+            _item("o1", employee_user.id),  # twice in one page
+        ],
+    )
+    assert (out["created"], out["skipped_new"], len(out["unmatched"])) == (2, 1, 1)
+    a = await _by_crm(db, "o1")
+    assert (a.source, a.status, a.lead_date, a.exchange_first_at, a.crm_sr_job_id) == (
+        "fb_lead", "fup", date(2026, 3, 5), None, str(employee_user.id)
+    )
+    b = await _by_crm(db, "o2")
+    assert (b.source, b.status) == ("personal", "hp")
+    assert await _by_crm(db, "o3") is None and await _by_crm(db, "o5") is None
+    assert a.lead_date < today
+
+
+@pytest.mark.asyncio
+async def test_lead_typed_in_by_hand_is_linked_not_added(no_commit, db, employee_user, employee_user_2):
+    today, _, _ = get_dhaka_date_and_time()
+    mine = Lead(name="Typed", phone="+8801712345678", source="reference", status="p", assigned_to_id=employee_user.id, lead_date=today)
+    other = Lead(name="Other", phone="01812345678", source="personal", status="fup", assigned_to_id=employee_user_2.id, lead_date=today)
+    db.add_all([mine, other])
+    await db.flush()
+    out = await svc.save_assigned(
+        db, [_item("m1", employee_user.id), _item("m2", employee_user.id, mobile="01812345678")]
+    )
+    assert (out["linked"], out["created"]) == (1, 1)
+    await db.refresh(mine)
+    assert (mine.crm_lead_id, mine.status, mine.source, mine.crm_project) == ("m1", "p", "reference", "Purbachal Plot")
+    # the same number with another employee is not theirs to link
+    await db.refresh(other)
+    assert other.crm_lead_id is None
+
+
+@pytest.mark.asyncio
+async def test_deleted_in_crm_is_hidden_and_comes_back(no_commit, db, employee_user):
+    await svc.save_assigned(db, [_item("d1", employee_user.id)])
+    out = await svc.save_assigned(db, [_item("d1", employee_user.id, is_active=False)])
+    lead = await _by_crm(db, "d1")
+    assert out["hidden"] == 1 and (lead.is_active, lead.crm_hidden) == (False, True)
+    # active again in the CRM: shown again
+    out = await svc.save_assigned(db, [_item("d1", employee_user.id)])
+    await db.refresh(lead)
+    assert out["shown"] == 1 and (lead.is_active, lead.crm_hidden) == (True, False)
+
+
+@pytest.mark.asyncio
+async def test_moved_in_crm_moves_here_but_lead_exchange_move_stays(no_commit, db, employee_user, employee_user_2):
+    await svc.save_assigned(db, [_item("t1", employee_user.id), _item("t2", employee_user.id, mobile="01812345678")])
+    t2 = await _by_crm(db, "t2")
+    t2.assigned_to_id = employee_user_2.id  # Lead Exchange moved it; the CRM still says employee 1
+    t2.status = "hp"
+    await db.flush()
+
+    out = await svc.save_assigned(db, [_item("t1", employee_user_2.id), _item("t2", employee_user.id, mobile="01812345678")])
+    t1 = await _by_crm(db, "t1")
+    await db.refresh(t2)
+    assert out["moved"] == 1
+    assert t1.assigned_to_id == employee_user_2.id and t1.crm_sr_job_id == str(employee_user_2.id)
+    assert t2.assigned_to_id == employee_user_2.id and t2.status == "hp"
+
+
+class _Res:
+    def __init__(self, body):
+        self.status_code = 200
+        self._body = body
+
+    def json(self):
+        return self._body
+
+
+class _Client:
+    """Two pages the first time; with updated_since, nothing new."""
+
+    def __init__(self, pages):
+        self.pages = pages
+        self.calls = []
+
+    async def get(self, path, params=None, headers=None):
+        self.calls.append(dict(params or {}))
+        if params.get("updated_since"):
+            return _Res({"items": [], "total": 0})
+        return _Res({"items": self.pages.get(params["page"], []), "total": 201})
+
+
+@pytest.mark.asyncio
+async def test_pull_pages_then_only_changes(no_commit, db, employee_user, monkeypatch):
+    monkeypatch.setattr(svc, "PAGE_SIZE", 2)
+    page1 = [_item("p1", employee_user.id), _item("p2", employee_user.id, mobile="01812345678")]
+    page2 = [_item("p3", employee_user.id, mobile="01912345678", updated_at="2026-12-31T08:00:00Z")]
+    client = _Client({1: page1, 2: page2})
+    from app.services.crm_assignment_service import CrmError
+
+    out = await svc._pull(db, client, "token", {}, CrmError)
+    assert out["created"] == 3 and out["first_run"] is True
+    assert [c["page"] for c in client.calls] == [1, 2]
+    cursor = await db.get(IntegrationSecret, svc.CURSOR_NAME)
+    assert datetime.fromisoformat(cursor.value) == datetime(2026, 12, 31, 8, tzinfo=timezone.utc)
+
+    out = await svc._pull(db, client, "token", {}, CrmError)
+    assert out["first_run"] is False and client.calls[-1]["updated_since"] == cursor.value

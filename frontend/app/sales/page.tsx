@@ -2,9 +2,10 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { CalendarClock, Calendar, ListChecks, Lock, PenLine, UserPlus, Users } from "lucide-react";
+import { CalendarClock, Calendar, ListChecks, MousePointerClick, PenLine, Repeat, TrendingUp, UserPlus, Users, Wallet } from "lucide-react";
 import { DashboardLayout } from "@/components/layout/dashboard-layout";
-import { Alert, Badge, Card, CardContent } from "@/components/ui";
+import { Alert } from "@/components/ui";
+import { DayStatus, EmptyState, PageTabs, StatTile, TargetBar, dateInputCls, type TabItem } from "@/components/shared/day-stats";
 import { SupervisorBar } from "@/components/supervisor-bar";
 import { CustomerPicker } from "@/components/meetings/customer-picker";
 import { SaleEntryForm, type SaleCustomer } from "@/components/sales/sale-entry-form";
@@ -18,11 +19,11 @@ import type { CommitmentPipelineResponse, QuickEntryResult, Report, SalesCollect
 
 type Tab = "sale" | "emi" | "commitments" | "day";
 
-const TABS: { key: Tab; label: string; short: string; icon: typeof Users; active: string }[] = [
-  { key: "sale", label: "New Sale / TB", short: "Sale / TB", icon: Users, active: "bg-emerald-700 text-white" },
-  { key: "emi", label: "EMI (Onboarded)", short: "EMI", icon: UserPlus, active: "bg-indigo-600 text-white" },
-  { key: "commitments", label: "Promises", short: "Promises", icon: CalendarClock, active: "bg-amber-600 text-white" },
-  { key: "day", label: "Day's Entries", short: "Entries", icon: ListChecks, active: "bg-slate-900 text-white" },
+const TABS: TabItem<Tab>[] = [
+  { key: "sale", label: "New Sale / TB", short: "Sale / TB", icon: Users },
+  { key: "emi", label: "EMI (Onboarded)", short: "EMI", icon: UserPlus },
+  { key: "commitments", label: "Promises", short: "Promises", icon: CalendarClock },
+  { key: "day", label: "Day's Entries", short: "Entries", icon: ListChecks },
 ];
 
 const sum = (list: SalesCollectionEntry[], test: (c: string) => boolean) => list.filter((e) => test(e.category)).reduce((t, e) => t + (e.amount || 0), 0);
@@ -123,6 +124,24 @@ function SalesContent() {
     if (editingId && tab === "commitments" && pipeline) document.getElementById(`commit-${editingId}`)?.scrollIntoView({ block: "center" });
   }, [editingId, tab, pipeline]);
 
+  // the day's collection target (with carry-forward), same as the dashboard KPI card
+  const [collectionTarget, setCollectionTarget] = useState<number | null>(null);
+  useEffect(() => {
+    if (needsEmployee) return;
+    let live = true;
+    api.dashboard
+      .getLeaderboard({ start_date: reportDate, end_date: reportDate, employee_id: employeeId })
+      .then((res) => {
+        if (!live) return;
+        const mine = employeeId ? res.rankings.find((r) => r.employee_id === employeeId) : res.rankings[0];
+        setCollectionTarget(mine?.collection_target ?? null);
+      })
+      .catch(() => live && setCollectionTarget(null));
+    return () => {
+      live = false;
+    };
+  }, [reportDate, employeeId, needsEmployee]);
+
   const totals = useMemo(
     () => ({
       received: sum(entries, (c) => !isCommit(c)),
@@ -198,57 +217,51 @@ function SalesContent() {
         )}
 
         {/* ── Date + the day's totals ──────────────────────────────────────── */}
-        <Card>
-          <CardContent className="space-y-3 p-3 sm:p-4">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <label className="flex items-center gap-2">
-                <Calendar className="h-4 w-4 text-green-700" />
-                <input
-                  type="date"
-                  value={reportDate}
-                  onChange={(e) => {
-                    setReportDate(e.target.value);
-                    go({ date: e.target.value });
-                  }}
-                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-green-600"
-                />
-              </label>
-              {reportDate !== today && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setReportDate(today);
-                    go({ date: today });
-                  }}
-                  className="rounded-lg border border-green-200 bg-green-50 px-2.5 py-1.5 text-[11px] font-bold text-green-800 cursor-pointer"
-                >
-                  Today
-                </button>
-              )}
-              <Badge variant={isLocked ? "success" : "warning"}>{isLocked ? "Submitted" : "Draft"}</Badge>
-              {isLocked && (
-                <span className="flex items-center gap-1 text-[11px] font-medium text-slate-500">
-                  <Lock className="h-3.5 w-3.5" />
-                  {isAdmin ? "Submitted, admin can still change" : "This day is locked"}
-                </span>
-              )}
-            </div>
-            <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-              {[
-                { label: "Received", value: totals.received, cls: "border-emerald-200 bg-emerald-50/60 text-emerald-800" },
-                { label: "Promised", value: totals.promised, cls: "border-amber-200 bg-amber-50/60 text-amber-800" },
-                { label: "New Sale + TB", value: totals.sale + totals.tb, cls: "border-slate-200 bg-white text-slate-900", hint: `TB ${formatBDT(totals.tb)}` },
-                { label: "EMI", value: totals.emi, cls: "border-slate-200 bg-white text-slate-900" },
-              ].map((k) => (
-                <div key={k.label} className={cn("rounded-xl border px-3 py-2", k.cls)}>
-                  <div className="text-[10px] font-bold uppercase tracking-wider opacity-80">{k.label}</div>
-                  <div className="text-base font-extrabold tabular-nums sm:text-lg">{loading ? "…" : formatBDT(k.value)}</div>
-                  {k.hint && <div className="text-[10px] text-slate-500">{k.hint}</div>}
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2">
+              <Calendar className="h-4 w-4 text-emerald-700" />
+              <input
+                type="date"
+                value={reportDate}
+                onChange={(e) => {
+                  setReportDate(e.target.value);
+                  go({ date: e.target.value });
+                }}
+                className={dateInputCls}
+                aria-label="Report date"
+              />
+            </label>
+            {reportDate !== today && (
+              <button
+                type="button"
+                onClick={() => {
+                  setReportDate(today);
+                  go({ date: today });
+                }}
+                className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Today
+              </button>
+            )}
+            <DayStatus locked={isLocked} note={isAdmin ? "Submitted · admin can edit" : "Submitted · locked"} />
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:gap-3 md:grid-cols-4">
+            <StatTile icon={Wallet} tone="emerald" label="Received" value={formatBDT(totals.received)} loading={loading}>
+              <TargetBar done={totals.received} target={collectionTarget} format={formatBDT} />
+            </StatTile>
+            <StatTile icon={CalendarClock} tone="amber" label="Promised" value={formatBDT(totals.promised)} loading={loading} note="Will pay later" />
+            <StatTile
+              icon={TrendingUp}
+              tone="sky"
+              label="New Sale + TB"
+              value={formatBDT(totals.sale + totals.tb)}
+              loading={loading}
+              note={`TB ${formatBDT(totals.tb)}`}
+            />
+            <StatTile icon={Repeat} tone="indigo" label="EMI" value={formatBDT(totals.emi)} loading={loading} />
+          </div>
+        </div>
 
         {status && (
           <Alert type={status.type} onDismiss={() => setStatus(null)}>
@@ -256,35 +269,17 @@ function SalesContent() {
           </Alert>
         )}
 
-        {/* ── Tabs (same style as Meetings) ────────────────────────────────── */}
-        <div className="grid grid-cols-4 gap-1 rounded-2xl border border-slate-200 bg-white p-1.5 sm:flex sm:items-center sm:gap-2">
-          {TABS.map((t) => {
-            const Icon = t.icon;
-            const on = tab === t.key;
-            const n = t.key === "commitments" ? pipeline?.total_commitments : t.key === "day" ? entries.length : undefined;
-            return (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => switchTab(t.key)}
-                className={cn(
-                  "flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-[11px] font-bold transition-all sm:flex-1 sm:flex-row sm:gap-1.5 sm:px-3 sm:py-2.5 sm:text-sm cursor-pointer",
-                  on ? `${t.active} shadow-sm` : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-                )}
-              >
-                <Icon className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
-                <span className="max-w-full truncate sm:hidden">{t.short}</span>
-                <span className="hidden sm:inline">{t.label}</span>
-                {!!n && <span className={cn("hidden rounded-full px-1.5 text-[10px] sm:inline", on ? "bg-white/20" : "bg-slate-100")}>{n}</span>}
-              </button>
-            );
-          })}
-        </div>
+        <PageTabs
+          tabs={TABS.map((t) => ({
+            ...t,
+            count: t.key === "commitments" ? pipeline?.total_commitments : t.key === "day" ? entries.length : undefined,
+          }))}
+          value={tab}
+          onChange={switchTab}
+        />
 
         {needsEmployee ? (
-          <div className="rounded-2xl border-2 border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">
-            Select an employee above to see their sales and collection.
-          </div>
+          <EmptyState icon={Users} title="Select an employee" text="Choose an executive above to see their sales and collection." />
         ) : customerTab ? (
           <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_420px]">
             {/* customers (hidden on phones while a form is open) */}
@@ -322,10 +317,12 @@ function SalesContent() {
                 />
               ) : (
                 <div className="hidden space-y-2 lg:block">
-                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-center text-xs text-slate-500">
-                    Pick a customer on the left to enter {tab === "emi" ? "an EMI" : "a sale or TB"}.
-                  </div>
-                  <div className="px-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">Entered {dateLabel}</div>
+                  <EmptyState
+                    icon={MousePointerClick}
+                    title={tab === "emi" ? "Pick a customer to add an EMI" : "Pick a customer to add a sale or TB"}
+                    text="Choose from the list on the left, or type a new customer's name and phone."
+                  />
+                  <div className="px-1 pt-1 text-xs font-semibold text-slate-500">Entered {dateLabel}</div>
                   <DayEntries
                     compact
                     entries={entries}

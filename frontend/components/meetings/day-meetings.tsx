@@ -108,10 +108,11 @@ export function DayMeetings({
   );
 }
 
-const DUTIES: { key: DutyType; label: string; hint: string; icon: typeof Users; tone: string }[] = [
-  { key: "team", label: "Team Meeting", hint: "Internal sync / briefing", icon: Users, tone: "bg-indigo-50 border-indigo-200 text-indigo-900" },
-  { key: "mg", label: "Management (MG)", hint: "With HOD / management", icon: Briefcase, tone: "bg-purple-50 border-purple-200 text-purple-900" },
-  { key: "fair", label: "Fair Duty", hint: "Housing fair / stall", icon: Tent, tone: "bg-amber-50 border-amber-200 text-amber-900" },
+// white card, coloured icon: same look as the stat tiles above; the colour tells the duty apart
+const DUTIES: { key: DutyType; label: string; hint: string; icon: typeof Users; iconCls: string; hover: string }[] = [
+  { key: "team", label: "Team Meeting", hint: "Internal sync / briefing", icon: Users, iconCls: "bg-indigo-50 text-indigo-700 ring-indigo-100", hover: "hover:border-indigo-300 active:border-indigo-400" },
+  { key: "mg", label: "Management (MG)", hint: "With HOD / management", icon: Briefcase, iconCls: "bg-purple-50 text-purple-700 ring-purple-100", hover: "hover:border-purple-300 active:border-purple-400" },
+  { key: "fair", label: "Fair Duty", hint: "Housing fair / stall", icon: Tent, iconCls: "bg-amber-50 text-amber-700 ring-amber-100", hover: "hover:border-amber-300 active:border-amber-400" },
 ];
 
 /** Big buttons for meetings without a customer. */
@@ -127,17 +128,18 @@ export function OtherDuty({ disabled, onPick }: { disabled?: boolean; onPick: (t
             disabled={disabled}
             onClick={() => onPick(d.key)}
             className={cn(
-              "flex items-center gap-3 rounded-2xl border p-4 text-left active:scale-[0.98] disabled:opacity-40 cursor-pointer",
-              d.tone
+              "group flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 text-left shadow-2xs transition-colors hover:shadow-sm active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40 cursor-pointer",
+              d.hover
             )}
           >
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white shadow-2xs">
+            <span className={cn("flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ring-1", d.iconCls)}>
               <Icon className="h-5 w-5" />
             </span>
-            <span>
-              <span className="block text-sm font-extrabold">{d.label}</span>
-              <span className="block text-[11px] opacity-75">{d.hint}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-bold text-slate-900">{d.label}</span>
+              <span className="block text-xs text-slate-500">{d.hint}</span>
             </span>
+            <ChevronRight className="h-4 w-4 shrink-0 text-slate-300 transition-colors group-hover:text-slate-500" />
           </button>
         );
       })}

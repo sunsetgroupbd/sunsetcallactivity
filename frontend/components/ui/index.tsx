@@ -177,6 +177,8 @@ interface ModalProps {
   description?: string;
   children: React.ReactNode;
   maxWidth?: string;
+  /** buttons pinned under the scrolling body: always on screen, never over the content */
+  footer?: React.ReactNode;
 }
 
 export function Modal({
@@ -186,14 +188,15 @@ export function Modal({
   description,
   children,
   maxWidth = "max-w-lg",
+  footer,
 }: ModalProps) {
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-150 overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-150 overflow-y-auto">
       <div
         className={cn(
-          "bg-white rounded-xl shadow-2xl border border-slate-200 w-full flex flex-col max-h-[calc(100svh-1rem)] sm:max-h-[88svh] overflow-hidden my-auto animate-in zoom-in-95 duration-150",
+          "bg-white rounded-xl shadow-2xl border border-slate-200 w-full flex flex-col max-h-[calc(100svh-1.5rem)] sm:max-h-[88svh] overflow-hidden my-auto animate-in zoom-in-95 duration-150",
           maxWidth
         )}
       >
@@ -218,6 +221,11 @@ export function Modal({
         <div className="p-4 sm:p-6 overflow-y-auto overscroll-contain flex-1 min-h-0 [-webkit-overflow-scrolling:touch]">
           {children}
         </div>
+        {footer && (
+          <div className="shrink-0 border-t border-slate-100 bg-white px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   );

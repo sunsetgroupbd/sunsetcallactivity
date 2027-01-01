@@ -259,7 +259,38 @@ export function MeetingSheet({
     : TYPE_META[target.visitType].label;
 
   return (
-    <Modal isOpen onClose={onClose} title={title} maxWidth="max-w-md">
+    <Modal
+      isOpen
+      onClose={onClose}
+      title={title}
+      maxWidth="max-w-md"
+      footer={
+        <div className="flex items-center gap-2">
+          {isEdit && !locked && !isCancelled && !cancelling && (
+            <Button variant="outline" onClick={() => setCancelling(true)} disabled={saving} className="border-rose-300 text-rose-700">
+              <Ban className="mr-1 h-4 w-4" />
+              {/* short on a phone so all buttons fit in one row */}
+              <span className="sm:hidden">Cancel</span>
+              <span className="hidden sm:inline">Cancel meeting</span>
+            </Button>
+          )}
+          {isEdit && !locked && canDelete && (
+            <Button variant="ghost" onClick={remove} disabled={saving} className="px-2 text-slate-500" title="Delete (entered by mistake)">
+              <Trash2 className="h-4 w-4" />
+            </Button>
+          )}
+          <div className="flex-1" />
+          <Button variant="outline" onClick={onClose} disabled={saving}>
+            Close
+          </Button>
+          {!locked && !isCancelled && (
+            <Button onClick={save} loading={saving} className="min-w-20">
+              Save
+            </Button>
+          )}
+        </div>
+      }
+    >
       <div className="space-y-4">
         {customer && (
           <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
@@ -515,34 +546,6 @@ export function MeetingSheet({
         )}
 
         {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">{error}</p>}
-
-        <div className="sticky bottom-0 z-10 -mx-4 -mb-4 flex items-center gap-2 border-t border-slate-100 bg-white px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:-mx-6 sm:-mb-6 sm:px-6">
-          {isEdit && !locked && !isCancelled && !cancelling && (
-            <Button variant="outline" size="sm" onClick={() => setCancelling(true)} disabled={saving} className="border-rose-300 text-rose-700">
-              <Ban className="mr-1 h-4 w-4" />
-              Cancel meeting
-            </Button>
-          )}
-          {isEdit && !locked && canDelete && (
-            <Button variant="ghost" size="sm" onClick={remove} disabled={saving} className="px-2 text-slate-500" title="Delete (entered by mistake)">
-              <Trash2 className="h-4 w-4" />
-            </Button>
-          )}
-          <div className="flex-1" />
-          <Button variant="outline" size="sm" onClick={onClose} disabled={saving}>
-            Close
-          </Button>
-          {!locked && !isCancelled && (
-            <Button
-              size="sm"
-              onClick={save}
-              loading={saving}
-              className="bg-emerald-700 px-5 font-bold text-white hover:bg-emerald-800"
-            >
-              Save
-            </Button>
-          )}
-        </div>
       </div>
     </Modal>
   );

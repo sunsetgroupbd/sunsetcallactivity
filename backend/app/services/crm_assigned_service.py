@@ -10,6 +10,8 @@ Rules:
   not added twice. Its stage, remarks and date stay as they are.
 - Old leads get no Lead Exchange timer and keep the CRM's lead date, so today's numbers don't jump.
 - The CRM's stage is used once, when the lead is added. After that the stage belongs to this app.
+- The source box follows the CRM's source, also when it changes there (a New Assignment lead not called
+  yet stays in New Assignment).
 - Deleted / junked / unassigned in the CRM: hidden here (is_active false, crm_hidden true). The calls,
   remarks and meetings stay for the reports. Active again in the CRM: shown again.
 - Moved to another executive in the CRM (its SR changed since the last sync): it moves here too.
@@ -33,12 +35,12 @@ from app.models.user import User
 from app.repositories.report_repo import ReportRepository
 from app.services.call_service import sync_live_lead_counts_to_report
 from app.services.fair_service import normalize_bd_mobile
-from app.services.lead_service import crm_source_to_lead_source, get_dhaka_date_and_time
+from app.services.lead_service import crm_source_to_lead_source, follow_crm_source, get_dhaka_date_and_time
 
 logger = logging.getLogger("uvicorn.error")
 
 PATH = "/api/v1/crm/leads/assigned"
-CURSOR_NAME = "sunset_crm_assigned_cursor"
+CURSOR_NAME = "sunset_crm_assigned_cursor_v2"  # v2: read everything once more to fix source boxes
 PAGE_SIZE = 200
 MAX_PAGES = 1000  # 200,000 leads in one run; the first run brings the old data
 
@@ -172,7 +174,7 @@ async def save_assigned(
     items = [i for i in items if isinstance(i, dict)]
     today, _, _ = get_dhaka_date_and_time()
     out: Dict[str, Any] = {
-        "received": len(items), "created": 0, "linked": 0, "moved": 0, "hidden": 0, "shown": 0,
+        "received": len(items), "created": 0, "linked": 0, "moved": 0, "hidden": 0, "shown": 0, "source_changed": 0,
         "skipped_new": 0, "invalid": 0, "unmatched": [], "unknown_sources": set(),
     }
 
@@ -258,6 +260,9 @@ async def save_assigned(
                 lead.fair_id = fair_id
             if name and not (lead.name or "").strip():
                 lead.name = name
+            if follow_crm_source(lead, source_name, bool(lead.fair_id)):
+                out["source_changed"] += 1
+                touched.add(lead.assigned_to_id)
             # the CRM gave it to someone else since we last looked: follow the CRM
             if job and lead.crm_sr_job_id and job != lead.crm_sr_job_id:
                 if emp is None or emp not in active:
@@ -297,6 +302,8 @@ async def save_assigned(
                 mine.fair_id = fair_id
             if name and not (mine.name or "").strip():
                 mine.name = name
+            follow_crm_source(mine, source_name, bool(mine.fair_id))
+            touched.add(emp)
             added.add(crm_id)
             out["linked"] += 1
             continue

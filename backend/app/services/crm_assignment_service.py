@@ -35,7 +35,7 @@ from app.models.user import User
 from app.repositories.report_repo import ReportRepository
 from app.services.call_service import sync_live_lead_counts_to_report
 from app.services.fair_service import normalize_bd_mobile
-from app.services.lead_service import get_dhaka_date_and_time
+from app.services.lead_service import follow_crm_source, get_dhaka_date_and_time
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -332,6 +332,9 @@ async def save_leads(
                     changed = True
             if name and not (lead.name or "").strip():
                 lead.name = name
+                changed = True
+            if follow_crm_source(lead, details["crm_source"], bool(lead.fair_id)):
+                touched.add(lead.assigned_to_id)
                 changed = True
             # The CRM moved the lead to someone else before it was called: follow the CRM,
             # unless Lead Exchange already moved it here (then it stays where it is)

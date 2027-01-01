@@ -93,7 +93,8 @@ async def test_lead_typed_in_by_hand_is_linked_not_added(no_commit, db, employee
     )
     assert (out["linked"], out["created"]) == (1, 1)
     await db.refresh(mine)
-    assert (mine.crm_lead_id, mine.status, mine.source, mine.crm_project) == ("m1", "p", "reference", "Purbachal Plot")
+    # linked: stage stays, the source box follows the CRM (Facebook)
+    assert (mine.crm_lead_id, mine.status, mine.source, mine.crm_project) == ("m1", "p", "fb_lead", "Purbachal Plot")
     # the same number with another employee is not theirs to link
     await db.refresh(other)
     assert other.crm_lead_id is None
@@ -125,6 +126,29 @@ async def test_moved_in_crm_moves_here_but_lead_exchange_move_stays(no_commit, d
     assert out["moved"] == 1
     assert t1.assigned_to_id == employee_user_2.id and t1.crm_sr_job_id == str(employee_user_2.id)
     assert t2.assigned_to_id == employee_user_2.id and t2.status == "hp"
+
+
+@pytest.mark.asyncio
+async def test_source_changed_in_crm_moves_the_box(no_commit, db, employee_user):
+    """Added as Cold, then the CRM says Lead Fair: it goes to Fair leads (also when the name was already updated)."""
+    await svc.save_assigned(db, [_item("s1", employee_user.id, source_name="Cold Call")])
+    lead = await _by_crm(db, "s1")
+    assert lead.source == "cold_lead"
+    out = await svc.save_assigned(db, [_item("s1", employee_user.id, source_name="Lead Fair")])
+    await db.refresh(lead)
+    assert (lead.source, lead.crm_source, out["source_changed"]) == ("fair_lead", "Lead Fair", 1)
+    # the case seen live: the name was updated earlier but the box was not
+    lead.source = "cold_lead"
+    await db.flush()
+    await svc.save_assigned(db, [_item("s1", employee_user.id, source_name="Lead Fair")])
+    await db.refresh(lead)
+    assert lead.source == "fair_lead"
+    # a New Assignment lead not called yet stays in New Assignment
+    lead.source = "new_assignment"
+    await db.flush()
+    await svc.save_assigned(db, [_item("s1", employee_user.id, source_name="Personal")])
+    await db.refresh(lead)
+    assert lead.source == "new_assignment"
 
 
 class _Res:

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
-from typing import List, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 import logging
 import httpx
 
@@ -52,6 +52,19 @@ def crm_source_to_lead_source(crm_source: Optional[str]) -> str:
     if "personal" in s:
         return "personal"
     return "cold_lead"
+
+
+def follow_crm_source(lead: Any, crm_source: Optional[str], from_fair: bool = False) -> bool:
+    """A CRM lead's source box follows the CRM (a lead from a CRM fair is a Fair lead).
+    A New Assignment lead not called yet stays in that box; its CRM source is used after the first call.
+    True if the box changed."""
+    if lead.source == "new_assignment" or not (crm_source or from_fair):
+        return False
+    box = "fair_lead" if from_fair else crm_source_to_lead_source(crm_source)
+    if lead.source == box:
+        return False
+    lead.source = box
+    return True
 
 
 def get_dhaka_date_and_time() -> Tuple[date, datetime, int]:

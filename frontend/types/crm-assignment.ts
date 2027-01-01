@@ -16,7 +16,9 @@ export interface CrmSyncResult {
   updated?: number;
   invalid?: number;
   unmatched?: CrmUnmatchedLead[];
-  /** All assigned leads (FB, Fair, Personal, ...) pulled after New Assignment; null if not reached */
+  /** "assigned" = the one all-leads API; "new_assignment" = it failed, New Assignment API used instead */
+  mode?: "assigned" | "new_assignment";
+  /** details of the all-leads sync; null when it failed */
   assigned?: CrmAssignedResult | null;
   assigned_error?: string | null;
 }
@@ -24,6 +26,9 @@ export interface CrmSyncResult {
 export interface CrmAssignedResult {
   received?: number;
   created?: number;
+  /** of created: in the CRM's New Assignment stage (14 hours to dial) */
+  new_assignment?: number;
+  source_changed?: number;
   /** typed in here by hand already: linked to the CRM lead, not added twice */
   linked?: number;
   /** the CRM gave it to another executive */
@@ -31,12 +36,13 @@ export interface CrmAssignedResult {
   /** deleted / junked / unassigned in the CRM */
   hidden?: number;
   shown?: number;
-  skipped_new?: number;
   invalid?: number;
   unmatched?: CrmUnmatchedLead[];
   /** CRM source names that fell to Cold leads */
   unknown_sources?: string[];
   first_run?: boolean;
+  /** leads with no matching employee, tried again every sync */
+  waiting?: number;
 }
 
 export interface CrmSyncStatus {

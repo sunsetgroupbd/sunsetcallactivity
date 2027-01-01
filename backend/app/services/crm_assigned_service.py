@@ -2,13 +2,15 @@
 Every lead the Sunset CRM has assigned to an executive (FB, Fair, Personal, Reference, Cold, old data...).
 
 Reads GET /api/v1/crm/leads/assigned (oldest first, `updated_since`, deleted / unassigned leads stay
-in the list with is_active false). Runs after the New Assignment sync, so brand-new leads keep their
-New Assignment handling (stage "new", Lead Exchange timer); this sync adds the rest.
+in the list with is_active false). This is the one CRM lead sync; the New Assignment API is used only
+when this one fails (see crm_assignment_service.run_sync).
 
 Rules:
+- A lead in the CRM's New Assignment stage: New Assignment box, stage "new", Lead Exchange timer from now.
+  Given to someone else in the CRM before it was called: it moves (not after a Lead Exchange move).
 - A lead the employee already typed in here (same phone, same employee, no CRM link yet) is linked,
   not added twice. Its stage, remarks and date stay as they are.
-- Old leads get no Lead Exchange timer and keep the CRM's lead date, so today's numbers don't jump.
+- Other (old) leads get no Lead Exchange timer and keep the CRM's lead date, so today's numbers don't jump.
 - The CRM's stage is used once, when the lead is added. After that the stage belongs to this app.
 - The source box follows the CRM's source, also when it changes there (a New Assignment lead not called
   yet stays in New Assignment).
@@ -17,11 +19,15 @@ Rules:
 - Moved to another executive in the CRM (its SR changed since the last sync): it moves here too.
   A Lead Exchange move here does not change the CRM's SR, so it is left alone.
 
+- No employee here with the lead's SR Job ID: kept aside and tried again on every sync (the CRM won't
+  send it again until it changes), so fixing the Employee ID here is enough.
+
 Progress: the newest `updated_at` seen is kept in integration_secrets (not a secret, just hidden),
-so the next run asks only for what changed.
+so the next run asks only for what changed. The leads kept aside are stored there too.
 """
 from __future__ import annotations
 
+import json
 import logging
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
@@ -41,6 +47,10 @@ logger = logging.getLogger("uvicorn.error")
 
 PATH = "/api/v1/crm/leads/assigned"
 CURSOR_NAME = "sunset_crm_assigned_cursor_v2"  # v2: read everything once more to fix source boxes
+PENDING_NAME = "sunset_crm_assigned_pending"  # CRM leads with no matching employee yet, tried every sync
+MAX_PENDING = 5000
+STAGE_NEW = "new"
+NEW_ASSIGNMENT = "new_assignment"
 PAGE_SIZE = 200
 MAX_PAGES = 1000  # 200,000 leads in one run; the first run brings the old data
 
@@ -151,18 +161,38 @@ def _phone_variants(phone: str) -> List[str]:
 
 # ── cursor ───────────────────────────────────────────────────────────────────
 
-async def _cursor(db: AsyncSession) -> Optional[str]:
-    row = await db.get(IntegrationSecret, CURSOR_NAME)
+async def _read(db: AsyncSession, name: str) -> Optional[str]:
+    row = await db.get(IntegrationSecret, name)
     return row.value if row and row.value else None
 
 
-async def _save_cursor(db: AsyncSession, value: str) -> None:
-    row = await db.get(IntegrationSecret, CURSOR_NAME)
+async def _write(db: AsyncSession, name: str, value: str) -> None:
+    row = await db.get(IntegrationSecret, name)
     if row:
         row.value = value
     else:
-        db.add(IntegrationSecret(name=CURSOR_NAME, value=value))
+        db.add(IntegrationSecret(name=name, value=value))
     await db.commit()
+
+
+async def _cursor(db: AsyncSession) -> Optional[str]:
+    return await _read(db, CURSOR_NAME)
+
+
+async def _pending(db: AsyncSession) -> List[Dict[str, Any]]:
+    try:
+        items = json.loads(await _read(db, PENDING_NAME) or "[]")
+    except ValueError:
+        return []
+    return [i for i in items if isinstance(i, dict)]
+
+
+def _unmatched(it: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "lead_code": _text(_get(it, "lead_code", "code"), 50),
+        "job_id": _text(_get(it, "assigned_sr_job_id", "sr_job_id", "job_id"), 30),
+        "sr_name": _text(_get(it, "assigned_sr_name", "sr_name"), 200),
+    }
 
 
 # ── saving one page ──────────────────────────────────────────────────────────
@@ -174,8 +204,11 @@ async def save_assigned(
     items = [i for i in items if isinstance(i, dict)]
     today, _, _ = get_dhaka_date_and_time()
     out: Dict[str, Any] = {
-        "received": len(items), "created": 0, "linked": 0, "moved": 0, "hidden": 0, "shown": 0, "source_changed": 0,
-        "skipped_new": 0, "invalid": 0, "unmatched": [], "unknown_sources": set(),
+        "received": len(items), "created": 0, "new_assignment": 0, "linked": 0, "moved": 0, "hidden": 0,
+        "shown": 0, "source_changed": 0, "invalid": 0,
+        "pending": [],  # raw items with no matching employee: tried again next sync
+        "done": [],  # ids fully handled (no longer waiting)
+        "unknown_sources": set(),
     }
 
     ids = [str(i.get("id")) for i in items if i.get("id")]
@@ -224,6 +257,7 @@ async def save_assigned(
             continue
         if crm_id in added:
             continue  # the same lead twice in one page
+        out["done"].append(crm_id)  # taken back out below if it has to wait for an employee
         live = is_active_item(it)
         job = _text(_get(it, "assigned_sr_job_id", "sr_job_id", "job_id"), 30)
         emp = employee_id(job)
@@ -263,17 +297,20 @@ async def save_assigned(
             if follow_crm_source(lead, source_name, bool(lead.fair_id)):
                 out["source_changed"] += 1
                 touched.add(lead.assigned_to_id)
-            # the CRM gave it to someone else since we last looked: follow the CRM
-            if job and lead.crm_sr_job_id and job != lead.crm_sr_job_id:
+            # Follow the CRM's executive when it gave the lead to someone else since we last looked, or
+            # (New Assignment) before it was called. A Lead Exchange move here does not change the CRM's SR.
+            sr_changed = bool(job and lead.crm_sr_job_id and job != lead.crm_sr_job_id)
+            uncalled_new = lead.status == STAGE_NEW and not lead.exchange_count
+            if job and (sr_changed or uncalled_new) and lead.assigned_to_id != emp:
                 if emp is None or emp not in active:
-                    out["unmatched"].append({"lead_code": details["crm_lead_code"], "job_id": job, "sr_name": _text(_get(it, "assigned_sr_name", "sr_name"), 200)})
+                    out["done"].pop()
+                    out["pending"].append(it)
                     continue
-                if lead.assigned_to_id != emp:
-                    touched.update((lead.assigned_to_id, emp))
-                    lead.assigned_to_id = emp
-                    lead.delegated_to_id = None
-                    lead.exchange_assigned_at = now
-                    out["moved"] += 1
+                touched.update((lead.assigned_to_id, emp))
+                lead.assigned_to_id = emp
+                lead.delegated_to_id = None
+                lead.exchange_assigned_at = now
+                out["moved"] += 1
             if job:
                 lead.crm_sr_job_id = job
             continue
@@ -281,10 +318,8 @@ async def save_assigned(
         if not live:
             continue  # deleted before we ever saw it
         if emp is None or emp not in active:
-            out["unmatched"].append({"lead_code": details["crm_lead_code"], "job_id": job, "sr_name": _text(_get(it, "assigned_sr_name", "sr_name"), 200)})
-            continue
-        if is_new_assignment_stage(stage_name):
-            out["skipped_new"] += 1  # the New Assignment sync adds it, with its timer
+            out["done"].pop()
+            out["pending"].append(it)
             continue
         phone = normalize_bd_mobile(_get(it, "mobile", "phone", "phone_number"))
         if not phone:
@@ -308,21 +343,26 @@ async def save_assigned(
             out["linked"] += 1
             continue
 
-        source, known = map_source(source_name, bool(fair_id))
-        if not known and source_name:
-            out["unknown_sources"].add(source_name)
-        lead_day = _date(_get(it, "lead_date", "assigned_at", "created_at")) or today
+        if is_new_assignment_stage(stage_name):
+            # New Assignment: today's lead, 14 hours to dial starts now
+            new = {"source": NEW_ASSIGNMENT, "status": STAGE_NEW, "lead_date": today,
+                   "exchange_first_at": now, "exchange_assigned_at": now}
+            out["new_assignment"] += 1
+        else:
+            source, known = map_source(source_name, bool(fair_id))
+            if not known and source_name:
+                out["unknown_sources"].add(source_name)
+            lead_day = _date(_get(it, "lead_date", "assigned_at", "created_at")) or today
+            new = {"source": source, "status": map_stage(stage_name), "lead_date": min(lead_day, today)}
         db.add(
             Lead(
                 name=name,
                 phone=phone,
-                source=source,
-                status=map_stage(stage_name),
                 assigned_to_id=emp,
-                lead_date=min(lead_day, today),
                 crm_lead_id=crm_id,
                 crm_sr_job_id=job,
                 fair_id=fair_id,
+                **new,
                 **details,
             )
         )
@@ -340,6 +380,8 @@ async def save_assigned(
 
 def _merge(total: Dict[str, Any], part: Dict[str, Any]) -> None:
     for k, v in part.items():
+        if k in ("pending", "done"):
+            continue
         if isinstance(v, int):
             total[k] = total.get(k, 0) + v
         elif isinstance(v, list):
@@ -359,8 +401,25 @@ async def sync_assigned(db: AsyncSession, token: Optional[str], fair_ids: Dict[s
 async def _pull(db: AsyncSession, client: Any, token: str, fair_ids: Dict[str, int], CrmError: type) -> Dict[str, Any]:
     since = await _cursor(db)
     started = datetime.now(timezone.utc)
-    total: Dict[str, Any] = {"unmatched": [], "unknown_sources": set()}
+    total: Dict[str, Any] = {"unknown_sources": set()}
     newest: Optional[datetime] = None
+
+    # leads still waiting for an employee: id -> CRM item (the newest copy wins)
+    waiting: Dict[str, Dict[str, Any]] = {}
+
+    def keep(part: Dict[str, Any]) -> None:
+        for i in part["done"]:
+            waiting.pop(i, None)
+        for it in part["pending"]:
+            waiting[str(it.get("id"))] = it
+
+    old = await _pending(db)
+    if old:
+        part = await save_assigned(db, old, fair_ids)
+        keep(part)
+        part["received"] = 0  # not new from the CRM
+        _merge(total, part)
+
     page = 1
     while page <= MAX_PAGES:
         params: Dict[str, Any] = {"page": page, "page_size": PAGE_SIZE}
@@ -375,7 +434,9 @@ async def _pull(db: AsyncSession, client: Any, token: str, fair_ids: Dict[str, i
         batch = body.get("items") if isinstance(body, dict) else body
         batch = [b for b in (batch or []) if isinstance(b, dict)]
         if batch:
-            _merge(total, await save_assigned(db, batch, fair_ids))
+            part = await save_assigned(db, batch, fair_ids)
+            keep(part)
+            _merge(total, part)
             for b in batch:
                 t = _when(b.get("updated_at"))
                 if t and (newest is None or t > newest):
@@ -389,8 +450,11 @@ async def _pull(db: AsyncSession, client: Any, token: str, fair_ids: Dict[str, i
     # clock may differ from ours). Rows without updated_at: a little before this run started.
     nxt = newest or (started - timedelta(minutes=10) if total.get("received") else None)
     if nxt:
-        await _save_cursor(db, nxt.isoformat())
-    total["unmatched"] = total["unmatched"][:200]
+        await _write(db, CURSOR_NAME, nxt.isoformat())
+    if old or waiting:
+        await _write(db, PENDING_NAME, json.dumps(list(waiting.values())[-MAX_PENDING:], default=str))
+    total["unmatched"] = [_unmatched(it) for it in list(waiting.values())[:200]]
+    total["waiting"] = len(waiting)
     total["unknown_sources"] = sorted(total["unknown_sources"])[:50]
     total["first_run"] = since is None
     return total

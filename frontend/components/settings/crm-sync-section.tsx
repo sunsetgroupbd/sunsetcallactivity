@@ -179,7 +179,7 @@ export function CrmSyncSection() {
                 </div>
                 <div className="mt-2 grid grid-cols-4 gap-1.5 text-center">
                   {[
-                    { label: "In CRM", value: last.received ?? 0 },
+                    { label: "Checked", value: last.received ?? 0 },
                     { label: "New", value: last.created ?? 0 },
                     { label: "Updated", value: last.updated ?? 0 },
                     { label: "Unmatched", value: unmatched.length },
@@ -197,40 +197,28 @@ export function CrmSyncSection() {
               </div>
             )}
 
-            {last?.ok && (last.assigned || last.assigned_error) && (
-              <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3">
-                <div className="text-xs font-bold text-slate-800">All assigned leads (FB, Fair, Personal, Reference, Cold)</div>
-                {last.assigned_error ? (
-                  <p className="mt-1 text-xs text-rose-700">{last.assigned_error}</p>
-                ) : last.assigned ? (
-                  <>
-                    <div className="mt-2 grid grid-cols-3 gap-1.5 text-center sm:grid-cols-5">
-                      {[
-                        { label: "Checked", value: last.assigned.received ?? 0 },
-                        { label: "Added", value: last.assigned.created ?? 0 },
-                        { label: "Linked", value: last.assigned.linked ?? 0 },
-                        { label: "Moved", value: last.assigned.moved ?? 0 },
-                        { label: "Hidden", value: last.assigned.hidden ?? 0 },
-                      ].map((t) => (
-                        <div key={t.label} className="min-w-0 rounded-lg bg-white py-1.5 ring-1 ring-slate-100">
-                          <div className="text-sm font-bold tabular-nums text-slate-900">{t.value}</div>
-                          <div className="truncate px-1 text-[10px] font-semibold uppercase text-slate-500">{t.label}</div>
-                        </div>
-                      ))}
-                    </div>
-                    <p className="mt-1.5 text-[11px] text-slate-500">
-                      Linked = the employee had already typed in this number. Hidden = deleted, junked or unassigned in the CRM.
-                      {(last.assigned.unmatched?.length ?? 0) > 0 &&
-                        ` ${last.assigned.unmatched!.length} lead(s) have no matching employee.`}
-                    </p>
-                    {(last.assigned.unknown_sources?.length ?? 0) > 0 && (
-                      <p className="mt-1 text-[11px] text-amber-800">
-                        Saved as Cold leads (source name not known): {last.assigned.unknown_sources!.join(", ")}
-                      </p>
-                    )}
-                  </>
-                ) : null}
+            {last?.ok && last.mode === "new_assignment" && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3 text-xs text-amber-900">
+                <div className="font-bold">Only New Assignment leads this time</div>
+                <p className="mt-0.5 text-amber-800">
+                  The all-leads API did not work ({last.assigned_error}). New leads still come; other changes wait for the
+                  next sync that works.
+                </p>
               </div>
+            )}
+            {last?.ok && last.assigned && (
+              <p className="text-[11px] text-slate-500">
+                Added {last.assigned.created ?? 0}
+                {last.assigned.new_assignment ? ` (${last.assigned.new_assignment} New Assignment)` : ""} · Linked{" "}
+                {last.assigned.linked ?? 0} · Moved {last.assigned.moved ?? 0} · Hidden {last.assigned.hidden ?? 0}
+                {last.assigned.source_changed ? ` · Source changed ${last.assigned.source_changed}` : ""}. Linked = the
+                employee had already typed in this number. Hidden = deleted, junked or unassigned in the CRM.
+                {(last.assigned.unknown_sources?.length ?? 0) > 0 && (
+                  <span className="mt-1 block text-amber-800">
+                    Saved as Cold leads (source name not known): {last.assigned.unknown_sources!.join(", ")}
+                  </span>
+                )}
+              </p>
             )}
 
             {unmatched.length > 0 && (

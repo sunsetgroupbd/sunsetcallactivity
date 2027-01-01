@@ -406,19 +406,28 @@ async def run_sync(db: AsyncSession, min_gap: float = 0) -> Dict[str, Any]:
             except (CrmError, httpx.HTTPError) as e:
                 fairs_error = str(e) or e.__class__.__name__
                 logger.warning("CRM fairs sync: %s", fairs_error)
-            items = await fetch_new_assignment_leads(token)
-            out = await save_leads(db, items, fair_ids)
-            # then every other assigned lead (FB, Fair, Personal, ...); its error does not undo the above
-            out["assigned"] = None
-            out["assigned_error"] = None
-            try:
-                from app.services.crm_assigned_service import sync_assigned
+            # One API for every assigned lead, New Assignment included. If it fails, the New Assignment
+            # API keeps new leads coming until it works again.
+            from app.services import crm_assigned_service
 
-                out["assigned"] = await sync_assigned(db, token, fair_ids)
+            try:
+                a = await crm_assigned_service.sync_assigned(db, token, fair_ids)
+                out = {
+                    "mode": "assigned",
+                    "received": a.get("received", 0),
+                    "created": a.get("created", 0),
+                    "updated": sum(a.get(k, 0) for k in ("linked", "moved", "hidden", "shown", "source_changed")),
+                    "invalid": a.get("invalid", 0),
+                    "unmatched": a.get("unmatched", []),
+                    "assigned": a,
+                    "assigned_error": None,
+                }
             except (CrmError, httpx.HTTPError) as e:
                 await db.rollback()
-                out["assigned_error"] = str(e) or e.__class__.__name__
-                logger.warning("CRM assigned leads sync: %s", out["assigned_error"])
+                assigned_error = str(e) or e.__class__.__name__
+                logger.warning("CRM assigned leads sync failed, using New Assignment: %s", assigned_error)
+                out = await save_leads(db, await fetch_new_assignment_leads(token), fair_ids)
+                out.update(mode="new_assignment", assigned=None, assigned_error=assigned_error)
             out["fairs"] = len(fair_ids)
             out["fairs_error"] = fairs_error
             out["ok"] = True

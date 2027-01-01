@@ -17,6 +17,13 @@ from tests.conftest import admin_headers, emp_headers
 def no_commit(monkeypatch, db):
     monkeypatch.setattr(db, "commit", db.flush)
 
+    # everything here runs in one test transaction: a rollback (after the assigned API "fails")
+    # would wipe the test's own users
+    async def keep():
+        return None
+
+    monkeypatch.setattr(db, "rollback", keep)
+
 
 @pytest.fixture(autouse=True)
 def no_crm_fairs(monkeypatch):
@@ -30,13 +37,14 @@ def no_crm_fairs(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_crm_assigned(monkeypatch):
-    """Never call the real CRM for all assigned leads in these tests (covered in test_crm_assigned.py)."""
+    """The all-assigned-leads API "fails" here, so run_sync uses the New Assignment API (the fallback);
+    the assigned sync itself is covered in test_crm_assigned.py."""
     from app.services import crm_assigned_service
 
-    async def nothing(db, token, fair_ids):
-        return {}
+    async def unavailable(db, token, fair_ids):
+        raise crm.CrmError("not used in these tests")
 
-    monkeypatch.setattr(crm_assigned_service, "sync_assigned", nothing)
+    monkeypatch.setattr(crm_assigned_service, "sync_assigned", unavailable)
 
 
 def _item(crm_id: str, job_id, mobile="01712345678", name="Rahim Uddin", **extra):
